@@ -10,15 +10,17 @@
 -- 25 s o se cancelan. ANALYZE recalcula esas estadísticas.
 --
 -- Nota: VACUUM no se puede ejecutar desde este editor (Supabase envuelve las
--- sentencias en una transacción y Postgres lo prohíbe ahí). No hace falta: el
--- autovacuum recupera el espacio solo, y lo que arregla los planes es ANALYZE.
+-- sentencias en una transacción y Postgres lo prohíbe ahí). ANALYZE arregla los
+-- planes, pero no los recuentos: esos necesitan la limpieza, y el autovacuum de
+-- fábrica llega tarde a esta tabla. Lo corrige la migración
+-- `20261226000001_limpieza_automatica_inmuebles.sql`.
 
 ANALYZE public.inmuebles;
 ANALYZE public.remates;
 
 -- Comprobación: last_analyze debe quedar con la fecha/hora de ahora.
--- filas_muertas alto no es grave si last_analyze está fresco: el autovacuum las
--- irá liberando por su cuenta.
+-- filas_muertas por encima de ~7.500 durante horas es que la limpieza no está
+-- pasando, y los recuentos se irán a decenas de segundos.
 SELECT relname     AS tabla,
        n_live_tup  AS filas_vivas,
        n_dead_tup  AS filas_muertas,
