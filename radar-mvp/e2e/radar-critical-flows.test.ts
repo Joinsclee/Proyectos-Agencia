@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { calentarLaWeb } from './calentar.js';
 
 const port = Number(process.env.E2E_PORT || 8790);
 const externalBaseUrl = process.env.E2E_BASE_URL?.replace(/\/+$/, '');
@@ -45,12 +46,38 @@ async function waitForResults(page: Page) {
  * los que solo necesitan que la página haya terminado de cargar esperan aquí.
  */
 async function esperarPortada(page: Page) {
-  await page.locator('#home .home-bloque .top-item').first().waitFor({ timeout: 30_000 });
+  await page.locator('#home .home-bloque article.card').first().waitFor({ timeout: 30_000 });
   await page.waitForFunction(
     () => document.getElementById('home')?.getAttribute('aria-busy') !== 'true',
     undefined,
     { timeout: 30_000 },
   );
+}
+
+/**
+ * Lo que en una tarjeta explica por qué se destaca: su descuento, el velo que lo
+ * anuncia o, en un remate, el avalúo con su postura (`.card-sub` es solo de remates).
+ */
+const MOTIVO = '.opp-badge, .lock-overlay, .card-sub';
+
+/** Lo que `load()` espera por el listado en `app.js` antes de decir «No se pudo cargar». */
+const ESPERA_DEL_LISTADO_S = 25;
+
+/** Algo que conviene saber y no pone la prueba en rojo: sale en el resumen de GitHub. */
+async function avisar(texto: string) {
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n⚠️ AVISO: ${texto}\n`);
+}
+
+/** ¿Hay remates vigentes? Depende del scraper y del calendario judicial, no de la interfaz. */
+async function hayRemates(page: Page): Promise<boolean> {
+  const respuesta = await page.request.get(`${baseUrl}/api/remates?page=1`);
+  assert.equal(respuesta.status(), 200);
+  return (await respuesta.json()).total > 0;
+}
+
+/** Abre uno de los bloques que la ficha trae plegados, como lo haría una persona. */
+async function desplegarEnLaFicha(page: Page, titulo: string) {
+  await page.locator('#modal .bloque-sec > summary').filter({ hasText: titulo }).click();
 }
 
 /** Cambia de pestaña y espera a que quede seleccionada, sin adivinar tiempos. */
@@ -162,6 +189,11 @@ before(async () => {
   }
 
   await waitForHealth();
+  const { segundos, fallos } = await calentarLaWeb(baseUrl);
+  if (segundos > ESPERA_DEL_LISTADO_S) {
+    await avisar(`la web tardó ${segundos} s en responder con normalidad tras un rato sin visitas; el listado se rinde a los ${ESPERA_DEL_LISTADO_S}`);
+  }
+  if (fallos.length > 0) await avisar(`la web dio errores al arrancar y se recuperó: ${fallos.join('; ')}`);
   browser = await chromium.launch({ headless: true });
 });
 
@@ -182,7 +214,23 @@ after(async () => {
 });
 
 describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, () => {
-  test('recibe al visitante nuevo con un recorrido guiado por la herramienta', async () => {
+  test('recibe al visitante nuevo en la portada, sin tutorial que la tape', async () => {
+    const { context, page, assertClean } = await openIsolatedPage({ conOnboarding: true });
+    try {
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await esperarPortada(page);
+      await page.waitForTimeout(1_500); // el arranque automático esperaba 900 ms
+      assert.equal(await page.locator('#tour-globo, #modal.open').count(), 0);
+      assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  // En pausa con el propio recorrido, por decisión del cliente (3 de agosto de 2026).
+  // Al reactivarlo —ver `ONBOARDING_AUTOMATICO` en app.js— se quita este `skip` y
+  // sobra la prueba de arriba.
+  test('recibe al visitante nuevo con un recorrido guiado por la herramienta', { skip: 'recorrido en pausa por decisión del cliente' }, async () => {
     // El recorrido ilumina elementos REALES y navega solo entre secciones: quien
     // lo sigue termina habiendo visitado el producto, no habiendo leído sobre él.
     // Lo que se prueba aquí es justo eso —que el foco se pega a algo que existe y
@@ -314,36 +362,36 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       const bloques = page.locator('#home .home-bloque');
       const cuantos = await bloques.count();
-      assert.ok(cuantos >= 3, `la portada debe traer sus bloques de destacados, trajo ${cuantos}`);
+      assert.ok(cuantos >= 2, `la portada debe traer sus bloques de destacados, trajo ${cuantos}`);
 
       // Ningún bloque puede decir "destacados" a secas: cada uno publica su regla.
       for (let i = 0; i < cuantos; i += 1) {
         const criterio = (await bloques.nth(i).locator('.home-criterio').textContent()) ?? '';
         assert.ok(criterio.trim().length > 60, `el bloque ${i} no explica con qué criterio eligió`);
       }
-      // Y cada fila dice por qué está ella, no solo el bloque.
-      const fichas = await page.locator('#home .home-bloque .top-item').count();
-      assert.equal(await page.locator('#home .top-motivo').count(), fichas);
-      assert.match(
-        (await page.locator('#home .top-motivo').first().textContent()) ?? '',
-        /por debajo de/,
-      );
-      // Es un ranking: la posición tiene que estar numerada y empezar en 1.
-      assert.equal((await page.locator('#home .top-pos').first().textContent())?.trim(), '1');
-      // Un bloque por fuente, que es como el cliente describió el producto.
-      const titulos = await page.locator('#home .home-bloque h3').allTextContents();
-      for (const esperado of ['portal', 'banco', 'remate']) {
-        assert.ok(
-          titulos.some((t) => t.toLowerCase().includes(esperado)),
-          `falta el bloque de ${esperado}; hay: ${titulos.join(' | ')}`,
-        );
-      }
+      // Y cada tarjeta dice por qué está ella, no solo el bloque.
+      const fichas = page.locator('#home .home-bloque article.card');
+      assert.equal(await fichas.filter({ has: page.locator(MOTIVO) }).count(), await fichas.count());
+      assert.match((await fichas.first().locator(MOTIVO).first().textContent()) ?? '', /\d+%/);
 
       // El muro NO se salta en la portada: un anónimo recibe las fichas recortadas
       // desde el servidor, no tapadas con CSS. Ya hubo un incidente por esto.
       const respuesta = await page.request.get(`${baseUrl}/api/home`);
       assert.equal(respuesta.status(), 200);
       const portada = await respuesta.json();
+
+      // Un bloque por fuente, que es como el cliente describió el producto. El de
+      // remates no se exige: sin ninguno que destacar, el servidor lo retira a
+      // propósito (`destacados.test.ts`: «un bloque sin fichas no se anuncia»).
+      const titulos = (await page.locator('#home .home-bloque h3').allTextContents()).map((t) => t.trim());
+      assert.deepEqual(titulos, portada.bloques.map((b: any) => b.titulo));
+      for (const esperado of ['portal', 'banco']) {
+        assert.ok(
+          titulos.some((t) => t.toLowerCase().includes(esperado)),
+          `falta el bloque de ${esperado}; hay: ${titulos.join(' | ')}`,
+        );
+      }
+
       assert.equal(portada.plan, 'anonimo');
       const todas = portada.bloques.flatMap((b: any) => b.grupos.flatMap((g: any) => g.fichas));
       assert.ok(todas.length > 0, 'la portada llegó sin fichas');
@@ -362,7 +410,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // recortada que ya tiene el navegador saltaría las dos cosas.
       const [fichaPedida] = await Promise.all([
         page.waitForRequest((peticion) => peticion.url().includes('/api/property?kind=')),
-        page.locator('#home .top-item .top-open').first().click(),
+        page.locator('#home .home-bloque article.card .card-open').first().click(),
       ]);
       assert.ok(fichaPedida.url().includes('id='), 'la portada abrió la ficha sin pedirla por id');
       await page.locator('#modal.open').waitFor();
@@ -404,7 +452,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.ok(grupo, 'ningún bloque de la portada tiene fichas plegadas que desplegar');
 
       const seccion = page.locator('#home .home-bloque').nth(indice);
-      const tarjetas = seccion.locator('.top-item');
+      const tarjetas = seccion.locator('article.card');
       assert.equal(await tarjetas.count(), grupo.preview,
         'la portada pintó de entrada algo distinto del recorte que mandó el servidor');
 
@@ -428,8 +476,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // Las que acaban de aparecer explican su porqué igual que las primeras: si el
       // motivo se pintara por índice sobre el grupo entero, las nuevas saldrían con
       // el texto de otra ficha o sin texto.
-      assert.equal(await seccion.locator('.top-motivo').count(), grupo.fichas.length);
-      assert.match((await seccion.locator('.top-motivo').last().textContent()) ?? '', /por debajo de/);
+      assert.equal(await tarjetas.filter({ has: page.locator(MOTIVO) }).count(), grupo.fichas.length);
 
       // Y se puede volver a plegar.
       assert.match((await boton.textContent()) ?? '', /Ver solo las primeras/);
@@ -505,7 +552,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await irAPestana(page, 'portal');
       await waitForResults(page);
 
-      await page.getByRole('heading', { name: /Radar de Oportunidades Inmobiliarias/i }).waitFor();
+      await page.getByRole('heading', { level: 1, name: /Oportunidades Inmobiliarias/i }).waitFor();
       assert.equal(await page.locator('#tabs .tab-btn[aria-current="page"]').getAttribute('data-tab'), 'portal');
 
       const config = await page.evaluate(async () => {
@@ -521,7 +568,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
-  test('navega entre Bancos y Remates con filtros coherentes', async () => {
+  test('navega entre Bancos y Remates con filtros coherentes', async (t) => {
     const { context, page, assertClean } = await openIsolatedPage();
     try {
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
@@ -533,8 +580,15 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.screenshot({ path: `${screenshotsDir}/02-bancos-desktop.png`, fullPage: true });
 
       await irAPestana(page, 'remates');
-      await waitForResults(page);
-      assert.ok((await page.locator('#count').textContent())?.includes('resultado'));
+      if (await hayRemates(page)) {
+        await waitForResults(page);
+      } else {
+        // Vacío no es roto: la pantalla tiene que decirlo, no quedarse cargando.
+        await page.locator('#empty').getByText('Sin resultados').waitFor({ timeout: 30_000 });
+        const aviso = 'no hay ningún remate vigente publicado; revisar el scraper de remates';
+        t.diagnostic(aviso);
+        await avisar(aviso);
+      }
       await page.screenshot({ path: `${screenshotsDir}/03-remates-desktop.png`, fullPage: true });
       assertClean();
     } finally {
@@ -580,6 +634,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
+      await desplegarEnLaFicha(page, 'Costos de compra y rentabilidad');
       const rentalPanel = page.locator('[data-rental-market]');
       // «Canon» se retiró del producto: es vocabulario de abogado y el propio cliente
       // no conocía la palabra. Ahora dice «Valor de arrendamiento estimado».
@@ -611,6 +666,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
+      await desplegarEnLaFicha(page, 'Descargar el reporte');
       const cta = page.locator('.reporte-box .reporte-cta');
       await cta.waitFor();
       assert.equal(await cta.evaluate((el) => el.tagName), 'A', 'al anónimo se le ofrece un enlace, no un botón');
@@ -627,10 +683,8 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // y el muro de al lado ya explica qué falta.
       await page.locator('#modal-close').click();
       await forzarBloqueoDelListado(page, true);
+      // La recarga conserva la búsqueda: la pestaña viaja en la dirección (`url-estado.js`).
       await page.reload({ waitUntil: 'domcontentloaded' });
-      // La recarga devuelve a la portada, igual que la primera visita.
-      await esperarPortada(page);
-      await irAPestana(page, 'portal');
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
       await page.locator('.muro-sus').waitFor();
@@ -653,11 +707,9 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await esperarPortada(page);
 
-      assert.equal(
-        await page.locator('button[data-tab="guardados"]').isVisible(),
-        false,
-        'la pestaña de Guardados no debe ofrecerse sin cuenta',
-      );
+      // La web pinta la portada antes de saber si hay sesión: Guardados asoma ese
+      // instante y se retira. Lo que no puede es quedarse.
+      await page.locator('button[data-tab="guardados"]').waitFor({ state: 'hidden', timeout: 10_000 });
       // El corazón se retira junto con la pestaña: dejar uno sin la otra sería
       // dar un botón de guardar que no lleva a ninguna parte.
       assert.equal(await page.locator('#home .fav-btn:visible').count(), 0);
@@ -816,12 +868,15 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       }
       // La barra inferior sigue siendo UNA fila con la pestaña nueva dentro: si se
       // partiera en dos, el pulgar taparía media pantalla de resultados.
-      const filas = await page.evaluate(() => new Set(
-        Array.from(document.querySelectorAll('.tabs-inner button, .tabs-inner a'))
-          .filter((el) => el.getBoundingClientRect().width > 0)
-          .map((el) => Math.round(el.getBoundingClientRect().y)),
-      ).size);
-      assert.equal(filas, 1, 'la navegación móvil se partió en varias filas');
+      // Se mide por solape y no por coordenada: «Inmuebles de banco» ocupa dos
+      // renglones y su botón es 2 px más alto que los demás.
+      const enUnaFila = await page.evaluate(() => {
+        const cajas = Array.from(document.querySelectorAll('.tabs-inner button, .tabs-inner a'))
+          .map((el) => el.getBoundingClientRect())
+          .filter((caja) => caja.width > 0);
+        return Math.max(...cajas.map((caja) => caja.top)) < Math.min(...cajas.map((caja) => caja.bottom));
+      });
+      assert.equal(enUnaFila, true, 'la navegación móvil se partió en varias filas');
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
         true,

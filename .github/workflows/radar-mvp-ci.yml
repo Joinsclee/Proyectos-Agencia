@@ -63,7 +63,10 @@ jobs:
     permissions:
       contents: read
       issues: write
-    runs-on: ubuntu-latest
+    # Fijo a propósito, no `ubuntu-latest`: el 2026-10-29 GitHub lo pasó a 26.04 y
+    # el smoke dejó de instalar Chromium, porque Playwright 1.60 no lo soporta. Al
+    # subir Playwright (lo comparte `Dockerfile.cron`) se puede mover también esto.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
