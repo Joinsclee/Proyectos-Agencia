@@ -22,8 +22,8 @@ import { filasCargadas as filasDemoCargadas } from './demo/cliente-falso.js';
 import { MODO_DEMO } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import {
-  queryPortal, queryBancos, queryRemates, queryTodas, facets, facetsRemates, stats, getProperty, remateBankFacets,
-  warmStats, warmTotalPortal, warmZonas, warmMetricas, destacados, warmDestacados,
+  queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, getProperty, remateBankFacets,
+  warmStats, warmZonas, warmMetricas, destacados, warmDestacados,
   type ListQuery,
 } from './queries.js';
 import { parametrosGastos, warmParametrosGastos } from './parametros-gastos.js';
@@ -1253,7 +1253,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       if (path === '/api/facets') {
         const source = (url.searchParams.get('source') as 'portal' | 'bancos' | 'remates' | 'todas') ?? 'portal';
         if (source === 'remates') return sendJSON(res, 200, await facetsRemates());
-        return sendJSON(res, 200, await facets(source, url.searchParams.get('city') ?? undefined));
+        return sendJSON(res, 200, await facetsDeMemoria(source, url.searchParams.get('city') ?? undefined));
       }
       if (path === '/api/remate-banks') return sendJSON(res, 200, await remateBankFacets());
       if (path === '/api/stats') {
@@ -1493,7 +1493,6 @@ server.listen(PORT, () => {
     .then(() => log.info('Comparables precargados: ' + WARM_CITIES.join(', ')))
     // Al final y sin prisa: si compite con los dos precalentamientos anteriores
     // agota su propio timeout de 800 ms y solo deja un aviso inútil en el log.
-    .then(() => warmTotalPortal())
     .then(() => alertDispatchEnabled())
     // Los porcentajes de gastos van con la config pública porque `/api/config`
     // los espera: si llegaran fríos, la primera carga del frontend pagaría la

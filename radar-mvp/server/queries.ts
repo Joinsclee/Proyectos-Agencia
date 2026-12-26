@@ -342,8 +342,8 @@ export async function queryPortal(q: ListQuery): Promise<ListResult> {
   // por dos órdenes de magnitud. Medido el 2026-07-28 en producción — estimaba
   // 1.010 fichas cuando hay 108.016, así que el paginador ofrecía 43 páginas de
   // las ~4.500 reales y contradecía al contador de la pestaña en la primera
-  // pantalla que ve cualquiera. El conteo exacto tarda 5,4 s, demasiado para una
-  // carga, así que se hace UNA vez y se cachea, igual que las estadísticas.
+  // pantalla que ve cualquiera. El conteo exacto tampoco se hace aquí, que es lo
+  // que más tarda de todo: sale de las cifras de portada (`totalPortalSinFiltros`).
   const countMode: 'exact' | 'planned' = cheapFilter && !hayFiltroJson ? 'exact' : 'planned';
   const build = (order?: string, modo: 'exact' | 'planned' = countMode) => {
     let qb = supabase
@@ -406,7 +406,9 @@ export async function queryPortal(q: ListQuery): Promise<ListResult> {
   // un rango imposible (estrato mín 6, máx 1) seguía diciendo lo mismo en vez de
   // mostrar el estado vacío.
   const hayFiltros = cheapFilter || hayFiltroJson;
-  const total = hayFiltros ? (count ?? 0) : await totalPortalSinFiltros(count ?? 0);
+  const { total, aproximado } = hayFiltros
+    ? { total: count ?? 0, aproximado: modoUsado === 'planned' }
+    : await totalPortalSinFiltros(count ?? 0);
   const paginasReales = Math.ceil(total / pageSize);
   const pages = Math.min(paginasReales, MAX_PAGINAS_NAVEGABLES);
   // Diez avisos del mismo loteo se ven como diez tarjetas idénticas. No son un
@@ -419,54 +421,39 @@ export async function queryPortal(q: ListQuery): Promise<ListResult> {
     page,
     pageSize,
     pages,
-    totalAproximado: modoUsado === 'planned' && hayFiltros,
+    totalAproximado: aproximado,
     paginasLimitadas: paginasReales > pages,
   };
 }
 
 /**
- * Total real del portal sin filtros, cacheado.
+ * Total del portal sin filtros, SIN hacer esperar a quien pide el listado.
  *
- * Se calcula con EXACTAMENTE los mismos filtros que el listado —activo, FincaRaíz,
- * sin proyectos de preventa y bajo el tope de precio— para que el número del
- * paginador y el de la pestaña puedan cuadrar. Si la consulta falla o tarda de
- * más, se devuelve la estimación del planificador: un total aproximado es mucho
- * mejor que una pantalla en blanco.
+ * Sale de las cifras de portada, que ya hacen este recuento con estos mismos
+ * filtros (`soloPortalPublicable`): así el paginador y la pestaña no pueden decir
+ * números distintos. Si han caducado se enseñan igual y se recalculan por detrás.
+ *
+ * Antes el listado tenía su propio recuento y esperaba por él. Medido el
+ * 2026-12-26: con la tabla recién reescrita por el scraper cuesta de 8 a 30 s, y
+ * la primera visita tras un rato sin tráfico los pagaba enteros —17 a 36 s, con
+ * el navegador rindiéndose a los 25— teniendo ya las 24 fichas.
+ *
+ * Recién arrancado el servidor aún no hay cifras. Ahí responde el planificador,
+ * pero SIN la condición del JSON: con ella estima 1.412 fichas donde hay 137.555;
+ * sin ella, 141.509, en 0,3 s. Va marcado como aproximado y la interfaz le pone «≈».
  */
-const TOTAL_PORTAL_TTL_MS = 10 * 60_000;
-let totalPortalCache: { at: number; total: number } | null = null;
-let totalPortalEnVuelo: Promise<number> | null = null;
-
-async function totalPortalSinFiltros(estimado: number): Promise<number> {
-  if (totalPortalCache && Date.now() - totalPortalCache.at < TOTAL_PORTAL_TTL_MS) {
-    return totalPortalCache.total;
-  }
-  if (!totalPortalEnVuelo) {
-    totalPortalEnVuelo = (async () => {
-      const { count, error } = await supabase
-        .from('inmuebles')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .eq('source', 'fincaraiz')
-        .or('features->>is_project.is.null,features->>is_project.eq.false')
-        .lte('price', MAX_DISPLAY_PRICE);
-      if (error) throw new Error(error.message);
-      const total = count ?? 0;
-      totalPortalCache = { at: Date.now(), total };
-      return total;
-    })().finally(() => { totalPortalEnVuelo = null; });
-  }
-  try {
-    return await totalPortalEnVuelo;
-  } catch (e) {
-    log.warn(`total del portal: ${e instanceof Error ? e.message : String(e)}`);
-    return estimado;
-  }
-}
-
-/** Precalienta el total del portal para que la primera visita no pague los 5,4 s. */
-export async function warmTotalPortal(): Promise<void> {
-  try { await totalPortalSinFiltros(0); } catch { /* best-effort */ }
+async function totalPortalSinFiltros(estimado: number): Promise<{ total: number; aproximado: boolean }> {
+  recalcularStatsSiToca();
+  if (statsCache) return { total: statsCache.data.portal_total, aproximado: false };
+  const { count, error } = await supabase
+    .from('inmuebles')
+    .select('id', { count: 'planned', head: true })
+    .eq('is_active', true)
+    .eq('source', 'fincaraiz')
+    .lte('price', MAX_DISPLAY_PRICE)
+    .limit(1);
+  if (error) log.warn(`total del portal: ${error.message}`);
+  return { total: count ?? estimado, aproximado: true };
 }
 
 /** Inmuebles bancarios (todas las fuentes salvo fincaraiz). */
@@ -896,6 +883,47 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
   return { cities, zones, types, banks };
 }
 
+/**
+ * Los filtros de Portales y los del buscador, servidos de memoria.
+ *
+ * La página los pide al entrar en la pestaña y solo entonces pide el listado: lo
+ * que tarden se SUMA a la espera de quien ha pulsado «Portales». Medido el
+ * 2026-12-26, eran entre 2 y 6 segundos de la primera visita. Espera quien los
+ * estrena; después se sirve lo último que se supo y se relee por detrás.
+ *
+ * Bancos se lee siempre: su desplegable dice cuántas fichas hay por entidad y esa
+ * cifra tiene que cuadrar con el listado. Con ciudad tampoco se guarda nada: la
+ * clave la escribiría quien llama y la memoria crecería sin tope.
+ */
+const FACETS_TTL_MS = 10 * 60_000;
+const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Awaited<ReturnType<typeof facets>> }>();
+
+/**
+ * Lee los filtros de una fuente y los deja en memoria, salvo que falten ciudades.
+ *
+ * Si falla el catálogo de ciudades y no hay copia, `facets` contesta con la lista
+ * vacía. Guardarla dejaría a todos sin ciudades diez minutos por un tropiezo de un
+ * segundo; sin guardar, la siguiente visita lo vuelve a intentar.
+ */
+async function releerFacets(source: 'portal' | 'todas') {
+  const data = await facets(source);
+  const catalogos = source === 'todas' ? ['todas', 'remates'] : [source];
+  if (catalogos.every((c) => cacheCiudades.has(c))) cacheFacets.set(source, { at: Date.now(), data });
+  return data;
+}
+
+export async function facetsDeMemoria(source: 'portal' | 'bancos' | 'todas', city?: string) {
+  if (city || (source !== 'portal' && source !== 'todas')) return facets(source, city);
+  const copia = cacheFacets.get(source);
+  if (!copia) return releerFacets(source);
+  if (Date.now() - copia.at >= FACETS_TTL_MS) {
+    // Se marca como leída ya, para que no la relean a la vez los que lleguen mientras.
+    cacheFacets.set(source, { ...copia, at: Date.now() });
+    void releerFacets(source).catch((e) => log.warn(`no se pudieron releer los filtros de ${source}: ${String(e)}`));
+  }
+  return copia.data;
+}
+
 /** Métricas de portada: totales y oportunidades por ciudad. */
 /**
  * Estadísticas del dashboard, CACHEADAS.
@@ -907,27 +935,41 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
 const STATS_TTL_MS = 10 * 60_000;
 let statsCache: { at: number; data: Awaited<ReturnType<typeof computeStats>> } | null = null;
 let statsInFlight: Promise<Awaited<ReturnType<typeof computeStats>>> | null = null;
+let statsUltimoIntento = 0;
 
 export async function stats() {
   if (statsCache) {
-    if (Date.now() - statsCache.at >= STATS_TTL_MS && !statsInFlight) {
-      // Servir el dato rancio está bien —mejor una cifra de hace un rato que una
-      // portada rota—, pero callarse el fallo no. Estos son conteos sobre 108.000
-      // filas y son propensos al timeout: si el refresco falla siempre, las cifras
-      // de portada se congelan para siempre y nadie se entera hasta que un usuario
-      // nota que el titular no cuadra con el listado. Que quede en el registro es
-      // lo que convierte «congelado en silencio» en «congelado y avisado».
-      void refreshStats().catch((e) => {
-        const minutos = Math.round((Date.now() - (statsCache?.at ?? 0)) / 60_000);
-        log.error(`no se pudieron recalcular las cifras de portada; se sigue sirviendo la copia de hace ${minutos} min: ${String(e)}`);
-      });
-    }
+    recalcularStatsSiToca();
     return statsCache.data; // fresco o rancio: se responde ya
   }
   return statsInFlight ?? refreshStats();
 }
 
+/**
+ * Pone las cifras al día por detrás, si ya toca. Nadie espera por ella.
+ *
+ * El plazo corre desde el último INTENTO y no desde el último acierto. Si no, un
+ * recuento que agota sus 30 s se volvería a lanzar con cada visita, y la base
+ * estaría siempre ocupada en algo que va a fallar mientras alguien navega.
+ */
+function recalcularStatsSiToca(): void {
+  if (statsInFlight || Date.now() - statsUltimoIntento < STATS_TTL_MS) return;
+  // Servir el dato rancio está bien —mejor una cifra de hace un rato que una
+  // portada rota—, pero callarse el fallo no. Estos son conteos sobre 108.000
+  // filas y son propensos al timeout: si el refresco falla siempre, las cifras
+  // de portada se congelan para siempre y nadie se entera hasta que un usuario
+  // nota que el titular no cuadra con el listado. Que quede en el registro es
+  // lo que convierte «congelado en silencio» en «congelado y avisado».
+  void refreshStats().catch((e) => {
+    const loQueSeSirve = statsCache
+      ? `se sigue sirviendo la copia de hace ${Math.round((Date.now() - statsCache.at) / 60_000)} min`
+      : 'aún no hay ninguna copia que servir';
+    log.error(`no se pudieron recalcular las cifras de portada; ${loQueSeSirve}: ${String(e)}`);
+  });
+}
+
 function refreshStats() {
+  statsUltimoIntento = Date.now();
   statsInFlight = computeStats()
     .then((data) => { statsCache = { at: Date.now(), data }; return data; })
     .finally(() => { statsInFlight = null; });
@@ -952,37 +994,41 @@ async function computeStats() {
   const base = () => soloPortalPublicable(
     supabase.from('inmuebles').select('id', { count: 'exact', head: true }),
   );
-  const [total, opps, high, bancos, remates] = await Promise.all([
-    head(base()),
-    head(base().eq('is_opportunity', true).lte('discount_pct', MAX_OPP_DISCOUNT)),
-    head(base().eq('is_high', true).lte('discount_pct', MAX_OPP_DISCOUNT)),
-    // Bancos y remates contaban `is_active` a secas, sin el saneamiento que SÍ
-    // aplica el listado, así que el titular prometía más de lo que la pestaña
-    // entregaba: 458 bancos que eran 413, y 949 remates que eran 578 —un 64% de
-    // más—. La cifra grande de la portada es lo primero que alguien comprueba, y
-    // cuando no cuadra con lo que ve al entrar, lo que pierde credibilidad no es
-    // el contador: es el resto de los números del producto, que es justo lo que
-    // este producto vende.
-    head(
-      supabase.from('inmuebles').select('id', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .in('source', BANK_SOURCES as unknown as string[])
-        .lte('price', MAX_DISPLAY_PRICE)
-        .or(`discount_pct.is.null,discount_pct.lte.${MAX_OPP_DISCOUNT}`),
-    ),
-    // Las audiencias pasadas no se pueden rematar y el listado no las enseña; el
-    // contador tampoco debe sumarlas.
-    head(
-      supabase.from('remates').select('id', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .gte('auction_date', new Date().toISOString().slice(0, 10)),
-    ),
-  ]);
+  // De uno en uno y el mayor primero, para no acaparar la base mientras alguien navega:
+  // a la vez se estorban (medido el 2026-12-26, el total tarda 19 s solo y 27 s
+  // acompañado) y, si el mayor falla, los demás ni se lanzan. Con la base fría puede
+  // pasar aun así de los 30 s a los que ella corta; eso lo arregla mantener limpia la
+  // tabla: migración `20261226000001_limpieza_automatica_inmuebles.sql`.
+  const total = await head(base());
+  const opps = await head(base().eq('is_opportunity', true).lte('discount_pct', MAX_OPP_DISCOUNT));
+  const high = await head(base().eq('is_high', true).lte('discount_pct', MAX_OPP_DISCOUNT));
+  // Bancos y remates contaban `is_active` a secas, sin el saneamiento que SÍ
+  // aplica el listado, así que el titular prometía más de lo que la pestaña
+  // entregaba: 458 bancos que eran 413, y 949 remates que eran 578 —un 64% de
+  // más—. La cifra grande de la portada es lo primero que alguien comprueba, y
+  // cuando no cuadra con lo que ve al entrar, lo que pierde credibilidad no es
+  // el contador: es el resto de los números del producto, que es justo lo que
+  // este producto vende.
+  const bancos = await head(
+    supabase.from('inmuebles').select('id', { count: 'exact', head: true })
+      .eq('is_active', true)
+      .in('source', BANK_SOURCES as unknown as string[])
+      .lte('price', MAX_DISPLAY_PRICE)
+      .or(`discount_pct.is.null,discount_pct.lte.${MAX_OPP_DISCOUNT}`),
+  );
+  // Las audiencias pasadas no se pueden rematar y el listado no las enseña; el
+  // contador tampoco debe sumarlas.
+  const remates = await head(
+    supabase.from('remates').select('id', { count: 'exact', head: true })
+      .eq('is_active', true)
+      .gte('auction_date', new Date().toISOString().slice(0, 10)),
+  );
 
   // Lista de ciudades del portal (solo nombres). Antes se hacían 2 counts por
   // ciudad (~266 consultas) que saturaban Supabase al iniciar, y la UI solo usa
   // la CANTIDAD de ciudades — así que basta la lista.
-  const { cities } = await facets('portal');
+  // Se releen aquí, que nadie espera, y de paso quedan listos los filtros de Portales.
+  const { cities } = await releerFacets('portal');
   const perCity = cities.map((c) => ({ city: c }));
 
   return { portal_total: total, portal_opps: opps, portal_high: high, bancos, remates, perCity, frescura: await leerFrescura() };
@@ -1858,5 +1904,9 @@ async function catalogoDeCiudades(fuente: 'portal' | 'bancos' | 'remates' | 'tod
 
 /** Qué escribir en el `in(...)` de la consulta para cubrir todas las formas de esa ciudad. */
 export async function ciudadesParaFiltrar(ciudad: string, fuente: 'portal' | 'bancos' | 'remates'): Promise<string[]> {
-  return variantesDeCiudad(ciudad, await catalogoDeCiudades(fuente));
+  // Quien busca no espera a que se relea el catálogo: el que ya se tiene vale aunque
+  // haya caducado, y la relectura sigue por detrás (`catalogoDeCiudades` no lanza).
+  const yaSabidas = cacheCiudades.get(fuente)?.datos;
+  const alDia = catalogoDeCiudades(fuente);
+  return variantesDeCiudad(ciudad, yaSabidas ?? await alDia);
 }
