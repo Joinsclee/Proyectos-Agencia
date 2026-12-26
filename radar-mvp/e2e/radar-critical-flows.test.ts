@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { calentarPortales } from './calentar-portales.js';
+import { calentarLaWeb } from './calentar.js';
 
 const port = Number(process.env.E2E_PORT || 8790);
 const externalBaseUrl = process.env.E2E_BASE_URL?.replace(/\/+$/, '');
@@ -59,6 +59,14 @@ async function esperarPortada(page: Page) {
  * anuncia o, en un remate, el avalúo con su postura (`.card-sub` es solo de remates).
  */
 const MOTIVO = '.opp-badge, .lock-overlay, .card-sub';
+
+/** Lo que `load()` espera por el listado en `app.js` antes de decir «No se pudo cargar». */
+const ESPERA_DEL_LISTADO_S = 25;
+
+/** Algo que conviene saber y no pone la prueba en rojo: sale en el resumen de GitHub. */
+async function avisar(texto: string) {
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n⚠️ AVISO: ${texto}\n`);
+}
 
 /** ¿Hay remates vigentes? Depende del scraper y del calendario judicial, no de la interfaz. */
 async function hayRemates(page: Page): Promise<boolean> {
@@ -181,7 +189,10 @@ before(async () => {
   }
 
   await waitForHealth();
-  await calentarPortales(baseUrl);
+  const segundosEnFrio = Math.round((await calentarLaWeb(baseUrl)) / 1_000);
+  if (segundosEnFrio > ESPERA_DEL_LISTADO_S) {
+    await avisar(`la web tardó ${segundosEnFrio} s en responder con normalidad tras un rato sin visitas; el listado se rinde a los ${ESPERA_DEL_LISTADO_S}`);
+  }
   browser = await chromium.launch({ headless: true });
 });
 
@@ -573,9 +584,9 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       } else {
         // Vacío no es roto: la pantalla tiene que decirlo, no quedarse cargando.
         await page.locator('#empty').getByText('Sin resultados').waitFor({ timeout: 30_000 });
-        const aviso = 'AVISO: no hay ningún remate vigente publicado; revisar el scraper de remates';
+        const aviso = 'no hay ningún remate vigente publicado; revisar el scraper de remates';
         t.diagnostic(aviso);
-        if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n⚠️ ${aviso}\n`);
+        await avisar(aviso);
       }
       await page.screenshot({ path: `${screenshotsDir}/03-remates-desktop.png`, fullPage: true });
       assertClean();

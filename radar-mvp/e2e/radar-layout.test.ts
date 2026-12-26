@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser } from 'playwright';
-import { calentarPortales } from './calentar-portales.js';
+import { calentarLaWeb } from './calentar.js';
 
 const port = Number(process.env.E2E_LAYOUT_PORT || 8791);
 const externalBaseUrl = process.env.E2E_BASE_URL?.replace(/\/+$/, '');
@@ -33,7 +33,7 @@ before(async () => {
     });
   }
   await waitForHealth();
-  await calentarPortales(baseUrl);
+  await calentarLaWeb(baseUrl);
   browser = await chromium.launch({ headless: true });
 });
 
