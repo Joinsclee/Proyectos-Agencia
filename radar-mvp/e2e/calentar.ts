@@ -18,13 +18,14 @@ const LO_QUE_PIDE_LA_PAGINA = [
   '/api/facets?source=portal',
   '/api/portal?order=precio_asc&page=1&pageSize=24',
 ];
-const RONDA_NORMAL_MS = 5_000;
+// Holgado a propósito: en caliente todo responde en 1 o 2 s, saturada pasa de 15.
+const RONDA_NORMAL_MS = 10_000;
 const RONDAS_SEGUIDAS = 2;
 const LIMITE_MS = 4 * 60_000;
 
-/** Pide todo a la vez, como la página. Devuelve qué falló, o `null` si respondió todo. */
-async function pedirTodo(baseUrl: string): Promise<string | null> {
-  const fallos = await Promise.all(LO_QUE_PIDE_LA_PAGINA.map(async (ruta) => {
+/** Pide todo a la vez, como la página, y devuelve lo que haya fallado. */
+async function pedirTodo(baseUrl: string): Promise<string[]> {
+  const resultados = await Promise.all(LO_QUE_PIDE_LA_PAGINA.map(async (ruta) => {
     try {
       const respuesta = await fetch(`${baseUrl}${ruta}`, { signal: AbortSignal.timeout(90_000) });
       await respuesta.arrayBuffer();
@@ -33,21 +34,25 @@ async function pedirTodo(baseUrl: string): Promise<string | null> {
       return `${ruta}: ${error instanceof Error ? error.message : String(error)}`;
     }
   }));
-  return fallos.find((fallo) => fallo !== null) ?? null;
+  return resultados.filter((fallo) => fallo !== null);
 }
 
-/** Devuelve cuántos milisegundos tardó la web en responder con normalidad. */
-export async function calentarLaWeb(baseUrl: string): Promise<number> {
+/** Devuelve cuánto tardó la web en responder con normalidad y qué falló por el camino. */
+export async function calentarLaWeb(baseUrl: string): Promise<{ segundos: number; fallos: string[] }> {
   const inicio = Date.now();
+  const fallos = new Set<string>();
   let normales = 0;
   let ultima = '';
   while (Date.now() - inicio < LIMITE_MS) {
     const inicioRonda = Date.now();
-    const fallo = await pedirTodo(baseUrl);
+    const fallosDeLaRonda = await pedirTodo(baseUrl);
     const duracion = Date.now() - inicioRonda;
-    normales = !fallo && duracion < RONDA_NORMAL_MS ? normales + 1 : 0;
-    if (normales === RONDAS_SEGUIDAS) return Date.now() - inicio;
-    ultima = fallo ?? `la última ronda tardó ${Math.round(duracion / 1_000)} s`;
+    fallosDeLaRonda.forEach((fallo) => fallos.add(fallo));
+    normales = fallosDeLaRonda.length === 0 && duracion < RONDA_NORMAL_MS ? normales + 1 : 0;
+    if (normales === RONDAS_SEGUIDAS) {
+      return { segundos: Math.round((Date.now() - inicio) / 1_000), fallos: [...fallos] };
+    }
+    ultima = fallosDeLaRonda[0] ?? `la última ronda tardó ${Math.round(duracion / 1_000)} s`;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
   throw new Error(`La web no se normalizó en ${LIMITE_MS / 60_000} minutos: ${ultima}`);

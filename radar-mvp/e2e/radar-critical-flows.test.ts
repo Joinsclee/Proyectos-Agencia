@@ -189,10 +189,11 @@ before(async () => {
   }
 
   await waitForHealth();
-  const segundosEnFrio = Math.round((await calentarLaWeb(baseUrl)) / 1_000);
-  if (segundosEnFrio > ESPERA_DEL_LISTADO_S) {
-    await avisar(`la web tardó ${segundosEnFrio} s en responder con normalidad tras un rato sin visitas; el listado se rinde a los ${ESPERA_DEL_LISTADO_S}`);
+  const { segundos, fallos } = await calentarLaWeb(baseUrl);
+  if (segundos > ESPERA_DEL_LISTADO_S) {
+    await avisar(`la web tardó ${segundos} s en responder con normalidad tras un rato sin visitas; el listado se rinde a los ${ESPERA_DEL_LISTADO_S}`);
   }
+  if (fallos.length > 0) await avisar(`la web dio errores al arrancar y se recuperó: ${fallos.join('; ')}`);
   browser = await chromium.launch({ headless: true });
 });
 
