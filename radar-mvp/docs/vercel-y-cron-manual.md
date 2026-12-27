@@ -80,13 +80,18 @@ npx tsx cron/scheduler.ts --forzar=motor      # uno concreto, ignorando la caden
 
 Las cinco tareas y lo que cuestan, medido:
 
-| tarea | cada | dura | qué necesita |
-|---|---|---|---|
-| `motor` | 1 día | ~41 min | nada especial |
-| `fincaraiz` | 7 días | ~66 min | nada especial |
-| `bancos` | 7 días | ~7 min | Firecrawl + `poppler-utils` |
-| `remates` | 7 días | segundos | sesión viva (ver abajo) |
-| `alertas` | 7 días | segundos | Resend configurado |
+| tarea | cada | dura | se corta a las | si no trae nada, se repite | qué necesita |
+|---|---|---|---|---|---|
+| `fincaraiz` | 7 días | ~66 min | 5 h | al día siguiente | nada especial |
+| `bancos` | 7 días | ~7 min | 2 h | a los 3 días (gasta Firecrawl) | Firecrawl + `poppler-utils` |
+| `remates` | 7 días | ~22 min | 2 h | al día siguiente | sesión viva (ver abajo) |
+| `motor` | 1 día, y tras cada carga | ~41 min | 3 h | al día siguiente | nada especial |
+| `alertas` | 7 días, con el motor al día | segundos | 1 h | al día siguiente | Resend configurado |
+
+Van en ese orden y de una en una, cada una en su propio proceso: si una se cuelga o
+agota la memoria, cae ella y las demás siguen. En `radar_cron_jobs`, `ultima_corrida`
+solo avanza cuando entra algo; el último intento, saliera como saliera, es
+`actualizado_en`.
 
 `poppler-utils` en el Mac: `brew install poppler`.
 
