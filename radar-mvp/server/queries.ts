@@ -36,7 +36,7 @@ import {
 } from './destacados.js';
 import { corteTras } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
-import { Recuentos } from './recuentos.js';
+import { comoMucho, Recuentos } from './recuentos.js';
 
 const log = createLogger('queries');
 
@@ -307,8 +307,13 @@ function applyOrderInmuebles(qb: any, order?: string) {
 
 const isTimeout = (msg?: string) => !!msg && /statement timeout|57014/i.test(msg);
 
-/** Dos intentos de listado caben en los 25 segundos que aguanta el navegador. */
-const PLAZO_LISTADO_MS = 10_000;
+/**
+ * El navegador se rinde a los 25 segundos. Averiguar cómo se escribe la ciudad y leer las
+ * fichas, aunque haya que repetirlo, no pasan de 20; lo que queda es para el total.
+ */
+const PLAZO_FICHAS_MS = 20_000;
+/** Lo que se espera a una lectura, para que quede tiempo de repetirla sin orden. */
+const PLAZO_LECTURA_MS = 10_000;
 const PLAZO_ESTIMACION_MS = 2_000;
 /** De una vez no se reciben más: una respuesta recortada por ese tope parecería la última página. */
 const MAX_FILAS_POR_RESPUESTA = 1_000;
@@ -318,13 +323,14 @@ export async function queryPortal(q: ListQuery): Promise<ListResult> {
   const page = clampPage(q.page);
   const pageSize = q._ventana ?? clampSize(q.pageSize);
   if (rangoImposible(q) || page > MAX_PAGINAS_NAVEGABLES) return listaVacia(page, pageSize);
+  const limite = Date.now() + PLAZO_FICHAS_MS;
   const from = (page - 1) * pageSize;
   // Se resuelven aquí las formas en que está escrita la ciudad pedida, porque
   // exige ir a la base y el armado del filtro es síncrono.
   if (q.city) q = { ...q, _ciudadVariantes: await ciudadesParaFiltrar(q.city, 'portal') };
 
   const leerPagina = async (order?: string) => {
-    const corte = corteTras(PLAZO_LISTADO_MS, 'La base de datos');
+    const corte = corteTras(Math.min(PLAZO_LECTURA_MS, limite - Date.now()), 'La base de datos');
     const qb = sinPreventa(filtrarPortal(supabase.from('inmuebles').select('*'), q));
     const { data, error } = await applyOrderInmuebles(qb, order)
       .range(from, from + pageSize - 1)
@@ -894,7 +900,7 @@ const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Awaited<Retu
  */
 async function releerFacets(source: 'portal' | 'todas') {
   const data = await facets(source);
-  const catalogos = source === 'todas' ? ['todas', 'remates'] : [source];
+  const catalogos: FuenteDeCiudades[] = source === 'todas' ? ['todas', 'remates'] : [source];
   if (catalogos.every((c) => cacheCiudades.has(c))) cacheFacets.set(source, { at: Date.now(), data });
   return data;
 }
@@ -1840,7 +1846,21 @@ export function variantesDeCiudad(ciudad: string, todas: Array<string | null | u
  * una lista vacía, y entonces el filtro se comporta como siempre se comportó.
  */
 const CIUDADES_TTL_MS = 10 * 60_000;
-const cacheCiudades = new Map<string, { at: number; datos: string[] }>();
+/** Medido el 2026-12-27: con la base tranquila, leer las del portal tarda 0,9 s. */
+const ESPERA_CIUDADES_MS = 2_000;
+type FuenteDeCiudades = 'portal' | 'bancos' | 'remates' | 'todas';
+const cacheCiudades = new Map<FuenteDeCiudades, { at: number; datos: string[] }>();
+/** Las lecturas en marcha: quienes la necesitan a la vez comparten una. */
+const leyendoCiudades = new Map<FuenteDeCiudades, Promise<string[]>>();
+
+async function catalogoDeCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
+  const cache = cacheCiudades.get(fuente);
+  if (cache && Date.now() - cache.at < CIUDADES_TTL_MS) return cache.datos;
+  const lectura = leyendoCiudades.get(fuente)
+    ?? leerCiudades(fuente).finally(() => { leyendoCiudades.delete(fuente); });
+  leyendoCiudades.set(fuente, lectura);
+  return lectura;
+}
 
 /**
  * Se pide POR FUENTE y no de golpe.
@@ -1850,9 +1870,7 @@ const cacheCiudades = new Map<string, { at: number; datos: string[] }>();
  * fichas de banco y no aparecían nunca, así que la expansión no unía nada. Por
  * fuente, los bancos caben enteros y el portal trae sus ciudades frecuentes.
  */
-async function catalogoDeCiudades(fuente: 'portal' | 'bancos' | 'remates' | 'todas'): Promise<string[]> {
-  const cache = cacheCiudades.get(fuente);
-  if (cache && Date.now() - cache.at < CIUDADES_TTL_MS) return cache.datos;
+async function leerCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
   try {
     // Los remates viven en su propia tabla y con su propia captura, así que
     // heredan el mismo problema por su cuenta: la ciudad la escribe quien
@@ -1886,15 +1904,18 @@ async function catalogoDeCiudades(fuente: 'portal' | 'bancos' | 'remates' | 'tod
     return datos;
   } catch (e) {
     log.error(`no se pudo leer el catálogo de ciudades de ${fuente}: ${String(e)}`);
-    return cache?.datos ?? [];
+    return cacheCiudades.get(fuente)?.datos ?? [];
   }
 }
 
 /** Qué escribir en el `in(...)` de la consulta para cubrir todas las formas de esa ciudad. */
 export async function ciudadesParaFiltrar(ciudad: string, fuente: 'portal' | 'bancos' | 'remates'): Promise<string[]> {
   // Quien busca no espera a que se relea el catálogo: el que ya se tiene vale aunque
-  // haya caducado, y la relectura sigue por detrás (`catalogoDeCiudades` no lanza).
+  // haya caducado, y la relectura sigue por detrás (`catalogoDeCiudades` no lanza). Quien
+  // lo estrena espera un poco; si no llega, se busca por el nombre que ha escrito.
   const yaSabidas = cacheCiudades.get(fuente)?.datos;
   const alDia = catalogoDeCiudades(fuente);
-  return variantesDeCiudad(ciudad, yaSabidas ?? await alDia);
+  const conocidas = yaSabidas ?? await comoMucho(ESPERA_CIUDADES_MS, alDia);
+  if (!conocidas) log.warn(`el catálogo de ciudades de ${fuente} no llegó a tiempo; se busca solo por «${ciudad}»`);
+  return variantesDeCiudad(ciudad, conocidas ?? []);
 }

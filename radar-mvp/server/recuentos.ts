@@ -70,10 +70,10 @@ export class Recuentos {
   }
 }
 
-async function comoMucho(ms: number, trabajo: Promise<void>): Promise<void> {
-  if (ms <= 0) return;
+/** Lo que dé ese trabajo si termina a tiempo; si no, `undefined`, y él sigue por detrás. */
+export async function comoMucho<T>(ms: number, trabajo: Promise<T>): Promise<T | undefined> {
+  if (ms <= 0) return undefined;
   let reloj: NodeJS.Timeout | undefined;
-  const plazo = new Promise<void>((seguir) => { reloj = setTimeout(seguir, ms); });
-  await Promise.race([trabajo, plazo]);
-  clearTimeout(reloj);
+  const plazo = new Promise<undefined>((seguir) => { reloj = setTimeout(seguir, ms, undefined); });
+  try { return await Promise.race([trabajo, plazo]); } finally { clearTimeout(reloj); }
 }

@@ -13,7 +13,7 @@
  * —y si— responde ese recuento. Las cifras son las que daba la base real.
  */
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 // Antes de cargar nada: aunque haya un `.env` de verdad al lado, estas mandan.
 process.env.SUPABASE_URL = 'https://base-de-mentira.supabase.co';
@@ -105,6 +105,21 @@ async function sinEsperar<T>(respuesta: Promise<T>, ms = 1_000): Promise<T> {
     reloj = setTimeout(() => rechazar(new Error('se quedó esperando a la base')), ms);
   });
   try { return await Promise.race([respuesta, plazo]); } finally { clearTimeout(reloj); }
+}
+
+/**
+ * Deja pasar el tiempo de segundo en segundo, sin esperarlo de verdad, y dice cuántos
+ * tardó en terminar. Necesita `setTimeout` y `Date` de mentira.
+ */
+async function segundosHastaTerminar(t: TestContext, respuesta: Promise<unknown>, tope = 60): Promise<number> {
+  let terminada = false;
+  const marcar = () => { terminada = true; };
+  respuesta.then(marcar, marcar);
+  for (let segundos = 0; ; segundos += 1) {
+    for (let vuelta = 0; vuelta < 10; vuelta += 1) await new Promise((seguir) => { setImmediate(seguir); });
+    if (terminada || segundos === tope) return segundos;
+    t.mock.timers.tick(1_000);
+  }
 }
 
 /** Deja que termine lo que el servidor haya lanzado por detrás. */
@@ -363,6 +378,31 @@ test('filtrar por ciudad no espera a que se relea el catálogo de ciudades', asy
   assert.equal((await sinEsperar(queryPortal({ city: 'cali' }))).data.length, PAGINA);
 });
 
+for (const buscar of ['queryPortal', 'queryBancos', 'queryRemates', 'queryTodas'] as const) {
+  test(`${buscar}: si el catálogo de ciudades no llega, se busca por el nombre que han escrito`, async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const base = simularBase(contado(TOTAL_REAL));
+    base.leer = soloListados;
+    const respuesta = (await servidorRecienArrancado())[buscar]({ city: 'cali' });
+
+    const segundos = await segundosHastaTerminar(t, respuesta);
+
+    assert.ok(segundos <= 3, `tarda ${segundos} segundos en enseñar unas fichas que ya estaban`);
+    assert.equal((await respuesta).data.length, PAGINA);
+    assert.deepEqual([...new Set(base.peticiones.filter(esUnListado).map((p) => p.filtros.get('city')))], ['eq.cali']);
+  });
+}
+
+test('quienes buscan por ciudad a la vez comparten una sola lectura del catálogo', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  const { queryPortal } = await servidorRecienArrancado();
+
+  await Promise.all(['cali', 'bogota', 'medellin'].map((city) => queryPortal({ city })));
+
+  assert.equal(base.peticiones.filter((p) => p.filtros.get('select') === 'city').length, 1);
+});
+
 const casas = { type: 'house' } as const;
 /** Más de lo que se espera por la cifra y bastante menos de lo que aguanta el navegador. */
 const conCalma = <T>(respuesta: Promise<T>): Promise<T> => sinEsperar(respuesta, 5_000);
@@ -483,23 +523,23 @@ test('si ordenar agota el tiempo la lista sale sin ordenar, y son dos lecturas c
   assert.equal(base.peticiones.filter(esUnListado).length, 2);
 });
 
-test('con la base muda se rinde antes de que lo haga el navegador, a los 25 segundos', async (t) => {
-  t.mock.method(console, 'warn', () => {});
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const base = simularBase(contado(31_208));
-  base.leer = () => null;
-  const { queryPortal } = await servidorRecienArrancado();
-  let fallo = '';
-  void queryPortal(casas).catch((e: Error) => { fallo = e.message; });
+// Al navegador, que aguanta 25 segundos, hay que dejarle los 3,5 que puede costar el total.
+for (const [porQue, filtros] of [['tipo', casas], ['ciudad', { city: 'cali' }]] as const) {
+  test(`con la base muda, buscar por ${porQue} se rinde antes de que lo haga el navegador`, async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const base = simularBase(contado(31_208));
+    base.leer = () => null;
+    const { queryPortal } = await servidorRecienArrancado();
+    let fallo = '';
 
-  for (let segundo = 0; segundo < 24 && !fallo; segundo += 1) {
-    await new Promise((seguir) => { setImmediate(seguir); });
-    t.mock.timers.tick(1_000);
-  }
+    const segundos = await segundosHastaTerminar(t, queryPortal(filtros).catch((e: Error) => { fallo = e.message; }));
 
-  assert.match(fallo, /no respondió/);
-  assert.equal(base.peticiones.filter(esUnListado).length, 2);
-});
+    assert.ok(segundos <= 21, `se rinde a los ${segundos} segundos`);
+    assert.match(fallo, /no respondió/);
+    assert.equal(base.peticiones.filter(esUnListado).length, 2);
+  });
+}
 
 // Para servir la página 5.000 Postgres recorre y descarta 120.000 fichas ya ordenadas.
 test('una página a la que el paginador no lleva no le cuesta nada a la base', async () => {
