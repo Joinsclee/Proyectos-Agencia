@@ -79,13 +79,25 @@ export async function registerUser(input: unknown): Promise<AuthResult> {
  * un código nuevo de Supabase se trataría como fallo de servicio, que es el
  * lado seguro —el usuario reintenta— en vez de acusarle de equivocarse.
  */
-function esFalloDeServicio(error: { status?: number; code?: string; message?: string } | null): boolean {
+export function esFalloDeServicio(error: { status?: number; code?: string; message?: string } | null): boolean {
   if (!error) return false;
   const codigo = String(error.code ?? '').toLowerCase();
   if (codigo.includes('credential') || codigo.includes('grant') || codigo.includes('not_confirmed')) return false;
   const estado = error.status;
   if (estado === 400 || estado === 401 || estado === 403) return false;
   return true;
+}
+
+/**
+ * No se pudo saber de quién es la sesión, que no es lo mismo que no valga.
+ *
+ * Quien atiende la petición lo cuenta como un 503. Con un 401 el navegador da la sesión
+ * por muerta y la borra.
+ */
+export class IdentidadNoDisponible extends Error {
+  constructor(error: { status?: number; message?: string } | null) {
+    super(`el servicio de identidad no responde — ${error?.status ?? '?'} ${error?.message ?? ''}`);
+  }
 }
 
 export async function loginUser(input: unknown): Promise<AuthResult> {
@@ -156,6 +168,7 @@ export async function refreshSession(body: unknown): Promise<
     return { ok: false, error: 'Sesión no renovable' };
   }
   const { data, error } = await clienteDeSesion().auth.refreshSession({ refresh_token: refreshToken });
+  if (esFalloDeServicio(error)) throw new IdentidadNoDisponible(error);
   if (error || !data.session) return { ok: false, error: 'Tu sesión expiró. Vuelve a entrar.' };
   return { ok: true, token: data.session.access_token, refreshToken: data.session.refresh_token };
 }

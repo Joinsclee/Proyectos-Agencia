@@ -188,7 +188,10 @@ const authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` 
  * veía era desconcertante: cambiabas el filtro de ciudad y el aviso pasaba de
  * «te quedan 18 de 20 fichas» a «crea tu cuenta gratis», estando registrado.
  *
- * Devuelve `true` si hay sesión utilizable después de intentarlo.
+ * Devuelve `true` si hay sesión utilizable después de intentarlo y `false` si ya no
+ * se puede renovar. Solo un 401 dice eso último. Cualquier otro fallo es del servicio o
+ * de la red y sale como excepción, igual que un `fetch` sin conexión: borrar las
+ * credenciales ahí echaría a quien las tiene bien.
  */
 let renovando = null;
 async function renovarSesion() {
@@ -206,14 +209,13 @@ async function renovarSesion() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: refresh }),
       });
+      if (r.status === 401) return false;
+      if (!r.ok) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
       const d = await r.json();
-      if (!r.ok || !d.ok) return false;
       auth.token = d.token;
       localStorage.setItem('radar_token', d.token);
       if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
       return true;
-    } catch {
-      return false;
     } finally {
       renovando = null;
     }

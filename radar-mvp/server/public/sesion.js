@@ -33,6 +33,10 @@
    * pediría la suya. Además el token de refresco es de un solo uso: la segunda
    * llegaría con uno ya gastado y cerraría la sesión de verdad, que es
    * exactamente el fallo que esto viene a arreglar.
+   *
+   * Solo un 401 dice que la sesión está muerta. Cualquier otro fallo es del servicio o
+   * de la red y sale como excepción, igual que un `fetch` sin conexión: borrar las
+   * credenciales ahí echaría a quien las tiene bien.
    */
   async function renovar() {
     const refresh = localStorage.getItem('radar_refresh');
@@ -45,13 +49,12 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken: refresh }),
         });
+        if (r.status === 401) return false;
+        if (!r.ok) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
         const d = await r.json();
-        if (!r.ok || !d.ok) return false;
         localStorage.setItem('radar_token', d.token);
         if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
         return true;
-      } catch {
-        return false;
       } finally {
         renovando = null;
       }

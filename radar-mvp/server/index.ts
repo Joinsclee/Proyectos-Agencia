@@ -28,7 +28,7 @@ import {
 } from './queries.js';
 import { parametrosGastos, warmParametrosGastos } from './parametros-gastos.js';
 import { fichasDe } from './destacados.js';
-import { registerUser, loginUser, refreshSession } from './auth.js';
+import { IdentidadNoDisponible, registerUser, loginUser, refreshSession } from './auth.js';
 import { solicitarRecuperacion, restablecerPassword, correoDeRecuperacionDisponible } from './recuperar-password.js';
 import { analyzeProperty, marketOnly, rentalOnly } from './analysis.js';
 import { puedeForzarAnalisis } from './analysis-access.js';
@@ -1388,6 +1388,13 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
     if (res.headersSent) {
       res.destroy();
       return;
+    }
+    if (e instanceof IdentidadNoDisponible) {
+      return sendJSON(res, 503, {
+        ok: false,
+        error: 'No pudimos comprobar tu sesión porque el servicio no está respondiendo. Inténtalo en unos minutos.',
+        requestId,
+      });
     }
     return sendJSON(res, 500, { error: 'Error interno del servidor', requestId });
   }

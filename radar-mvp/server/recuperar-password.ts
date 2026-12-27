@@ -22,7 +22,7 @@ import { supabase, authClient } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
-import { loginUser } from './auth.js';
+import { IdentidadNoDisponible, esFalloDeServicio, loginUser } from './auth.js';
 
 const log = createLogger('recuperar');
 
@@ -256,6 +256,7 @@ export async function restablecerPassword(
   const { token, password } = parsed.data;
 
   const { data, error } = await authClient.auth.getUser(token);
+  if (esFalloDeServicio(error)) throw new IdentidadNoDisponible(error);
   const delCorreo = vieneDelCorreo(token);
   if (data?.user && !delCorreo) {
     log.warn(`cambio de contraseña rechazado: la sesión de ${data.user.id.slice(0, 8)} no viene de un enlace reciente del correo`);

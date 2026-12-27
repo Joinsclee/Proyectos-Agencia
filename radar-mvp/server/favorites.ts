@@ -12,6 +12,7 @@
 import { supabase, authClient } from '../lib/supabase.js';
 import { usuarioDeDemo } from './demo/sesion.js';
 import { createLogger } from '../lib/logger.js';
+import { IdentidadNoDisponible, esFalloDeServicio } from './auth.js';
 import { entitledPlanFromMetadata, subscriptionStatusFromMetadata, type SubscriptionStatus } from './commercial.js';
 import { leerCupo, type Cupo } from './cupo.js';
 import { leerConsultas, type Consultas } from './asistente.js';
@@ -61,7 +62,7 @@ export interface AuthUser {
 
 const MAX_FAVS = 500;
 
-/** Valida el access_token y devuelve el usuario (o null si inválido/expirado). */
+/** Valida el access_token y devuelve el usuario (o null si inválido/expirado). Lanza si no se pudo saber. */
 export async function getUserFromToken(token: string | null): Promise<AuthUser | null> {
   // El modo demo se pregunta ANTES del guardia de «sin token»: en la demo no hay
   // inicio de sesión y quien entra no trae ninguno, así que cortar aquí dejaba
@@ -73,6 +74,7 @@ export async function getUserFromToken(token: string | null): Promise<AuthUser |
   if (deDemo) return deDemo;
   if (!token) return null;
   const { data, error } = await authClient.auth.getUser(token); // cliente aislado (no contamina datos)
+  if (esFalloDeServicio(error)) throw new IdentidadNoDisponible(error);
   if (error || !data.user) return null;
   // Vista con los permisos tomados de app_metadata: lo que el usuario escriba en
   // su propia bolsa no decide su plan ni su rol. Ver `account-metadata.ts`.
