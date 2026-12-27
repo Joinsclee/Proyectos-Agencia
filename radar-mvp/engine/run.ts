@@ -230,9 +230,12 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
     return true;
   }
   // Banco: re-leer features actuales para no perder fotos/descripción al mergear.
-  const { data } = await supabase.from('inmuebles').select('features').eq('id', row.id).single();
+  // Si no se pueden leer, no se escribe: guardar solo `market` borraría todo lo
+  // demás. La corrida de mañana lo vuelve a intentar.
+  const { data, error: errorAlLeer } = await supabase.from('inmuebles').select('features').eq('id', row.id).single();
+  if (errorAlLeer) { log.error(`persist ${row.id}: no se pudieron leer sus atributos (${errorAlLeer.message}); se deja como está`); return false; }
   const features = {
-    ...((data?.features as Record<string, unknown>) ?? {}),
+    ...((data.features as Record<string, unknown>) ?? {}),
     market: {
       market_ppm2: v.market_ppm2,
       candidate_ppm2: v.candidate_ppm2,

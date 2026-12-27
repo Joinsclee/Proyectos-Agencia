@@ -187,12 +187,19 @@ const CASCADE: Level[] = [
   { name: 'solo-localidad',   radiusMult: 3, areaTolMult: 1, useStratum: false, useArea: false, useZone: false, useBedrooms: false, useGarages: false },
 ];
 
+/** Un grado de latitud en la misma esfera de `haversineKm`, y un margen para el redondeo. */
+const KM_POR_GRADO_DE_LATITUD = 111.19;
+const MARGEN_KM = 0.01;
+
 /** ¿La localidad coincide? Geo si ambos tienen lat/lng; si no, ciudad/zona textual. */
 function sameLocality(c: Candidate, comp: Comp, lvl: Level, cfg: ComparablesConfig): boolean {
   const geo = c.lat != null && c.lng != null && comp.lat != null && comp.lng != null;
   if (geo) {
-    const dist = haversineKm(c.lat!, c.lng!, comp.lat!, comp.lng!);
-    return dist <= cfg.radiusKm * lvl.radiusMult;
+    const radio = cfg.radiusKm * lvl.radiusMult;
+    // La distancia nunca es menor que la que hay solo de norte a sur: con eso se
+    // descarta a la mayoría sin calcular la de verdad, que es lo más caro.
+    if (Math.abs(c.lat! - comp.lat!) * KM_POR_GRADO_DE_LATITUD > radio + MARGEN_KM) return false;
+    return haversineKm(c.lat!, c.lng!, comp.lat!, comp.lng!) <= radio;
   }
   // Régimen textual (candidato sin geo, ej. inmueble bancario de PDF)
   const cCity = normLoc(c.city);
@@ -203,13 +210,14 @@ function sameLocality(c: Candidate, comp: Comp, lvl: Level, cfg: ComparablesConf
   return true; // mismo ciudad; en niveles laxos basta la ciudad
 }
 
+/**
+ * ¿Sirve este aviso como comparable en este nivel?
+ *
+ * Todas las condiciones son obligatorias, así que el orden no cambia el resultado,
+ * solo el trabajo: esto corre cientos de millones de veces por pasada y las baratas
+ * van primero.
+ */
 function matches(c: Candidate, comp: Comp, lvl: Level, cfg: ComparablesConfig): boolean {
-  // Un aviso con el área mal publicada no puede opinar sobre el precio de nadie.
-  // Es lo que más daño hace de todo esto: un solo comparable con precio por metro
-  // disparatado corre la mediana de la zona entera, y entonces el error no afecta a
-  // una ficha sino a todas las de alrededor. Ver `engine/plausibilidad.ts`.
-  if (!esPlausible({ type: comp.type, area_m2: comp.area_m2, price_per_m2: comp.ppm2 })) return false;
-
   // Mismo tipo (apartamento con apartamento)
   if (c.type && comp.type && c.type !== comp.type) return false;
 
@@ -246,7 +254,11 @@ function matches(c: Candidate, comp: Comp, lvl: Level, cfg: ComparablesConfig): 
     if ((c.garages > 0) !== (comp.garages > 0)) return false;
   }
 
-  return true;
+  // Un aviso con el área mal publicada no puede opinar sobre el precio de nadie.
+  // Es lo que más daño hace de todo esto: un solo comparable con precio por metro
+  // disparatado corre la mediana de la zona entera, y entonces el error no afecta a
+  // una ficha sino a todas las de alrededor. Ver `engine/plausibilidad.ts`.
+  return esPlausible({ type: comp.type, area_m2: comp.area_m2, price_per_m2: comp.ppm2 });
 }
 
 function confidenceFor(ppm2s: number[], level: Level, cfg: ComparablesConfig): Confidence {

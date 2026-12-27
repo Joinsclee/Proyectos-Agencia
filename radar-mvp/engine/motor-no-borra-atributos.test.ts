@@ -1,0 +1,91 @@
+/**
+ * El motor no puede dejar una ficha de banco sin fotos ni descripción.
+ *
+ * Para guardar el detalle de mercado de un banco hay que reescribir `features`
+ * entero, así que antes se lee lo que ya tenía. Si esa lectura fallaba, el motor
+ * seguía adelante con un objeto vacío: la ficha se quedaba sin fotos, sin
+ * descripción y sin enlace, y la corrida la contaba como bien escrita.
+ *
+ * La base es un servidor local que contesta como PostgREST.
+ */
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, beforeEach, test } from 'node:test';
+
+const FICHA_DE_BANCO = '11111111-1111-4111-8111-111111111111';
+const ATRIBUTOS = { images: ['foto-1.jpg', 'foto-2.jpg'], description: 'Apartamento en remate' };
+
+/** Diez apartamentos parecidos en el mismo barrio: suficiente para dar un veredicto. */
+const mercado = Array.from({ length: 10 }, (_, i) => ({
+  id: `22222222-2222-4222-8222-2222222222${String(i).padStart(2, '0')}`,
+  source: 'fincaraiz', source_id: `fr-${i}`, type: 'apartamento',
+  price: 400_000_000 + i * 1_000_000, area_m2: 80, price_per_m2: (400_000_000 + i * 1_000_000) / 80,
+  city: 'medellin', zone: 'Laureles', lat: 6.245, lng: -75.59, stratum: 4,
+  bedrooms: 3, garages: 1, neighborhood: null, is_project: null, area_tipo: 'construida',
+}));
+const inventario = [
+  { ...mercado[0], id: FICHA_DE_BANCO, source: 'aval', source_id: 'aval-1', price: 280_000_000, price_per_m2: 3_500_000 },
+  ...mercado,
+];
+
+let laLecturaFalla = false;
+/** Lo que el motor intentó guardar en la ficha del banco. */
+let escrituras: Array<Record<string, unknown>> = [];
+
+async function cuerpoDe(req: IncomingMessage): Promise<string> {
+  let crudo = '';
+  for await (const trozo of req) crudo += trozo;
+  return crudo;
+}
+
+const base = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://base.local');
+  const responder = (estado: number, cuerpo?: unknown) => {
+    res.writeHead(estado, { 'Content-Type': 'application/json' });
+    res.end(cuerpo === undefined ? undefined : JSON.stringify(cuerpo));
+  };
+  if (req.method === 'PATCH') {
+    const cuerpo = JSON.parse(await cuerpoDe(req));
+    if (url.searchParams.get('id') === `eq.${FICHA_DE_BANCO}`) escrituras.push(cuerpo);
+    responder(204);
+    return;
+  }
+  if (url.searchParams.get('select') === 'features') {
+    if (laLecturaFalla) responder(500, { code: '57014', message: 'canceling statement due to statement timeout' });
+    else responder(200, { features: ATRIBUTOS });
+    return;
+  }
+  responder(200, inventario);
+});
+await new Promise<void>((listo) => { base.listen(0, '127.0.0.1', listo); });
+
+process.env.SUPABASE_URL = `http://127.0.0.1:${(base.address() as AddressInfo).port}`;
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
+const { run } = await import('./run.js');
+
+beforeEach(() => { escrituras = []; });
+after(() => {
+  base.closeAllConnections();
+  base.close();
+});
+
+test('si no se pueden leer los atributos de la ficha, el motor no la toca', async () => {
+  laLecturaFalla = true;
+
+  await run({});
+
+  assert.deepEqual(escrituras, []);
+});
+
+test('si se pueden leer, la ficha conserva sus fotos y gana el detalle de mercado', async () => {
+  laLecturaFalla = false;
+
+  await run({});
+
+  assert.equal(escrituras.length, 1);
+  const guardado = escrituras[0].features as Record<string, unknown>;
+  assert.deepEqual(guardado.images, ATRIBUTOS.images);
+  assert.equal(guardado.description, ATRIBUTOS.description);
+  assert.equal((guardado.market as { n_comparables: number }).n_comparables, 10);
+});
