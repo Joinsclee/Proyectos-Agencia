@@ -214,33 +214,11 @@ jobs:
         run: npm ci
 
       - name: Buscar secciones vacías y cargas con retraso
-        id: datos
         continue-on-error: true
         run: npm run monitor:production -- --datos
 
       - name: Abrir, poner al día o cerrar el aviso
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULTADO: ${{ steps.datos.outcome }}
           EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          titulo='[Radar CRECE] Datos sin actualizar'
-          if [ "$(jq '.results[0].status' artifacts/production-monitor.json)" != 200 ]; then
-            echo 'La web no contestó: de eso avisa el smoke de producción.'
-            exit 0
-          fi
-          numero=$(gh issue list --state open --limit 100 --json number,title \
-            --jq "map(select(.title == \"$titulo\"))[0].number // empty")
-          if [ "$RESULTADO" = success ]; then
-            [ -z "$numero" ] || gh issue close "$numero" --comment 'Los datos vuelven a estar al día. Cierre automático.'
-            exit 0
-          fi
-          cuerpo="$(jq -r '.results[0].error' artifacts/production-monitor.json)
-
-          Qué hacer con cada carga: \`radar-mvp/docs/PRODUCTION_RUNBOOK.md\`, sección 8.
-          Última comprobación: $EJECUCION"
-          if [ -n "$numero" ]; then
-            gh issue edit "$numero" --body "$cuerpo"
-          else
-            gh issue create --title "$titulo" --body "$cuerpo"
-          fi
+        run: bash scripts/aviso-datos.sh

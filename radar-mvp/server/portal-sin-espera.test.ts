@@ -187,6 +187,21 @@ test('si tampoco contesta la estimación, las fichas salen igual', async (t) => 
   assert.equal(r.totalAproximado, true);
 });
 
+test('las cifras dicen cuánto hace que se calcularon, también si no se consiguen recalcular', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const base = simularBase(contado(TOTAL_REAL));
+  const { stats } = await servidorRecienArrancado();
+  assert.equal((await stats()).calculadas_hace_min, 0);
+
+  base.recuento = agotaElTiempo;
+  t.mock.timers.tick(31 * 24 * 60 * MINUTO);
+  await stats();
+  await dejarTerminar();
+
+  assert.equal((await stats()).calculadas_hace_min, 31 * 24 * 60);
+});
+
 test('un recuento que falla no se vuelve a lanzar con cada visita', async (t) => {
   t.mock.method(console, 'error', () => {});
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });

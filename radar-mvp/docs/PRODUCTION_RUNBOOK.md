@@ -308,9 +308,10 @@ de las secciones 5 y 6.
 
 La web puede ir bien con una sección vacía. Lo mira cada día un trabajo aparte, que abre
 el aviso «[Radar CRECE] Datos sin actualizar» y lo cierra solo cuando los datos vuelven.
-Avisa si una sección no tiene fichas, si la última carga falló o llegó incompleta, o si
-lleva el doble de su cadencia sin traer nada. No pone la revisión en rojo: no es una
-avería de la web y no se arregla desplegando.
+Avisa si una sección no tiene fichas, si la última carga falló o llegó incompleta, si
+lleva el doble de su cadencia sin traer nada, o si la web no consigue recalcular sus
+cifras. No pone la revisión en rojo: no es una avería de la web y no se arregla
+desplegando. El aviso lo escribe `scripts/aviso-datos.sh`.
 
 ```bash
 npm run monitor:production -- --datos
@@ -321,6 +322,7 @@ npm run monitor:production -- --datos
 | `remates` | Casi siempre, la sesión del portal: caduca y pide un captcha. `npm run remates:login` en un equipo con pantalla |
 | `bancos` | El registro de `radar-cron` dice cuál faltó. Bancolombia y Davivienda gastan crédito de Firecrawl |
 | `fincaraiz`, `motor`, `alertas` | El registro de `radar-cron`. Se reintentan solos al día siguiente |
+| Las cifras son de hace días, o `/api/stats` no contesta | El registro de `radar` dice por qué no se recalculan. Casi siempre, la base no llega a contar a tiempo |
 
 Para no esperar a su turno, con las variables de `radar-cron` y sabiendo que escribe en
 la base: `npx tsx cron/scheduler.ts --forzar=remates`.

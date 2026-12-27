@@ -166,6 +166,23 @@ describe('monitor de producción', () => {
     assert.match(await revisar({ available: false }) ?? '', /no se pudieron leer/);
   });
 
+  // La web enseña la última copia aunque no consiga recalcularla. Con el recuento
+  // fallando un mes, la copia seguía diciendo «hace 0 días» y cerraba el aviso.
+  test('unas cifras que la web no consigue recalcular no acreditan que todo esté al día', async () => {
+    const DIA_MIN = 24 * 60;
+    const alDia = {
+      available: true, portal_total: 137_555, bancos: 375, remates: 80,
+      frescura: { fuentes: [{ nombre: 'bancos', dias: 0, estado: 'ok', vencida: false }] },
+    };
+    const revisar = async (calculadas_hace_min?: number) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test', probes: DATA_PROBES, fetchImpl: async () => json({ ...alDia, calculadas_hace_min }),
+    })).results[0].error;
+
+    assert.match(await revisar(31 * DIA_MIN) ?? '', /cifras.*hace 31 días/);
+    assert.equal(await revisar(DIA_MIN + 180), null, 'sin visitas, la copia es la de la revisión de ayer');
+    assert.equal(await revisar(undefined), null, 'la versión que aún no lo informa sigue pasando');
+  });
+
   test('las cifras tienen el minuto que necesitan recién arrancada la web', async () => {
     const lenta = createServer((_, res) => {
       setTimeout(() => {

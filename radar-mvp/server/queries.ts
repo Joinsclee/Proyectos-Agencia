@@ -920,16 +920,17 @@ export async function facetsDeMemoria(source: 'portal' | 'bancos' | 'todas', cit
  * memoria y se refrescan por detrás: el cliente nunca espera por ellas.
  */
 const STATS_TTL_MS = 10 * 60_000;
-let statsCache: { at: number; data: Awaited<ReturnType<typeof computeStats>> } | null = null;
-let statsInFlight: Promise<Awaited<ReturnType<typeof computeStats>>> | null = null;
+interface CopiaStats { at: number; data: Awaited<ReturnType<typeof computeStats>> }
+let statsCache: CopiaStats | null = null;
+let statsInFlight: Promise<CopiaStats> | null = null;
 let statsUltimoIntento = 0;
 
 export async function stats() {
-  if (statsCache) {
-    recalcularStatsSiToca();
-    return statsCache.data; // fresco o rancio: se responde ya
-  }
-  return statsInFlight ?? refreshStats();
+  if (statsCache) recalcularStatsSiToca();
+  // Fresca o rancia, la copia se sirve ya; y dice cuánto hace, que si no una de hace un
+  // mes pasa por buena ante el monitor.
+  const copia = statsCache ?? await (statsInFlight ?? refreshStats());
+  return { ...copia.data, calculadas_hace_min: Math.round((Date.now() - copia.at) / 60_000) };
 }
 
 /**
@@ -955,10 +956,10 @@ function recalcularStatsSiToca(): void {
   });
 }
 
-function refreshStats() {
+function refreshStats(): Promise<CopiaStats> {
   statsUltimoIntento = Date.now();
   statsInFlight = computeStats()
-    .then((data) => { statsCache = { at: Date.now(), data }; return data; })
+    .then((data) => { statsCache = { at: Date.now(), data }; return statsCache; })
     .finally(() => { statsInFlight = null; });
   return statsInFlight;
 }
