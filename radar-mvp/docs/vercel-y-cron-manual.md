@@ -126,9 +126,11 @@ que ya no enseña ninguna fuente (`purgar_no_vistos`, en
 `supabase/migrations/20261227000002_limpieza_por_fuente.sql`). Borra lo que lleva
 45 días sin verse, y además:
 
-- **Si la ficha sigue activa, su fuente tiene que haber hecho cuatro cargas buenas
-  desde entonces.** Una fuente parada o a medio gas no pierde nada, y tampoco la
-  primera carga después de una caída.
+- **Si la ficha sigue activa, su ciudad tiene que haberse leído bien cuatro veces
+  desde entonces.** Va por ciudad y no por fuente porque FincaRaíz nunca recorre todas
+  en una carga: una ciudad que nadie ha vuelto a leer no pierde nada, y una fuente
+  parada tampoco. Qué ciudades se han leído lo dice `ciudades_comprobadas('fincaraiz')`.
+- **De un banco no borra nada activo.** Sus bajas las decide su propia carga.
 - **Lo que alguien guardó no se borra nunca:** favoritos, simulaciones y fichas
   desbloqueadas.
 

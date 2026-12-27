@@ -11,10 +11,14 @@
 --
 -- QUÉ BORRA AHORA. Lo que lleva `p_days` días sin verse, y además:
 --
---   · si la ficha sigue activa, su fuente tiene que haber hecho cuatro cargas buenas
---     desde entonces. Buena es la que guardó al menos la mitad que la mejor de los
---     últimos 180 días, así que ni una fuente parada, ni una a medio gas, ni la primera
---     carga tras una caída borran nada.
+--   · si la ficha sigue activa, su CIUDAD tiene que haberse leído bien cuatro veces desde
+--     entonces. Bien es al menos la mitad de avisos que en su mejor lectura de los últimos
+--     180 días, dentro de una carga que también guardó la mitad que la mejor. Así, ni una
+--     fuente parada, ni una ciudad que dejó de leerse borran nada.
+--     No se pide una carga completa porque no existe: de julio a diciembre de 2026
+--     FincaRaíz no llegó al final de todas sus ciudades ni una vez.
+--   · de un banco, nada que siga activo: no apunta qué leyó, y retirar lo que ya no
+--     publica le toca a su propia carga.
 --   · nunca una ficha que alguien tenga en favoritos, en una simulación guardada o
 --     desbloqueada con su cupo.
 --
@@ -25,26 +29,32 @@
 -- Borrar no encoge el archivo de la base, solo deja sitio para reutilizar. Para recuperar
 -- el espacio hace falta `vacuum full` una vez, con la carga parada.
 
--- Desde cuándo se da por desaparecida una ficha activa de esta fuente. NULL si no ha
--- cargado lo bastante como para saberlo, y entonces no se borra ninguna.
-create or replace function public.limite_de_caducidad(p_fuente text, p_days integer)
-returns timestamptz
+-- Las ciudades que esta fuente ha leído bien al menos cuatro veces, y la fecha de la cuarta
+-- más reciente: lo que no se ha visto desde entonces ya no está publicado.
+create or replace function public.ciudades_comprobadas(p_fuente text)
+returns table (ciudad text, desde timestamptz)
 language sql
 stable
 set search_path = ''
 as $$
   with cargas as (
-    select started_at, records_inserted, max(records_inserted) over () as mejor
+    select id, started_at, meta, records_inserted, max(records_inserted) over () as mejor
       from public.scraping_logs
      where source = p_fuente
        and records_inserted > 0
        and started_at > now() - interval '180 days'
+  ), lecturas as (
+    select z.zona ->> 'zona' as ciudad, c.id, c.started_at, max((z.zona ->> 'seen')::integer) as avisos
+      from cargas c
+     cross join lateral jsonb_array_elements(case when jsonb_typeof(c.meta -> 'zonas') = 'array' then c.meta -> 'zonas' else '[]' end) z(zona)
+     where c.records_inserted * 2 >= c.mejor
+     group by 1, 2, 3
+  ), buenas as (
+    select l.ciudad, l.started_at, row_number() over (partition by l.ciudad order by l.started_at desc) as n
+      from (select *, max(avisos) over (partition by lecturas.ciudad) as mejor from lecturas) l
+     where l.avisos > 0 and l.avisos * 2 >= l.mejor
   )
-  select least(now() - make_interval(days => p_days), started_at)
-    from cargas
-   where records_inserted * 2 >= mejor
-   order by started_at desc
-  offset 3 limit 1
+  select b.ciudad, b.started_at from buenas b where b.n = 4
 $$;
 
 create or replace function public.purgar_no_vistos(p_days integer default 45, p_max integer default 1000)
@@ -73,15 +83,16 @@ begin
       from auth.users u
      cross join lateral (values (u.raw_app_meta_data -> 'unlock_quota' -> 'desbloqueadas')) lista(fichas)
      cross join lateral jsonb_array_elements_text(case when jsonb_typeof(fichas) = 'array' then fichas else '[]' end) desbloqueada(id)
-  ), fuentes as materialized (
-    select source, public.limite_de_caducidad(source, p_days) as limite
+  ), leidas as materialized (
+    select f.source, c.ciudad, c.desde
       from (select distinct source from public.scraping_logs) f
+     cross join lateral public.ciudades_comprobadas(f.source) c
   ), caducadas as (
     select i.id
       from public.inmuebles i
-      left join fuentes f on f.source = i.source
+      left join leidas l on l.source = i.source and l.ciudad = i.city
      where i.last_seen_at < plazo
-       and (not i.is_active or i.last_seen_at < f.limite)
+       and (not i.is_active or i.last_seen_at < l.desde)
        and not exists (select 1 from guardadas g where g.id = i.id::text)
      order by i.last_seen_at
      limit p_max
@@ -90,15 +101,16 @@ begin
   get diagnostics en_venta = row_count;
 
   if en_venta < p_max then
-    with fuentes as materialized (
-      select source, public.limite_de_caducidad(source, p_days) as limite
+    with leidas as materialized (
+      select f.source, c.ciudad, c.desde
         from (select distinct source from public.scraping_logs) f
+       cross join lateral public.ciudades_comprobadas(f.source) c
     ), caducados as (
       select r.id
         from public.rental_listings r
-        left join fuentes f on f.source = r.source || '-arriendo'
+        left join leidas l on l.source = r.source || '-arriendo' and l.ciudad = r.city
        where r.last_seen_at < plazo
-         and (not r.is_active or r.last_seen_at < f.limite)
+         and (not r.is_active or r.last_seen_at < l.desde)
        order by r.last_seen_at
        limit p_max - en_venta
     )
@@ -113,7 +125,7 @@ comment on function public.purgar_no_vistos(integer, integer) is
   'Borra hasta p_max fichas y arriendos que su fuente ya no enseña. Devuelve cuántos.';
 
 revoke all on function public.purgar_no_vistos(integer, integer) from public, anon, authenticated;
-revoke all on function public.limite_de_caducidad(text, integer) from public, anon, authenticated;
+revoke all on function public.ciudades_comprobadas(text) from public, anon, authenticated;
 grant execute on function public.purgar_no_vistos(integer, integer) to service_role;
 
 drop function if exists public.purgar_inmuebles_caducados(integer);

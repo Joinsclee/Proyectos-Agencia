@@ -76,12 +76,15 @@ describe('permisos de la base', { skip: posible ? false : 'sin Postgres en este 
 describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres en este equipo' }, () => {
   const CADA_SEMANA = [4, 11, 18, 25, 32, 39, 46, 53, 60];
 
-  const cargas = (fuente: string, haceDias: number[], guardadas = 1000): string =>
-    haceDias.map((dias) => `insert into public.scraping_logs (country_code, source, status, started_at, records_found, records_inserted)
-      values ('CO', '${fuente}', 'partial', now() - interval '${dias} days', ${guardadas}, ${guardadas});`).join('\n');
-  const ficha = (nombre: string, fuente: string, haceDias: number, activa = true): string =>
+  /** Cargas de una fuente. `ciudades` es cuántos avisos enseñó cada una, como lo apunta FincaRaíz; un banco no lo apunta. */
+  const cargas = (fuente: string, haceDias: number[], guardadas = 1000, ciudades: Record<string, number> | null = { cali: 600 }): string =>
+    haceDias.map((dias) => `insert into public.scraping_logs (country_code, source, status, started_at, records_found, records_inserted, meta)
+      values ('CO', '${fuente}', 'partial', now() - interval '${dias} days', ${guardadas}, ${guardadas}, '${JSON.stringify(
+        ciudades ? { zonas: Object.entries(ciudades).map(([zona, seen]) => ({ zona, seen })) } : {},
+      )}');`).join('\n');
+  const ficha = (nombre: string, fuente: string, haceDias: number, activa = true, ciudad = 'cali'): string =>
     `insert into public.inmuebles (country_code, city, source, source_id, source_url, price, is_active, last_seen_at)
-      values ('CO', 'Cali', '${fuente}', '${nombre}', 'https://example.com/${nombre}', 100, ${activa}, now() - interval '${haceDias} days');`;
+      values ('CO', '${ciudad}', '${fuente}', '${nombre}', 'https://example.com/${nombre}', 100, ${activa}, now() - interval '${haceDias} days');`;
   const limpiar = (tope = 1000): number => Number(base.sql(`select public.purgar_no_vistos(45, ${tope});`, 'service_role'));
   const quedan = (tabla = 'inmuebles'): string =>
     base.sql(`select coalesce(string_agg(source_id, ',' order by source_id), '') from public.${tabla};`);
@@ -101,14 +104,39 @@ describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres
   });
 
   test('una fuente parada no pierde fichas, ni siquiera con su primera carga al volver', () => {
-    base.sql(cargas('bbva', [150, 143, 136, 129, 122]) + ficha('bbva-1', 'bbva', 122));
+    base.sql(cargas('fincaraiz', [150, 143, 136, 129, 122]) + ficha('de-antes', 'fincaraiz', 122));
     assert.equal(limpiar(), 0, 'parada');
 
-    base.sql(cargas('bbva', [22]));
+    base.sql(cargas('fincaraiz', [22]));
     assert.equal(limpiar(), 0, 'una sola carga no basta para darla por desaparecida');
 
-    base.sql(cargas('bbva', [15, 8, 1]));
+    base.sql(cargas('fincaraiz', [15, 8, 1]));
     assert.equal(limpiar(), 1, 'cuatro cargas sin verla, sí');
+  });
+
+  test('una ciudad que no se ha vuelto a leer conserva sus fichas, por bien que vaya el resto', () => {
+    base.sql(cargas('fincaraiz', [62], 1000, { cali: 600, mocoa: 400 })
+      + cargas('fincaraiz', [25, 18, 11, 4], 600, { cali: 600, mocoa: 0 })
+      + ficha('de-cali', 'fincaraiz', 62) + ficha('de-mocoa', 'fincaraiz', 62, true, 'mocoa')
+      + ficha('de-otra-parte', 'fincaraiz', 62, true, 'leticia'));
+
+    assert.equal(limpiar(), 1);
+    assert.equal(quedan(), 'de-mocoa,de-otra-parte');
+  });
+
+  test('leer solo el principio de una ciudad tampoco cuenta como haberla mirado', () => {
+    base.sql(cargas('fincaraiz', [62], 1000, { cali: 600, tunja: 300 })
+      + cargas('fincaraiz', [25, 18, 11, 4], 700, { cali: 600, tunja: 20 })
+      + ficha('de-tunja', 'fincaraiz', 62, true, 'tunja'));
+
+    assert.equal(limpiar(), 0);
+  });
+
+  test('de un banco no se borra nada que siga activo: retirarlo le toca a su propia carga', () => {
+    base.sql(cargas('bbva', CADA_SEMANA, 118, null) + ficha('casa-de-bbva', 'bbva', 60));
+
+    assert.equal(limpiar(), 0);
+    assert.equal(quedan(), 'casa-de-bbva');
   });
 
   test('una carga que apenas guarda nada no cuenta como haber mirado', () => {
@@ -142,7 +170,7 @@ describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres
   test('los arriendos siguen la misma regla con sus propias cargas', () => {
     base.sql(cargas('fincaraiz-arriendo', CADA_SEMANA) + [60, 30].map((n) => `
       insert into public.rental_listings (country_code, city, source, source_id, source_url, monthly_rent, last_seen_at)
-      values ('CO', 'Cali', 'fincaraiz', 'arriendo-${n}', 'https://example.com/${n}', 100, now() - interval '${n} days');`).join('\n')
+      values ('CO', 'cali', 'fincaraiz', 'arriendo-${n}', 'https://example.com/${n}', 100, now() - interval '${n} days');`).join('\n')
       + ficha('venta-sin-cargas', 'fincaraiz', 60));
 
     assert.equal(limpiar(), 1);
