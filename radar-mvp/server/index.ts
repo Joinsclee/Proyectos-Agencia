@@ -494,7 +494,23 @@ async function serveStatic(
 }
 
 /**
- * El manejador de TODAS las peticiones.
+ * La dirección pedida, o null si no es una dirección.
+ *
+ * Hay rutas que el analizador HTTP de Node acepta y `URL` no: con `GET //[` lanza
+ * `ERR_INVALID_URL`. Sin atraparlo aquí, esa excepción era un rechazo sin
+ * capturar y una sola petición dejaba el Radar sin servicio para todo el mundo.
+ */
+function direccionDe(req: IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', `http://localhost:${PORT}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * El manejador de TODAS las peticiones. No rechaza nunca: lo que falle se
+ * responde o corta su conexión, y las demás siguen atendidas.
  *
  * Va suelto y exportado, en vez de dentro del `createServer`, porque en Vercel
  * este modulo se IMPORTA para sacar el handler y alli no hay un proceso que
@@ -504,7 +520,8 @@ async function serveStatic(
 export async function manejarPeticion(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const requestId = createRequestId();
   applySecurityHeaders(res, requestId);
-  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
+  const url = direccionDe(req);
+  if (!url) return sendJSON(res, 400, { error: 'Petición mal formada', requestId });
   const path = url.pathname;
   try {
     // Health check de la plataforma (EasyPanel/Railway). Debe ser barato y NO tocar
@@ -1355,6 +1372,13 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     log.error(`${requestId} ${path}: ${msg}`);
+    // Con la respuesta empezada ya no se puede cambiar el código: escribir otra
+    // cabecera lanzaría aquí dentro. Se corta, para que quien pidió vea un fallo
+    // y no una página a medias que nunca termina.
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
     return sendJSON(res, 500, { error: 'Error interno del servidor', requestId });
   }
 }
@@ -1511,11 +1535,11 @@ server.listen(PORT, () => {
 });
 }
 
-function shutdown(signal: NodeJS.Signals) {
+function shutdown(motivo: string, codigoDeSalida = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   serviceReady = false;
-  log.info(`${signal} recibido; cerrando el servidor sin cortar solicitudes activas`);
+  log.info(`${motivo}; cerrando el servidor sin cortar solicitudes activas`);
 
   const forceExit = setTimeout(() => {
     log.error(`Cierre forzado después de ${SHUTDOWN_TIMEOUT_MS / 1_000}s`);
@@ -1531,12 +1555,31 @@ function shutdown(signal: NodeJS.Signals) {
       process.exit(1);
     }
     log.info('Servidor cerrado correctamente');
-    process.exit(0);
+    process.exit(codigoDeSalida);
   });
   server.closeIdleConnections();
 }
 
 if (ESCUCHA_PROPIA) {
-  process.once('SIGTERM', () => shutdown('SIGTERM'));
-  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM recibido'));
+  process.once('SIGINT', () => shutdown('SIGINT recibido'));
+
+  // Red de seguridad. El servidor lanza tareas que nadie espera —precalentar la
+  // portada, refrescar los comparables— y Node cierra el proceso si una falla sin
+  // `catch`. Que se agote una consulta de fondo no es motivo para dejar a nadie
+  // sin Radar: se registra con su traza y se sigue. No es un sitio donde esconder
+  // errores; si esto sale en el registro, falta un `catch` donde se originó.
+  process.on('unhandledRejection', (razon) => {
+    log.error(`Tarea de fondo sin atrapar (el servidor sigue en pie): ${trazaDe(razon)}`);
+  });
+  // Tras una excepción suelta el estado del proceso ya no es de fiar: se termina lo
+  // que hay en curso y se sale con error, para que la plataforma levante uno limpio.
+  process.on('uncaughtException', (error) => {
+    log.error(`Excepción sin atrapar: ${trazaDe(error)}`);
+    shutdown('Excepción sin atrapar', 1);
+  });
+}
+
+function trazaDe(error: unknown): string {
+  return error instanceof Error ? (error.stack ?? error.message) : String(error);
 }
