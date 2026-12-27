@@ -15,11 +15,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 
-interface PaginaDelListado { estado?: number; titulo?: string; avisos?: string[] }
+interface PaginaDelListado { estado?: number; titulo?: string; avisos?: string[]; llevaALa?: number }
 
 /** Lo que contesta el portal a cada página del listado. La que no esté es un 404. */
 let listado: Record<number, PaginaDelListado>;
 let sesionPublicada: 'viva' | 'caducada';
+/** Fichas que el portal abre con todos sus datos antes de que caduque la sesión. */
+let fichasHastaCaducar: number;
+/** El aviso que no dice quién demanda, ni con la sesión viva. */
+let avisoSinDemandante: string;
 let guardados: Array<{ source_id: string; plaintiff: string | null }>;
 let vecesQueDioDeBaja: number;
 let cierres: Array<{ status: string; errors: Array<{ message: string }> }>;
@@ -33,14 +37,16 @@ const portal: RequestListener = (req, res) => {
   };
   if (enListado) {
     const pagina = listado[Number(enListado[1] ?? 1)] ?? { estado: 404 };
+    if (pagina.llevaALa === 1) { res.writeHead(301, { Location: '/remates-judiciales/' }); res.end(); return; }
     const enlaces = (pagina.avisos ?? []).map((a) => `<a href="/remates-judiciales/${a}/">${a}</a>`);
     html(pagina.estado ?? 200, pagina.titulo ?? 'Remates', enlaces.join(' '));
     return;
   }
   // Sin sesión, el portal enseña la ficha igual y tapa solo los datos de pago.
-  const conSesion = req.headers.cookie?.includes('sesion=viva');
+  const conSesion = req.headers.cookie?.includes('sesion=viva') && fichasHastaCaducar-- > 0;
+  const seSabe = conSesion && !ruta.includes(`/${avisoSinDemandante}/`);
   html(200, 'Aviso', `<a href="/departamento/antioquia/">Antioquia</a> <a href="/ciudad/medellin/">Medellín</a>
-    <p>Demandante: ${conSesion ? 'Banco de Prueba' : 'Ver detalles del remate'}</p>`);
+    <p>Demandante: ${seSabe ? 'Banco de Prueba' : 'Ver detalles del remate'}</p>`);
 };
 
 const base: RequestListener = async (req, res) => {
@@ -102,6 +108,8 @@ beforeEach(() => {
   rmSync(join(carpeta, '_session'), { recursive: true, force: true });
   listado = { 1: { avisos: ['casa-1', 'casa-2'] }, 2: { avisos: ['lote-3'] } };
   sesionPublicada = 'viva';
+  fichasHastaCaducar = Infinity;
+  avisoSinDemandante = 'ninguno';
   guardados = [];
   vecesQueDioDeBaja = 0;
   cierres = [];
@@ -139,6 +147,58 @@ test('si el portal no enseña avisos es un fallo: dice qué contestó y no da de
 
 test('si el listado se corta a la mitad guarda lo que vio, pero no da de baja el resto', async () => {
   listado = { 1: { avisos: ['casa-1', 'casa-2'] }, 2: { estado: 503 } };
+
+  await run({ headless: true });
+
+  assert.equal(guardados.length, 2);
+  assert.equal(vecesQueDioDeBaja, 0);
+  assert.deepEqual(cierres.map((c) => c.status), ['partial']);
+});
+
+test('si la sesión caduca a mitad, guarda lo que leyó con sus datos y no borra los de nadie', async () => {
+  // Una ficha para comprobar la sesión y otra ya de la carga; las dos que quedan llegan tapadas.
+  fichasHastaCaducar = 2;
+
+  await run({ headless: true });
+
+  assert.deepEqual(guardados.map((g) => [g.source_id, g.plaintiff]), [['casa-1', 'Banco de Prueba']]);
+  assert.equal(vecesQueDioDeBaja, 0);
+  assert.deepEqual(cierres.map((c) => c.status), ['partial']);
+  assert.match(JSON.stringify(cierres[0]!.errors), /sesión.*caduc.*remates:login/i);
+});
+
+test('un aviso que de verdad no dice quién demanda se guarda igual', async () => {
+  avisoSinDemandante = 'casa-2';
+
+  await run({ headless: true });
+
+  assert.deepEqual(guardados.map((g) => [g.source_id, g.plaintiff]),
+    [['casa-1', 'Banco de Prueba'], ['casa-2', null], ['lote-3', 'Banco de Prueba']]);
+  assert.equal(vecesQueDioDeBaja, 1);
+  assert.deepEqual(cierres.map((c) => c.status), ['success']);
+});
+
+test('un aviso destacado, repetido en cada página, no esconde a los demás', async () => {
+  listado = { 1: { avisos: ['destacado', 'casa-1'] }, 2: { avisos: ['destacado', 'casa-2'] }, 3: { avisos: ['destacado', 'lote-3'] } };
+
+  await run({ headless: true });
+
+  assert.deepEqual(guardados.map((g) => g.source_id), ['destacado', 'casa-1', 'casa-2', 'lote-3']);
+  assert.equal(vecesQueDioDeBaja, 1);
+});
+
+test('como el portal de hoy: todo en una página y las demás llevan a ella, que es el final', async () => {
+  listado = { 1: { avisos: ['casa-1', 'casa-2', 'lote-3'] }, 2: { llevaALa: 1 } };
+
+  await run({ headless: true });
+
+  assert.equal(guardados.length, 3);
+  assert.equal(vecesQueDioDeBaja, 1);
+  assert.deepEqual(cierres.map((c) => c.status), ['success']);
+});
+
+test('una página que repite lo ya visto no es el final: guarda lo que hay y no da de baja a nadie', async () => {
+  listado = { 1: { avisos: ['casa-1', 'casa-2'] }, 2: { avisos: ['casa-1', 'casa-2'] }, 3: { avisos: ['lote-3'] } };
 
   await run({ headless: true });
 

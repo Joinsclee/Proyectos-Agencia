@@ -101,7 +101,8 @@ function parseArgs(): Opts {
 // Blog archive Woodmart: /remates-judiciales/page/N/ → 8 avisos/página.
 // Es la fuente canónica de TODOS los avisos VIVOS (WordPress post archive).
 // El sitemap XML lista ~600 muertos (404); el menú depto/ciudad capa a ~8/ciudad.
-// Esta paginación recorre todas las páginas hasta el primer 404.
+// Esta paginación recorre todas las páginas hasta el primer 404, o hasta que el portal
+// lleva a una que ya se leyó (desde diciembre de 2026 las enseña todas en una sola).
 // ──────────────────────────────────────────────────────────────────
 interface AvisoEnlazado { url: string; slug: string; title: string }
 
@@ -109,6 +110,8 @@ interface AvisoEnlazado { url: string; slug: string; title: string }
 interface PaginaDelListado {
   /** 404 es el final del listado; null, que no hubo respuesta. */
   estado: number | null;
+  /** Dónde acabó la petición, que el portal redirige las páginas que no tiene. */
+  url: string;
   /** Para que el registro diga por qué no había avisos. */
   respuesta: string;
   avisos: AvisoEnlazado[];
@@ -139,8 +142,8 @@ async function leerListado(page: Page, numero: number): Promise<PaginaDelListado
       await new Promise((r) => setTimeout(r, 3000 * attempt));
     }
   }
-  if (!resp) return { estado: null, respuesta: `sin respuesta tras 3 intentos (${lastErr})`, avisos: [] };
-  if (resp.status() === 404) return { estado: 404, respuesta: 'HTTP 404', avisos: [] };
+  if (!resp) return { estado: null, url, respuesta: `sin respuesta tras 3 intentos (${lastErr})`, avisos: [] };
+  if (resp.status() === 404) return { estado: 404, url, respuesta: 'HTTP 404', avisos: [] };
 
   // Si no aparece ninguno, la página vuelve sin avisos y quien la pidió decide.
   await page.locator(ENLACE_A_AVISO).first()
@@ -160,7 +163,7 @@ async function leerListado(page: Page, numero: number): Promise<PaginaDelListado
     }
     return out;
   });
-  return { estado: resp.status(), respuesta: `HTTP ${resp.status()}, «${await page.title()}»`, avisos };
+  return { estado: resp.status(), url: resp.url(), respuesta: `HTTP ${resp.status()}, «${await page.title()}»`, avisos };
 }
 
 /** Freno por si la paginación no acaba nunca. El portal ronda las 80 páginas. */
@@ -170,22 +173,24 @@ const MAX_PAGES = 400;
 async function listAvisosFromArchive(page: Page): Promise<{ avisos: AvisoEnlazado[]; cortes: string[] }> {
   const all = new Map<string, AvisoEnlazado>();
   const cortes: string[] = [];
+  const leidas = new Set<string>();
   let pageNum = 1;
-  let prevFirst = '';
 
   for (; pageNum <= MAX_PAGES; pageNum++) {
-    const { estado, respuesta, avisos: items } = await leerListado(page, pageNum);
+    const { estado, url, respuesta, avisos: items } = await leerListado(page, pageNum);
     if (estado === null) {
       // Saltamos esta página pero seguimos (mejor perder 8 avisos que abortar 597).
       cortes.push(`listado, página ${pageNum}: ${respuesta}`);
       continue;
     }
     if (estado === 404) { log.info(`  archive page ${pageNum}: HTTP 404 → fin (total ${all.size})`); break; }
-    if (items.length === 0) { cortes.push(`listado, página ${pageNum} sin avisos: ${respuesta}`); break; }
-    if (items[0]!.url === prevFirst) { log.info(`  archive page ${pageNum}: repite → fin (total ${all.size})`); break; }
-    prevFirst = items[0]!.url;
-
-    for (const it of items) if (!all.has(it.slug)) all.set(it.slug, it);
+    if (leidas.has(url)) { log.info(`  archive page ${pageNum}: lleva a una ya leída → fin (total ${all.size})`); break; }
+    leidas.add(url);
+    // Que se repita alguno es normal (los destacados salen en todas). Que no haya ni uno
+    // nuevo, no: el portal falló o cambió, y no se sabe qué queda por ver.
+    const nuevos = items.filter((it) => !all.has(it.slug));
+    if (nuevos.length === 0) { cortes.push(`listado, página ${pageNum} sin avisos nuevos: ${respuesta}`); break; }
+    for (const it of nuevos) all.set(it.slug, it);
     if (pageNum % 10 === 0) log.info(`  archive page ${pageNum}: acumulado ${all.size}`);
   }
   if (pageNum > MAX_PAGES) cortes.push(`el listado pasa de ${MAX_PAGES} páginas: puede haber más avisos`);
@@ -385,6 +390,7 @@ async function extractAvisoRaw(
 // ──────────────────────────────────────────────────────────────────
 /** Avisos que se miran antes de dar la sesión por caducada: alguno viene de verdad sin demandante. */
 const AVISOS_DE_SONDEO = 3;
+const SIN_CONTEXTO = { department_slug: '', city_slug: '', city_label: '' };
 
 /**
  * Comprueba que el portal enseña avisos y que la sesión guardada sigue siendo válida.
@@ -393,17 +399,19 @@ const AVISOS_DE_SONDEO = 3;
  * remate» donde iría el nombre. Por eso se lee con el mismo lector de la carga, que
  * distingue un nombre de un relleno: conformarse con que hubiera «algo» detrás de la
  * etiqueta dejó pasar tres meses de remates sin demandante.
+ *
+ * @returns el aviso que enseñó su demandante, para volver a mirarlo durante la carga.
  */
-async function verificarSesionPremium(page: Page): Promise<void> {
+async function verificarSesionPremium(page: Page): Promise<AvisoEnlazado> {
   const { avisos, respuesta } = await leerListado(page, 1);
   if (avisos.length === 0) throw new Error(`El portal no enseña ningún aviso: ${respuesta}`);
 
   let leidos = 0;
   for (const aviso of avisos.slice(0, AVISOS_DE_SONDEO)) {
-    const raw = await extractAvisoRaw(page, aviso, { department_slug: '', city_slug: '', city_label: '' });
+    const raw = await extractAvisoRaw(page, aviso, SIN_CONTEXTO);
     if (!raw) continue;
     leidos++;
-    if (parseAviso(raw).plaintiff) return;
+    if (parseAviso(raw).plaintiff) return aviso;
   }
   if (leidos === 0) throw new Error('El portal enseña el listado, pero no deja abrir ningún aviso.');
   throw new Error(
@@ -412,6 +420,21 @@ async function verificarSesionPremium(page: Page): Promise<void> {
     'acceso de remates queda inservible. Corre `npm run remates:login` ' +
     '(requiere resolver el reCAPTCHA a mano) y repite el scrape.',
   );
+}
+
+/**
+ * De un lote ya leído, los avisos que se pueden guardar sin estropear los que hay.
+ *
+ * La sesión puede caducar a mitad de la carga. Desde ahí todos llegan sin demandante, y
+ * guardarlos borraría el que ya estaba. Que falte en uno no lo demuestra, porque uno de
+ * cada cinco no lo trae nunca: se vuelve a mirar el testigo, que hoy ya lo enseñó.
+ */
+async function separarLosTapados(page: Page, lote: Remate[], testigo: AvisoEnlazado): Promise<{ sanos: Remate[]; caducada: boolean }> {
+  const conDemandante = lote.filter((r) => r.plaintiff);
+  if (conDemandante.length === lote.length) return { sanos: lote, caducada: false };
+  const raw = await extractAvisoRaw(page, testigo, SIN_CONTEXTO);
+  const caducada = !raw || !parseAviso(raw).plaintiff;
+  return { sanos: caducada ? conDemandante : lote, caducada };
 }
 
 interface ResultadoDeRemates {
@@ -473,13 +496,28 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     // la matriz de acceso de remates: todo pasa a demandante particular y el
     // contenido de pago desaparece. Pasó de verdad el 2026-07-20 y nada avisó,
     // así que ahora se aborta fuerte en vez de guardar datos mutilados.
-    await verificarSesionPremium(page);
+    const testigo = await verificarSesionPremium(page);
 
     const remates: Remate[] = [];
     let processed = 0;
-    let savedTotal = 0; // filas ya guardadas por flushes incrementales (modo archive)
+    let savedTotal = 0; // filas ya guardadas
     let enElListado = 0;
-    let listadoEntero = false;
+    let listadoCortado = false;
+    let caducada = false;
+
+    const guardar = async (lote: Remate[]): Promise<void> => {
+      const r = await separarLosTapados(page, lote, testigo);
+      if (r.caducada) {
+        caducada = true;
+        errors.push({
+          message: `La sesión premium ha caducado a mitad de la carga: ${lote.length - r.sanos.length} avisos sin demandante `
+            + 'se quedan sin guardar, y el resto sin leer. Corre `npm run remates:login` y repite el scrape.',
+        });
+      }
+      const up = await upsertRemates(r.sanos);
+      savedTotal += up.inserted;
+      errors.push(...up.errors);
+    };
 
     /**
      * Procesa una lista de URLs sueltas (provenientes del sitemap-alive),
@@ -523,7 +561,7 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
       log.info('Listando avisos desde blog archive (paginación completa)…');
       const { avisos, cortes } = await listAvisosFromArchive(page);
       enElListado = avisos.length;
-      listadoEntero = cortes.length === 0;
+      listadoCortado = cortes.length > 0;
       errors.push(...cortes.map((message) => ({ message })));
       log.info(`  ${avisos.length} avisos vivos en archive`);
       const targets = args.maxAvisos ? avisos.slice(0, args.maxAvisos) : avisos;
@@ -533,7 +571,7 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
         i++;
         if (i % 25 === 0) log.info(`  …${i}/${targets.length} procesados (${remates.length} OK, ${savedTotal} guardados)`);
         try {
-          const raw = await extractAvisoRaw(page, aviso, { department_slug: '', city_slug: '', city_label: '' });
+          const raw = await extractAvisoRaw(page, aviso, SIN_CONTEXTO);
           if (!raw) { errors.push({ message: `extract failed: ${aviso.url}` }); continue; }
           const remate = parseAviso(raw);
           if (!remate.source_id || !remate.city) {
@@ -546,21 +584,17 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
 
           // Flush periódico
           if (batch.length >= FLUSH_EVERY) {
-            const up = await upsertRemates(batch);
-            savedTotal += up.inserted;
-            if (up.errors.length) errors.push(...up.errors);
+            const lote = batch;
             batch = [];
+            await guardar(lote);
+            if (caducada) break;
           }
         } catch (err) {
           errors.push({ message: `parse ${aviso.url}: ${(err as Error).message}` });
         }
       }
       // Flush final del lote restante
-      if (batch.length > 0) {
-        const up = await upsertRemates(batch);
-        savedTotal += up.inserted;
-        if (up.errors.length) errors.push(...up.errors);
-      }
+      if (batch.length > 0) await guardar(batch);
     } else if (args.useSitemap) {
       // MODO SITEMAP: lista exhaustiva (~800 URLs) directo de los sitemaps XML.
       // No requiere navegar el menú con paginación oculta. department/city
@@ -691,18 +725,11 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     log.info(`Total remates parseados: ${remates.length}`);
 
     // 4. Upsert final.
-    // En modo archive ya se hizo upsert INCREMENTAL por lotes durante el procesamiento
-    // (savedTotal), así que NO re-upserteamos todo (evita un big-upsert frágil al final).
+    // En modo archive ya se hizo upsert INCREMENTAL por lotes durante el procesamiento,
+    // así que NO re-upserteamos todo (evita un big-upsert frágil al final).
     // En los demás modos, los remates se acumularon y se guardan acá.
-    let totalInserted: number;
-    if (args.useArchive) {
-      totalInserted = savedTotal;
-      log.info(`Guardados incrementalmente: ${savedTotal} filas`);
-    } else {
-      const upsertResult = await upsertRemates(remates);
-      errors.push(...upsertResult.errors);
-      totalInserted = upsertResult.inserted;
-    }
+    if (!args.useArchive && remates.length > 0) await guardar(remates);
+    log.info(`Guardados: ${savedTotal} filas`);
 
     // 5. Marcar inactivos (los que no se vieron en ESTE run)
     // Solo si scrapeamos cobertura COMPLETA: ni filtros (dept/city), ni límites
@@ -710,12 +737,11 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     // de esos flags está activo, este run NO vio todos los avisos y no debe
     // tocar is_active de los demás.
     // Run completo = sin filtros (dept/city) ni límites (max) ni modos parciales.
-    // El modo archive SÍ es completo, si llegó al final del listado y guardó casi
-    // todo lo que enseñaba: lo que no se pudo leer no ha salido del portal.
-    const isFullRun = !args.dept && !args.city && !args.maxAvisos
-                   && !args.useSitemap && !args.useSitemapAlive
-                   && listadoEntero
-                   && sePuedenDarBajas({ records_found: enElListado, records_inserted: totalInserted });
+    // El modo archive SÍ es completo, si llegó al final del listado con la sesión viva y
+    // guardó casi todo lo que enseñaba: lo que no se pudo leer no ha salido del portal.
+    const incompleta = listadoCortado || caducada;
+    const isFullRun = !!args.useArchive && !args.dept && !args.city && !args.maxAvisos
+                   && sePuedenDarBajas({ records_found: enElListado, records_inserted: savedTotal, incompleta });
     let inactivated = 0;
     let bumped = 0;
     if (isFullRun) {
@@ -725,9 +751,9 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     }
 
     const records_found = args.useArchive ? enElListado : remates.length;
-    await finishScrapingLog(logId, estadoDeCarga({ records_inserted: totalInserted, errors }), {
+    await finishScrapingLog(logId, estadoDeCarga({ records_inserted: savedTotal, errors, incompleta }), {
       records_found,
-      records_inserted: totalInserted,
+      records_inserted: savedTotal,
       records_updated: 0,
       errors,
       meta: { run_start: runStartISO, bumped, inactivated },
@@ -735,7 +761,7 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
 
     return {
       records_found,
-      records_inserted: totalInserted,
+      records_inserted: savedTotal,
       records_inactivated: inactivated,
       errors,
     };
