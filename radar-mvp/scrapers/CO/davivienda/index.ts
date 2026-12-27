@@ -116,8 +116,11 @@ IMPORTANTE:
 // ────────────────────────────────────────────────────────────
 // PASO 1: Listado → URLs candidatas
 // ────────────────────────────────────────────────────────────
-async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: string; es_proyecto_nuevo: boolean }>> {
-  const detalles = new Map<string, { url: string; source_id: string; es_proyecto_nuevo: boolean }>();
+type Candidata = { url: string; source_id: string; es_proyecto_nuevo: boolean };
+
+async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer: string[] }> {
+  const detalles = new Map<string, Candidata>();
+  const sinLeer: string[] = [];
 
   for (const cat of CATEGORIES) {
     const url = `${BASE_URL}${cat.path}`;
@@ -130,6 +133,7 @@ async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: str
 
     if (error) {
       log.warn(`Listado falló: ${cat.path}`, error);
+      sinLeer.push(`listado ${cat.path}: ${error}`);
       continue;
     }
 
@@ -150,7 +154,7 @@ async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: str
   }
 
   log.info(`Total URLs únicas: ${detalles.size}`);
-  return [...detalles.values()];
+  return { candidatas: [...detalles.values()], sinLeer };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -217,8 +221,10 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
   };
 
   try {
-    const candidates = await obtenerURLsDetalle();
+    const { candidatas: candidates, sinLeer } = await obtenerURLsDetalle();
     result.records_found = candidates.length;
+    result.incompleta = sinLeer.length > 0;
+    result.errors.push(...sinLeer.map((message) => ({ message })));
 
     const limit = opts.maxDetails ?? candidates.length;
     const targets = candidates.slice(0, limit);

@@ -124,5 +124,7 @@ export interface ScrapingRunResult {
   records_inserted: number;
   records_updated: number;
   errors: Array<{ message: string; context?: unknown }>;
+  /** Faltó por leer una parte del portal: lo que no apareció puede seguir publicado. */
+  incompleta?: boolean;
   meta?: Record<string, unknown>;
 }

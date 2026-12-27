@@ -29,7 +29,7 @@ import {
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
-import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
+import { casiTodo, estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -211,6 +211,19 @@ function toInmueble(fields: BbvaFields, imageUrl: string, sourcePdfUrl: string, 
   };
 }
 
+/** ¿Alguna carga anterior lo leyó y guardó entero? Cada una lo apunta en su registro. */
+async function seLeyoEntero(pdfUrl: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('scraping_logs')
+    .select('id')
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .contains('meta', { boletines: [pdfUrl] })
+    .limit(1);
+  if (error) throw new Error(`no se pudo mirar si ya estaba leído: ${error.message}`);
+  return data.length > 0;
+}
+
 /**
  * Renueva las fichas de un boletín que ya está cargado, sin volver a descargarlo.
  *
@@ -218,9 +231,10 @@ function toInmueble(fields: BbvaFields, imageUrl: string, sourcePdfUrl: string, 
  * y cada descarga se paga, a un crédito por página si pasa de 10 MB. Mientras el
  * enlace siga ahí, sus fichas siguen vigentes.
  *
- * @returns cuántas fichas tenía; 0 si es un boletín nuevo.
+ * @returns cuántas fichas tenía; 0 si es nuevo o se quedó a medias, que hay que leerlo.
  */
 async function renovarBoletin(pdfUrl: string): Promise<number> {
+  if (!await seLeyoEntero(pdfUrl)) return 0;
   const { data, error } = await supabase
     .from('inmuebles')
     .update({ last_seen_at: new Date().toISOString(), times_missed: 0, is_active: true })
@@ -235,7 +249,7 @@ async function renovarBoletin(pdfUrl: string): Promise<number> {
 // ────────────────────────────────────────────────────────────
 // Procesar UN PDF de BBVA
 // ────────────────────────────────────────────────────────────
-async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commercial', opts: { maxPages?: number }): Promise<{ inmuebles: Inmueble[]; errors: Array<{ message: string }> }> {
+async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commercial', opts: { maxPages?: number }): Promise<{ inmuebles: Inmueble[]; sinLeer: number; errors: Array<{ message: string }> }> {
   const errors: Array<{ message: string }> = [];
   const inmuebles: Inmueble[] = [];
 
@@ -244,7 +258,7 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
   const dl = await downloadPdf(pdfUrl, pdfPath, LANDING_URL);
   if (!dl.ok) {
     errors.push({ message: `download ${filename}: ${dl.error}` });
-    return { inmuebles, errors };
+    return { inmuebles, sinLeer: 0, errors };
   }
 
   const totalPages = getPdfPageCount(pdfPath);
@@ -253,12 +267,14 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
 
   const sourceIdsSeen = new Set<string>();
   let parsed = 0;
+  let sinLeer = totalPages - limit;
   for (let p = 1; p <= limit; p++) {
     let text: string;
     try {
       text = extractPageText(pdfPath, p);
     } catch (err) {
       errors.push({ message: `text p${p}: ${(err as Error).message}` });
+      sinLeer++;
       continue;
     }
 
@@ -283,7 +299,8 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
     if (parsed % 25 === 0) log.info(`    …${parsed} fichas en ${filename}`);
   }
   log.info(`  ${filename}: ${parsed} fichas`);
-  return { inmuebles, errors };
+  if (parsed === 0) errors.push({ message: `${filename}: ninguna ficha reconocida en ${limit} páginas` });
+  return { inmuebles, sinLeer, errors };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -304,7 +321,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     log.info(`PDFs detectados: ${pdfs.length}`);
     result.meta!['pdf_count'] = pdfs.length;
 
-    const all: Inmueble[] = [];
+    const enteros: string[] = [];
     for (const pdf of pdfs) {
       try {
         // Con `--max` se está probando la lectura: ahí sí se descarga siempre.
@@ -313,27 +330,23 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
           log.info(`= ${pdf.url}: ya estaba cargado, ${renovadas} fichas renovadas sin descargarlo`);
           result.records_found += renovadas;
           result.records_inserted += renovadas;
+          enteros.push(pdf.url);
           continue;
         }
         log.info(`▶ Procesando ${pdf.url}`);
         const r = await procesarPdf(pdf.url, pdf.type, opts);
-        all.push(...r.inmuebles);
-        result.errors.push(...r.errors);
+        const up = await upsertInmuebles(r.inmuebles);
+        result.records_found += r.inmuebles.length;
+        result.records_inserted += up.inserted;
+        result.errors.push(...r.errors, ...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
+        if (up.inserted > 0 && casiTodo(r.inmuebles.length, r.inmuebles.length + r.sinLeer)) enteros.push(pdf.url);
       } catch (err) {
         result.errors.push({ message: `${pdf.url}: ${(err as Error).message}` });
       }
     }
-
-    log.info(`Fichas de boletines nuevos: ${all.length}`);
-    result.records_found += all.length;
-
-    if (all.length > 0) {
-      const up = await upsertInmuebles(all);
-      result.records_inserted += up.inserted;
-      if (up.errors.length > 0) {
-        result.errors.push(...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
-      }
-    }
+    // Es lo que mira `seLeyoEntero` en la próxima carga.
+    result.meta!['boletines'] = enteros;
+    result.incompleta = enteros.length < pdfs.length;
 
     await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;

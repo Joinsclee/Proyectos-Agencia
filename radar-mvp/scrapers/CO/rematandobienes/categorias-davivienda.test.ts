@@ -1,0 +1,82 @@
+/**
+ * Davivienda: una categoría que no se deja leer no puede costarle nada a sus fichas.
+ *
+ * El portal reparte sus inmuebles en tres listados. Si uno fallaba, solo quedaba un
+ * aviso en el registro: la carga se daba por buena con los otros dos y a la segunda
+ * vez se daban de baja todas las fichas del que no se pudo leer.
+ *
+ * Vive en esta carpeta porque es la única de los lectores que recoge `npm test`.
+ */
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, beforeEach, test } from 'node:test';
+
+const RAIZ = 'https://bienesalalcancedetodos.davivienda.com';
+const APARTAMENTO = '/inmuebles-de-vivienda/apartamentos-000000123456';
+
+/** El listado que se queda sin contestar, y cómo quedó registrada la corrida. */
+let sinRespuesta = '';
+let cierre: Record<string, unknown> = {};
+
+async function cuerpoDe(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let crudo = '';
+  for await (const trozo of req) crudo += trozo;
+  return crudo ? JSON.parse(crudo) : {};
+}
+
+/** Hace de Firecrawl y de Supabase a la vez. */
+const servicios = createServer(async (req, res) => {
+  const ruta = new URL(req.url ?? '/', 'http://local').pathname;
+  const cuerpo = await cuerpoDe(req);
+  const responder = (estado: number, datos?: unknown) => {
+    res.writeHead(estado, { 'Content-Type': 'application/json' });
+    res.end(datos === undefined ? undefined : JSON.stringify(datos));
+  };
+  if (ruta.endsWith('/v2/scrape')) {
+    if (cuerpo.url === `${RAIZ}${sinRespuesta}`) { responder(402, { success: false, error: 'Insufficient credits' }); return; }
+    const html = cuerpo.url === `${RAIZ}/inmuebles-de-vivienda` ? `<a href="${APARTAMENTO}">Apartamento</a>` : '<p>Sin inmuebles</p>';
+    responder(200, { success: true, data: { html, markdown: '', links: [], metadata: {} } });
+    return;
+  }
+  if (ruta.endsWith('/v2/batch/scrape')) { responder(200, { success: true, id: 'lote', url: '' }); return; }
+  if (ruta.endsWith('/v2/batch/scrape/lote')) {
+    const ficha = { json: { city: 'Cali', type: 'apartment', price: 350_000_000, area_m2: 80 }, metadata: { sourceURL: `${RAIZ}${APARTAMENTO}` } };
+    responder(200, { success: true, status: 'completed', completed: 1, total: 1, data: [ficha] });
+    return;
+  }
+  if (req.method === 'PATCH') { cierre = cuerpo; responder(204); return; }
+  responder(201, ruta.endsWith('/scraping_logs') ? { id: 1 } : [{ id: '1' }]);
+});
+await new Promise<void>((listo) => { servicios.listen(0, '127.0.0.1', listo); });
+
+const local = `http://127.0.0.1:${(servicios.address() as AddressInfo).port}`;
+process.env.SUPABASE_URL = local;
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
+process.env.FIRECRAWL_API_URL = local;
+process.env.FIRECRAWL_API_KEY = 'fc-de-mentira';
+const { run } = await import('../davivienda/index.js');
+
+beforeEach(() => { sinRespuesta = ''; cierre = {}; });
+after(() => {
+  servicios.closeAllConnections();
+  servicios.close();
+});
+
+test('si un listado no contesta, la carga lo dice y no se fía de lo que falta', async () => {
+  sinRespuesta = '/inmuebles-comerciales';
+
+  const resultado = await run();
+
+  assert.equal(resultado.records_inserted, 1, 'lo que sí se leyó se guarda');
+  assert.equal(resultado.incompleta, true);
+  assert.equal(cierre.status, 'partial');
+  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales/);
+});
+
+test('con los tres listados leídos, la carga es buena', async () => {
+  const resultado = await run();
+
+  assert.equal(Boolean(resultado.incompleta), false);
+  assert.equal(cierre.status, 'success');
+});

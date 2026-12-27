@@ -262,6 +262,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     const sourceIdsSeen = new Set<string>();
     let parsedOk = 0;
     let skipped = 0;
+    let ilegibles = 0;
 
     for (let p = 1; p <= limit; p++) {
       let text: string;
@@ -269,6 +270,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
         text = extractPageText(pdfPath, p);
       } catch (err) {
         result.errors.push({ message: `extractText p${p}: ${(err as Error).message}` });
+        ilegibles++;
         continue;
       }
 
@@ -308,7 +310,8 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     }
 
     log.info(`Páginas procesadas: ${limit} · fichas válidas: ${parsedOk} · skipped: ${skipped}`);
-    result.records_found = inmuebles.length;
+    // Una página que no se deja leer cuenta como ficha sin guardar: sin ella no se sabe si sigue.
+    result.records_found = inmuebles.length + ilegibles;
     result.meta!['pages_parsed'] = parsedOk;
     result.meta!['pages_skipped'] = skipped;
 

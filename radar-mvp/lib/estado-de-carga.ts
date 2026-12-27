@@ -1,6 +1,6 @@
 import type { ScrapingRunResult, ScrapingRunStatus } from './types.js';
 
-type Balance = Pick<ScrapingRunResult, 'records_found' | 'records_inserted' | 'errors'>;
+type Balance = Pick<ScrapingRunResult, 'records_found' | 'records_inserted' | 'errors' | 'incompleta'>;
 
 /**
  * Cómo queda registrada una carga.
@@ -9,21 +9,25 @@ type Balance = Pick<ScrapingRunResult, 'records_found' | 'records_inserted' | 'e
  * bastaba con que no hubiera errores para darla por buena, y así los remates
  * estuvieron seis semanas en cero con el tablero en verde.
  */
-export function estadoDeCarga({ records_inserted, errors }: Pick<Balance, 'records_inserted' | 'errors'>): ScrapingRunStatus {
+export function estadoDeCarga({ records_inserted, errors, incompleta }: Omit<Balance, 'records_found'>): ScrapingRunStatus {
   if (records_inserted === 0) return 'error';
-  return errors.length === 0 ? 'success' : 'partial';
+  return errors.length === 0 && !incompleta ? 'success' : 'partial';
 }
 
-/** Parte de lo encontrado que tiene que haberse guardado para fiarse de lo que falta. */
+/** Parte del total que hay que tener para fiarse de lo que falta. */
 const COBERTURA_MINIMA = 0.9;
+
+export function casiTodo(parte: number, total: number): boolean {
+  return parte > 0 && parte >= total * COBERTURA_MINIMA;
+}
 
 /**
  * ¿Se puede concluir que lo que no apareció ha desaparecido del portal?
  *
- * Solo si se guardó casi todo lo que el portal enseñaba. Si no, lo que falta son
- * fichas que no supimos leer o guardar, y darlas de baja vaciaría el catálogo por
- * un fallo nuestro.
+ * Solo si se leyeron todas sus partes y se guardó casi todo lo que enseñaban. Si no,
+ * lo que falta son fichas que no supimos leer o guardar, y darlas de baja vaciaría el
+ * catálogo por un fallo nuestro.
  */
-export function sePuedenDarBajas({ records_found, records_inserted }: Pick<Balance, 'records_found' | 'records_inserted'>): boolean {
-  return records_inserted > 0 && records_inserted >= records_found * COBERTURA_MINIMA;
+export function sePuedenDarBajas({ records_found, records_inserted, incompleta }: Omit<Balance, 'errors'>): boolean {
+  return !incompleta && casiTodo(records_inserted, records_found);
 }

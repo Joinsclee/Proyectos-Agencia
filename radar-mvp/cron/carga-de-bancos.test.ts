@@ -43,9 +43,9 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
 const { runAll } = await import('./orchestrator.js');
 const { purgarNoVistos } = await import('../lib/supabase.js');
 
-const banco = (name: string, found: number, inserted: number) => ({
+const banco = (name: string, found: number, inserted: number, incompleta = false) => ({
   name,
-  run: async (): Promise<ScrapingRunResult> => ({ records_found: found, records_inserted: inserted, records_updated: 0, errors: [] }),
+  run: async (): Promise<ScrapingRunResult> => ({ records_found: found, records_inserted: inserted, records_updated: 0, errors: [], incompleta }),
 });
 const conBajas = () => llamadas.filter((l) => l.funcion === 'mark_stale_inmuebles').map((l) => l.datos.p_source);
 
@@ -66,6 +66,13 @@ test('un banco leído a medias tampoco: lo que falta no se sabe si desapareció'
   await runAll([banco('davivienda', 30, 23)]);
 
   assert.deepEqual(conBajas(), []);
+});
+
+test('si faltó por leer un boletín o una categoría, nadie se da de baja aunque el resto se guardara entero', async () => {
+  const [resumen] = await runAll([banco('bbva', 118, 118, true)]);
+
+  assert.deepEqual(conBajas(), []);
+  assert.equal(resumen.status, 'partial');
 });
 
 test('un banco leído casi entero sí da de baja lo que ya no publica', async () => {

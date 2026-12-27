@@ -238,6 +238,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
     if (inmuebles.length > 0) {
       const up = await upsertInmuebles(inmuebles);
       result.records_inserted = up.inserted;
+      result.errors.push(...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
     }
 
     await finishScrapingLog(logId, estadoDeCarga(result), result);

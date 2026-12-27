@@ -109,7 +109,7 @@ export async function runAll(portales: PortalRunner[] = PORTALS): Promise<Portal
           log.warn(`Lifecycle ${portal.name} falló: ${(e as Error).message}`);
         }
       } else {
-        log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}, sin dar de baja a nadie`);
+        log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}${r.incompleta ? ' y partes sin leer' : ''}, sin dar de baja a nadie`);
       }
 
       summary.push(item);
