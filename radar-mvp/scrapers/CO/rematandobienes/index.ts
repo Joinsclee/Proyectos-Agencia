@@ -26,6 +26,7 @@ import { createLogger } from '../../../lib/logger.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
 import { upsertRemates, markInactiveRemates } from '../../../lib/remates-db.js';
 import { startScrapingLog, finishScrapingLog } from '../../../lib/supabase.js';
+import { estadoDeCarga, sePuedenDarBajas } from '../../../lib/estado-de-carga.js';
 import { asegurarSesionLocal } from '../../../lib/sesion-scraper.js';
 import { parseAviso } from './parser.js';
 import type { RemateAvisoRaw, Remate } from './types.js';
@@ -100,72 +101,96 @@ function parseArgs(): Opts {
 // Blog archive Woodmart: /remates-judiciales/page/N/ → 8 avisos/página.
 // Es la fuente canónica de TODOS los avisos VIVOS (WordPress post archive).
 // El sitemap XML lista ~600 muertos (404); el menú depto/ciudad capa a ~8/ciudad.
-// Esta paginación recorre las ~75 páginas hasta el primer 404.
+// Esta paginación recorre todas las páginas hasta el primer 404.
 // ──────────────────────────────────────────────────────────────────
-async function listAvisosFromArchive(page: Page): Promise<Array<{ url: string; slug: string; title: string }>> {
-  const all = new Map<string, { url: string; slug: string; title: string }>();
+interface AvisoEnlazado { url: string; slug: string; title: string }
+
+/** Una página del listado, tal como la enseñó el portal. */
+interface PaginaDelListado {
+  /** 404 es el final del listado; null, que no hubo respuesta. */
+  estado: number | null;
+  /** Para que el registro diga por qué no había avisos. */
+  respuesta: string;
+  avisos: AvisoEnlazado[];
+}
+
+const ENLACE_A_AVISO = 'a[href*="/remates-judiciales/"]';
+/** Un reto de Cloudflare se resuelve solo en unos segundos y recarga la página. */
+const ESPERA_DEL_RETO_MS = 20_000;
+
+async function leerListado(page: Page, numero: number): Promise<PaginaDelListado> {
+  // Página 1 = /remates-judiciales/ (WordPress redirige /page/1/ → base).
+  const url = numero === 1
+    ? `${BASE_URL}/remates-judiciales/`
+    : `${BASE_URL}/remates-judiciales/page/${numero}/`;
+
+  // goto propio con detección por status HTTP (NO gotoSafe: su networkidle deja
+  // que el script load-on-scroll de Woodmart altere page.url() y rompa el loop).
+  // Retry: un blip de red NO debe abortar el listado entero. Distinguimos un
+  // 404 real (fin de paginación) de un error transitorio (timeout/red).
+  let resp: Awaited<ReturnType<typeof page.goto>> = null;
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+      .catch((e) => { lastErr = (e as Error).message.substring(0, 60); return null; });
+    if (resp) break;
+    if (attempt < 3) {
+      log.warn(`  archive page ${numero}: intento ${attempt} falló (${lastErr}). Reintentando…`);
+      await new Promise((r) => setTimeout(r, 3000 * attempt));
+    }
+  }
+  if (!resp) return { estado: null, respuesta: `sin respuesta tras 3 intentos (${lastErr})`, avisos: [] };
+  if (resp.status() === 404) return { estado: 404, respuesta: 'HTTP 404', avisos: [] };
+
+  // Si no aparece ninguno, la página vuelve sin avisos y quien la pidió decide.
+  await page.locator(ENLACE_A_AVISO).first()
+    .waitFor({ state: 'attached', timeout: ESPERA_DEL_RETO_MS }).catch(() => undefined);
+  const avisos = await page.$$eval(ENLACE_A_AVISO, (els) => {
+    const seen = new Set<string>();
+    const out: Array<{ url: string; slug: string; title: string }> = [];
+    for (const el of els) {
+      const a = el as HTMLAnchorElement;
+      const u = a.href.split('?')[0].split('#')[0];
+      const m = u.match(/\/remates-judiciales\/([^/]+)\/?$/);
+      if (!m) continue;
+      const slug = m[1]!;
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+      out.push({ url: u, slug, title: (a.getAttribute('title') || a.innerText || '').trim() });
+    }
+    return out;
+  });
+  return { estado: resp.status(), respuesta: `HTTP ${resp.status()}, «${await page.title()}»`, avisos };
+}
+
+/** Freno por si la paginación no acaba nunca. El portal ronda las 80 páginas. */
+const MAX_PAGES = 400;
+
+/** `cortes` es lo que no se pudo ver: con uno solo ya no se sabe qué ha salido del portal. */
+async function listAvisosFromArchive(page: Page): Promise<{ avisos: AvisoEnlazado[]; cortes: string[] }> {
+  const all = new Map<string, AvisoEnlazado>();
+  const cortes: string[] = [];
   let pageNum = 1;
   let prevFirst = '';
-  const MAX_PAGES = 120;
 
-  while (pageNum <= MAX_PAGES) {
-    // Página 1 = /remates-judiciales/ (WordPress redirige /page/1/ → base).
-    const url = pageNum === 1
-      ? `${BASE_URL}/remates-judiciales/`
-      : `${BASE_URL}/remates-judiciales/page/${pageNum}/`;
-
-    // goto propio con detección por status HTTP (NO gotoSafe: su networkidle deja
-    // que el script load-on-scroll de Woodmart altere page.url() y rompa el loop).
-    // Retry: un blip de red NO debe abortar el listado entero. Distinguimos un
-    // 404 real (fin de paginación) de un error transitorio (timeout/red).
-    let resp: Awaited<ReturnType<typeof page.goto>> = null;
-    let lastErr = '';
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-        .catch((e) => { lastErr = (e as Error).message.substring(0, 60); return null; });
-      if (resp) break;
-      if (attempt < 3) {
-        log.warn(`  archive page ${pageNum}: intento ${attempt} falló (${lastErr}). Reintentando…`);
-        await new Promise((r) => setTimeout(r, 3000 * attempt));
-      }
-    }
-    if (!resp) {
-      // Tras 3 intentos sin respuesta: tratamos como error transitorio, NO como fin.
+  for (; pageNum <= MAX_PAGES; pageNum++) {
+    const { estado, respuesta, avisos: items } = await leerListado(page, pageNum);
+    if (estado === null) {
       // Saltamos esta página pero seguimos (mejor perder 8 avisos que abortar 597).
-      log.warn(`  archive page ${pageNum}: sin respuesta tras 3 intentos — saltando página`);
-      pageNum++;
+      cortes.push(`listado, página ${pageNum}: ${respuesta}`);
       continue;
     }
-    if (resp.status() === 404) {
-      log.info(`  archive page ${pageNum}: HTTP 404 → fin (total ${all.size})`);
-      break;
-    }
-
-    const items = await page.$$eval('a[href*="/remates-judiciales/"]', (els) => {
-      const seen = new Set<string>();
-      const out: Array<{ url: string; slug: string; title: string }> = [];
-      for (const el of els) {
-        const a = el as HTMLAnchorElement;
-        const u = a.href.split('?')[0].split('#')[0];
-        const m = u.match(/\/remates-judiciales\/([^/]+)\/?$/);
-        if (!m) continue;
-        const slug = m[1]!;
-        if (seen.has(slug)) continue;
-        seen.add(slug);
-        out.push({ url: u, slug, title: (a.getAttribute('title') || a.innerText || '').trim() });
-      }
-      return out;
-    });
-
-    if (items.length === 0) { log.info(`  archive page ${pageNum}: 0 avisos → fin (total ${all.size})`); break; }
+    if (estado === 404) { log.info(`  archive page ${pageNum}: HTTP 404 → fin (total ${all.size})`); break; }
+    if (items.length === 0) { cortes.push(`listado, página ${pageNum} sin avisos: ${respuesta}`); break; }
     if (items[0]!.url === prevFirst) { log.info(`  archive page ${pageNum}: repite → fin (total ${all.size})`); break; }
     prevFirst = items[0]!.url;
 
     for (const it of items) if (!all.has(it.slug)) all.set(it.slug, it);
     if (pageNum % 10 === 0) log.info(`  archive page ${pageNum}: acumulado ${all.size}`);
-    pageNum++;
   }
-  return [...all.values()];
+  if (pageNum > MAX_PAGES) cortes.push(`el listado pasa de ${MAX_PAGES} páginas: puede haber más avisos`);
+  for (const corte of cortes) log.warn(`  ${corte}`);
+  return { avisos: [...all.values()], cortes };
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -183,6 +208,7 @@ async function listAvisosFromSitemap(): Promise<Array<{ url: string; slug: strin
     try {
       const r = await fetch(sm, {
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RadarMVP/1.0)' },
+        signal: AbortSignal.timeout(30_000),
       });
       if (!r.ok) {
         log.warn(`  sitemap ${sm}: HTTP ${r.status}`);
@@ -357,48 +383,59 @@ async function extractAvisoRaw(
 // ──────────────────────────────────────────────────────────────────
 // Main
 // ──────────────────────────────────────────────────────────────────
+/** Avisos que se miran antes de dar la sesión por caducada: alguno viene de verdad sin demandante. */
+const AVISOS_DE_SONDEO = 3;
+
 /**
- * Comprueba que la sesión guardada sigue siendo válida.
+ * Comprueba que el portal enseña avisos y que la sesión guardada sigue siendo válida.
  *
- * Se abre un aviso cualquiera y se exige que aparezca el campo "Demandante",
- * visible solo con sesión. Si falta, la sesión caducó: hay que correr
- * `npm run remates:login` (pide resolver un reCAPTCHA a mano).
+ * Sin sesión la ficha sale igual, con su etiqueta «Demandante» y un «Ver detalles del
+ * remate» donde iría el nombre. Por eso se lee con el mismo lector de la carga, que
+ * distingue un nombre de un relleno: conformarse con que hubiera «algo» detrás de la
+ * etiqueta dejó pasar tres meses de remates sin demandante.
  */
-async function verificarSesionPremium(page: import('playwright').Page): Promise<void> {
-  const SONDA = 'https://rematandobienes.com/remates-judiciales/';
-  try {
-    await page.goto(SONDA, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    const primero = await page.locator('a[href*="/remates-judiciales/"]').nth(3).getAttribute('href');
-    if (!primero) return; // sin avisos que sondear: no bloquear por esto
-    await page.goto(primero, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    const texto = (await page.locator('body').innerText().catch(() => '')) || '';
-    // No basta con que aparezca la palabra "Demandante": la etiqueta sale siempre,
-    // incluso sin sesión, y a veces vacía. Se exige que tenga un VALOR — que es lo
-    // que de verdad falta cuando la sesión caducó. Sin esto, el guardián se dejaba
-    // engañar y dejaba pasar un scrape que luego descartaba todo.
-    const conValor = /demandante\s*:\s*\S+/i.test(texto) || /demandante\s*:?\s*\n+\s*\S+/i.test(texto);
-    if (!conValor) {
-      throw new Error(
-        'Sesión premium caducada: el aviso muestra "Demandante" sin valor. ' +
-        'Sin ese dato se pierden el demandante y la copia del aviso, y la matriz de ' +
-        'acceso de remates queda inservible. Corre `npm run remates:login` ' +
-        '(requiere resolver el reCAPTCHA a mano) y repite el scrape.',
-      );
-    }
-  } catch (e) {
-    if (e instanceof Error && /Sesión premium caducada/.test(e.message)) throw e;
-    log.warn(`No se pudo verificar la sesión premium (${e instanceof Error ? e.message : e}); se continúa.`);
+async function verificarSesionPremium(page: Page): Promise<void> {
+  const { avisos, respuesta } = await leerListado(page, 1);
+  if (avisos.length === 0) throw new Error(`El portal no enseña ningún aviso: ${respuesta}`);
+
+  let leidos = 0;
+  for (const aviso of avisos.slice(0, AVISOS_DE_SONDEO)) {
+    const raw = await extractAvisoRaw(page, aviso, { department_slug: '', city_slug: '', city_label: '' });
+    if (!raw) continue;
+    leidos++;
+    if (parseAviso(raw).plaintiff) return;
   }
+  if (leidos === 0) throw new Error('El portal enseña el listado, pero no deja abrir ningún aviso.');
+  throw new Error(
+    `Sesión premium caducada: ${leidos} avisos mirados y ninguno trae el demandante. ` +
+    'Sin ese dato se pierden el demandante y la copia del aviso, y la matriz de ' +
+    'acceso de remates queda inservible. Corre `npm run remates:login` ' +
+    '(requiere resolver el reCAPTCHA a mano) y repite el scrape.',
+  );
 }
 
-export async function run(opts: Opts = {}): Promise<{
+interface ResultadoDeRemates {
   records_found: number;
   records_inserted: number;
   records_inactivated: number;
   errors: Array<{ message: string }>;
-}> {
-  const args = { ...parseArgs(), ...opts };
+}
 
+export async function run(opts: Opts = {}): Promise<ResultadoDeRemates> {
+  const logId = await startScrapingLog(SOURCE, COUNTRY);
+  try {
+    return await cargar({ ...parseArgs(), ...opts }, logId);
+  } catch (e) {
+    // Sin esto el registro se quedaba en «running» para siempre, sin decir por qué.
+    const message = e instanceof Error ? e.message : String(e);
+    await finishScrapingLog(logId, 'error', {
+      records_found: 0, records_inserted: 0, records_updated: 0, errors: [{ message }],
+    });
+    throw e;
+  }
+}
+
+async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRemates> {
   // El contenedor del cron arranca sin `_session/`: se construye desde el
   // repositorio y ese archivo está —con razón— en .gitignore. Se recoge del
   // almacén compartido, donde lo dejó el último login manual.
@@ -413,64 +450,65 @@ export async function run(opts: Opts = {}): Promise<{
   log.info(`Sesión tomada de ${origenSesion === 'disco' ? 'disco local' : 'la base'}.`);
 
   const runStartISO = new Date().toISOString();
-  const logId = await startScrapingLog(SOURCE, COUNTRY);
   const errors: Array<{ message: string }> = [];
 
   const browser = await chromium.launch({ headless: !!args.headless });
-  const context: BrowserContext = await browser.newContext({
-    locale: 'es-CO',
-    timezoneId: 'America/Bogota',
-    viewport: { width: 1280, height: 800 },
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    storageState: STORAGE_PATH,
-  });
-  context.setDefaultNavigationTimeout(90_000);
-  context.setDefaultTimeout(45_000);
-  const page = await context.newPage();
+  try {
+    const context: BrowserContext = await browser.newContext({
+      locale: 'es-CO',
+      timezoneId: 'America/Bogota',
+      viewport: { width: 1280, height: 800 },
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      storageState: STORAGE_PATH,
+    });
+    context.setDefaultNavigationTimeout(90_000);
+    context.setDefaultTimeout(45_000);
+    const page = await context.newPage();
 
-  // La sesión premium se valida ANTES de scrapear nada.
-  //
-  // Sin ella el sitio responde igual, con código 200 y avisos completos en
-  // apariencia, pero recorta "Demandante" y la copia del aviso judicial. El
-  // scrape termina "con éxito" y deja la base sin los datos de los que depende
-  // la matriz de acceso de remates: todo pasa a demandante particular y el
-  // contenido de pago desaparece. Pasó de verdad el 2026-07-20 y nada avisó,
-  // así que ahora se aborta fuerte en vez de guardar datos mutilados.
-  await verificarSesionPremium(page);
+    // La sesión premium se valida ANTES de scrapear nada.
+    //
+    // Sin ella el sitio responde igual, con código 200 y avisos completos en
+    // apariencia, pero recorta "Demandante" y la copia del aviso judicial. El
+    // scrape termina "con éxito" y deja la base sin los datos de los que depende
+    // la matriz de acceso de remates: todo pasa a demandante particular y el
+    // contenido de pago desaparece. Pasó de verdad el 2026-07-20 y nada avisó,
+    // así que ahora se aborta fuerte en vez de guardar datos mutilados.
+    await verificarSesionPremium(page);
 
-  const remates: Remate[] = [];
-  let processed = 0;
-  let savedTotal = 0; // filas ya guardadas por flushes incrementales (modo archive)
+    const remates: Remate[] = [];
+    let processed = 0;
+    let savedTotal = 0; // filas ya guardadas por flushes incrementales (modo archive)
+    let enElListado = 0;
+    let listadoEntero = false;
 
-  /**
-   * Procesa una lista de URLs sueltas (provenientes del sitemap-alive),
-   * extrayendo dept/city del aviso mismo.
-   */
-  async function procesarUrlsSueltas(avisos: Array<{ url: string; slug: string; title: string }>): Promise<void> {
-    log.info(`▶ Procesando ${avisos.length} avisos sueltos (sitemap-alive)`);
-    for (const aviso of avisos) {
-      if (args.maxAvisos && processed >= args.maxAvisos) break;
-      try {
-        const raw = await extractAvisoRaw(page, aviso, {
-          department_slug: '',
-          city_slug: '',
-          city_label: '',
-        });
-        if (!raw) { errors.push({ message: `extract failed: ${aviso.url}` }); continue; }
-        const remate = parseAviso(raw);
-        if (!remate.source_id || !remate.city) {
-          errors.push({ message: `aviso inválido (sin source_id o city): ${aviso.url}` });
-          continue;
+    /**
+     * Procesa una lista de URLs sueltas (provenientes del sitemap-alive),
+     * extrayendo dept/city del aviso mismo.
+     */
+    async function procesarUrlsSueltas(avisos: Array<{ url: string; slug: string; title: string }>): Promise<void> {
+      log.info(`▶ Procesando ${avisos.length} avisos sueltos (sitemap-alive)`);
+      for (const aviso of avisos) {
+        if (args.maxAvisos && processed >= args.maxAvisos) break;
+        try {
+          const raw = await extractAvisoRaw(page, aviso, {
+            department_slug: '',
+            city_slug: '',
+            city_label: '',
+          });
+          if (!raw) { errors.push({ message: `extract failed: ${aviso.url}` }); continue; }
+          const remate = parseAviso(raw);
+          if (!remate.source_id || !remate.city) {
+            errors.push({ message: `aviso inválido (sin source_id o city): ${aviso.url}` });
+            continue;
+          }
+          remates.push(remate);
+          processed++;
+        } catch (err) {
+          errors.push({ message: `parse ${aviso.url}: ${(err as Error).message}` });
         }
-        remates.push(remate);
-        processed++;
-      } catch (err) {
-        errors.push({ message: `parse ${aviso.url}: ${(err as Error).message}` });
       }
     }
-  }
 
-  try {
     if (args.useArchive) {
       // ⭐ MODO ARCHIVE (DEFAULT): pagina el blog Woodmart /remates-judiciales/page/N/.
       // Es la ÚNICA fuente que da TODOS los avisos VIVOS (~597) sin los 404
@@ -483,7 +521,10 @@ export async function run(opts: Opts = {}): Promise<{
       // en curso, no las 40 minutos de trabajo.
       const FLUSH_EVERY = 40;
       log.info('Listando avisos desde blog archive (paginación completa)…');
-      const avisos = await listAvisosFromArchive(page);
+      const { avisos, cortes } = await listAvisosFromArchive(page);
+      enElListado = avisos.length;
+      listadoEntero = cortes.length === 0;
+      errors.push(...cortes.map((message) => ({ message })));
       log.info(`  ${avisos.length} avisos vivos en archive`);
       const targets = args.maxAvisos ? avisos.slice(0, args.maxAvisos) : avisos;
       let i = 0;
@@ -669,9 +710,12 @@ export async function run(opts: Opts = {}): Promise<{
     // de esos flags está activo, este run NO vio todos los avisos y no debe
     // tocar is_active de los demás.
     // Run completo = sin filtros (dept/city) ni límites (max) ni modos parciales.
-    // El modo archive SÍ es completo (recorre las 75 páginas = todos los vivos).
+    // El modo archive SÍ es completo, si llegó al final del listado y guardó casi
+    // todo lo que enseñaba: lo que no se pudo leer no ha salido del portal.
     const isFullRun = !args.dept && !args.city && !args.maxAvisos
-                   && !args.useSitemap && !args.useSitemapAlive;
+                   && !args.useSitemap && !args.useSitemapAlive
+                   && listadoEntero
+                   && sePuedenDarBajas({ records_found: enElListado, records_inserted: totalInserted });
     let inactivated = 0;
     let bumped = 0;
     if (isFullRun) {
@@ -680,8 +724,9 @@ export async function run(opts: Opts = {}): Promise<{
       inactivated = r.deactivated;
     }
 
-    await finishScrapingLog(logId, errors.length === 0 ? 'success' : 'partial', {
-      records_found: remates.length,
+    const records_found = args.useArchive ? enElListado : remates.length;
+    await finishScrapingLog(logId, estadoDeCarga({ records_inserted: totalInserted, errors }), {
+      records_found,
       records_inserted: totalInserted,
       records_updated: 0,
       errors,
@@ -689,7 +734,7 @@ export async function run(opts: Opts = {}): Promise<{
     });
 
     return {
-      records_found: remates.length,
+      records_found,
       records_inserted: totalInserted,
       records_inactivated: inactivated,
       errors,
