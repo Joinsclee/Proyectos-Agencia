@@ -121,6 +121,40 @@ export const DEFAULT_MONITOR_PROBES: MonitorProbe[] = [
   { name: 'planes-api', path: '/api/plans', maxLatencyMs: 3_000, validate: planesApiValidator },
 ];
 
+const SECCIONES = [['portal_total', 'Portales'], ['bancos', 'Bancos'], ['remates', 'Remates']];
+
+function describirCarga(carga: Record<string, unknown>): string {
+  const { nombre, dias, estado } = carga;
+  if (typeof dias !== 'number') return `${nombre}: nunca ha traído nada`;
+  const fallo = estado === 'error' ? 'la última carga falló o llegó incompleta; ' : '';
+  return `${nombre}: ${fallo}lo último que entró fue hace ${Math.floor(dias)} días`;
+}
+
+/** Qué secciones no tienen nada que enseñar y qué cargas van con retraso. */
+const datosValidator = (body: unknown): string | null => {
+  const value = object(body);
+  if (!value || value.available !== true) return 'Las cifras no se pudieron leer';
+  const vacias = SECCIONES
+    .filter(([campo]) => !(Number(value[campo]) > 0))
+    .map(([, nombre]) => `la sección ${nombre} está vacía`);
+  const cargas = object(value.frescura)?.fuentes;
+  const retrasadas = Array.isArray(cargas)
+    ? cargas.map(object).filter((c) => c !== null).filter((c) => c.vencida === true).map(describirCarga)
+    : ['no se sabe de cuándo son los datos'];
+  return [...vacias, ...retrasadas].join(' · ') || null;
+};
+
+/**
+ * ¿Hay datos que enseñar, y son recientes?
+ *
+ * Aparte de las sondas de arriba porque es otra avería: la web puede ir perfecta con
+ * una sección vacía, y arreglarlo no es desplegar sino volver a cargar. El minuto es
+ * por si la web acaba de arrancar: solo contar Portales ha tardado 19 s.
+ */
+export const DATA_PROBES: MonitorProbe[] = [
+  { name: 'datos', path: '/api/stats', maxLatencyMs: 60_000, validate: datosValidator },
+];
+
 export function normalizeMonitorBaseUrl(input: string): string {
   const url = new URL(input);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -154,7 +188,6 @@ export async function runProductionMonitor(options: {
   const baseUrl = normalizeMonitorBaseUrl(options.baseUrl);
   const probes = options.probes ?? DEFAULT_MONITOR_PROBES;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 5_000;
   const now = options.now ?? (() => performance.now());
   const checkedAt = (options.checkedAt ?? (() => new Date()))().toISOString();
   const started = now();
@@ -168,7 +201,7 @@ export async function runProductionMonitor(options: {
       const response = await fetchImpl(`${baseUrl}${probe.path}`, {
         headers: { Accept: esHtml ? 'text/html' : 'application/json' },
         redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(options.timeoutMs ?? Math.max(5_000, probe.maxLatencyMs)),
       });
       status = response.status;
       if (!response.ok) {

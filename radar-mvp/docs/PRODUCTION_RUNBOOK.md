@@ -304,6 +304,27 @@ el despliegue recién publicado es el sospechoso número uno.
 Una alerta del monitor no autoriza por sí sola un rollback. Aplicar los criterios
 de las secciones 5 y 6.
 
+### Datos sin actualizar
+
+La web puede ir bien con una sección vacía. Lo mira cada día un trabajo aparte, que abre
+el aviso «[Radar CRECE] Datos sin actualizar» y lo cierra solo cuando los datos vuelven.
+Avisa si una sección no tiene fichas, si la última carga falló o llegó incompleta, o si
+lleva el doble de su cadencia sin traer nada. No pone la revisión en rojo: no es una
+avería de la web y no se arregla desplegando.
+
+```bash
+npm run monitor:production -- --datos
+```
+
+| Qué falta | Qué mirar |
+|---|---|
+| `remates` | Casi siempre, la sesión del portal: caduca y pide un captcha. `npm run remates:login` en un equipo con pantalla |
+| `bancos` | El registro de `radar-cron` dice cuál faltó. Bancolombia y Davivienda gastan crédito de Firecrawl |
+| `fincaraiz`, `motor`, `alertas` | El registro de `radar-cron`. Se reintentan solos al día siguiente |
+
+Para no esperar a su turno, con las variables de `radar-cron` y sabiendo que escribe en
+la base: `npx tsx cron/scheduler.ts --forzar=remates`.
+
 ## 9. Rotación de secretos
 
 Orden recomendado:

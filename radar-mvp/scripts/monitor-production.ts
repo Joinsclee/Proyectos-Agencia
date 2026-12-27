@@ -1,7 +1,7 @@
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { isEntrypoint } from '../lib/is-main.js';
-import { monitorMarkdown, runProductionMonitor } from '../lib/production-monitor.js';
+import { DATA_PROBES, monitorMarkdown, runProductionMonitor } from '../lib/production-monitor.js';
 
 const DEFAULT_PRODUCTION_URL = 'https://joinsclee-radar.juno8i.easypanel.host';
 
@@ -10,6 +10,8 @@ async function main(): Promise<void> {
     baseUrl: process.env.MONITOR_BASE_URL
       ?? process.env.E2E_BASE_URL
       ?? DEFAULT_PRODUCTION_URL,
+    // Sin `--datos` mira si la web funciona; con él, si lo que enseña está al día.
+    probes: process.argv.includes('--datos') ? DATA_PROBES : undefined,
   });
   const outputPath = resolve(process.env.MONITOR_OUTPUT ?? 'artifacts/production-monitor.json');
   await mkdir(dirname(outputPath), { recursive: true });

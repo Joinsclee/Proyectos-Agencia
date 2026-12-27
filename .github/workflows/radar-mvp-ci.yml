@@ -179,3 +179,65 @@ jobs:
                 state: 'closed',
               });
             }
+
+  # Otra avería y otro aviso: que falte una carga no es que la web vaya mal, y no se
+  # arregla desplegando. No pone la revisión en rojo —en rojo a diario acabarían
+  # ignorándose las dos—: deja un aviso abierto hasta que los datos vuelven.
+  datos-al-dia:
+    name: Datos al día
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: radar-mvp
+    env:
+      E2E_BASE_URL: https://joinsclee-radar.juno8i.easypanel.host
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: radar-mvp/package-lock.json
+
+      - name: Instalar dependencias reproducibles
+        run: npm ci
+
+      - name: Buscar secciones vacías y cargas con retraso
+        id: datos
+        continue-on-error: true
+        run: npm run monitor:production -- --datos
+
+      - name: Abrir, poner al día o cerrar el aviso
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTADO: ${{ steps.datos.outcome }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          titulo='[Radar CRECE] Datos sin actualizar'
+          if [ "$(jq '.results[0].status' artifacts/production-monitor.json)" != 200 ]; then
+            echo 'La web no contestó: de eso avisa el smoke de producción.'
+            exit 0
+          fi
+          numero=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "map(select(.title == \"$titulo\"))[0].number // empty")
+          if [ "$RESULTADO" = success ]; then
+            [ -z "$numero" ] || gh issue close "$numero" --comment 'Los datos vuelven a estar al día. Cierre automático.'
+            exit 0
+          fi
+          cuerpo="$(jq -r '.results[0].error' artifacts/production-monitor.json)
+
+          Qué hacer con cada carga: \`radar-mvp/docs/PRODUCTION_RUNBOOK.md\`, sección 8.
+          Última comprobación: $EJECUCION"
+          if [ -n "$numero" ]; then
+            gh issue edit "$numero" --body "$cuerpo"
+          else
+            gh issue create --title "$titulo" --body "$cuerpo"
+          fi

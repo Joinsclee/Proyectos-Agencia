@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
 import {
+  DATA_PROBES,
   DEFAULT_MONITOR_PROBES,
   monitorMarkdown,
   normalizeMonitorBaseUrl,
@@ -139,6 +142,44 @@ describe('monitor de producción', () => {
       baseUrl: 'https://radar.test', probes: [api], fetchImpl: async () => json(PLANES_API_OK),
     });
     assert.equal(sana.ok, true);
+  });
+
+  // El 27/12/2026 la web iba bien, Remates llevaba semanas vacía y el calendario la daba
+  // por buena. Nadie se enteró, porque la revisión diaria solo miraba si la web abría.
+  test('una sección vacía o una carga parada se ven aunque la web vaya bien', async () => {
+    const carga = (nombre: string, cambios = {}) => ({ nombre, dias: 4.8, estado: 'ok', vencida: false, ...cambios });
+    const alDia = {
+      available: true, portal_total: 137_555, bancos: 375, remates: 80,
+      frescura: { fuentes: [carga('bancos'), carga('remates')] },
+    };
+    const revisar = async (cuerpo: object) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test', probes: DATA_PROBES, fetchImpl: async () => json(cuerpo),
+    })).results[0].error;
+    const conCarga = (cambios: object) => revisar({ ...alDia, frescura: { fuentes: [carga('bancos', cambios)] } });
+
+    assert.equal(await revisar(alDia), null);
+    assert.match(await revisar({ ...alDia, remates: 0 }) ?? '', /Remates está vacía/);
+    assert.match(await conCarga({ vencida: true, dias: 19.6 }) ?? '', /bancos.*hace 19 días/);
+    assert.match(await conCarga({ vencida: true, estado: 'error' }) ?? '', /bancos.*falló o llegó incompleta/);
+    assert.match(await conCarga({ vencida: true, dias: null }) ?? '', /bancos.*nunca/);
+    assert.match(await revisar({ ...alDia, frescura: null }) ?? '', /no se sabe de cuándo/);
+    assert.match(await revisar({ available: false }) ?? '', /no se pudieron leer/);
+  });
+
+  test('las cifras tienen el minuto que necesitan recién arrancada la web', async () => {
+    const lenta = createServer((_, res) => {
+      setTimeout(() => {
+        res.setHeader('content-type', 'application/json');
+        res.end('{"available":false}');
+      }, 5_500);
+    });
+    await new Promise<void>((listo) => { lenta.listen(0, '127.0.0.1', listo); });
+    const { port } = lenta.address() as AddressInfo;
+
+    const { results: [cifras] } = await runProductionMonitor({ baseUrl: `http://127.0.0.1:${port}`, probes: DATA_PROBES });
+    lenta.close();
+
+    assert.equal(cifras.status, 200, cifras.error ?? '');
   });
 
   test('falla si el contrato JSON cambia', async () => {
