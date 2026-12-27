@@ -8,7 +8,8 @@
  * El n8n de estas pruebas es un servidor local que se porta como el de verdad en lo
  * que importa aquí, comprobado en su código: si el nodo pide una cabecera, contesta
  * 403 a quien no la trae y 500 cuando le falta la credencial; si no la pide, entra
- * cualquiera.
+ * cualquiera. Lo que se crea por su API nace inactivo y no contesta a nadie; actualizar
+ * ni lo activa ni lo desactiva.
  */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -23,7 +24,7 @@ interface Nodo {
   parameters: Record<string, unknown>;
   credentials?: { httpHeaderAuth?: { id: string; name: string } };
 }
-interface Flujo { id: string; name: string; nodes: Nodo[] }
+interface Flujo { id: string; name: string; active: boolean; nodes: Nodo[] }
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const SECRETO = 'secreto-inventado-para-las-pruebas-0001';
@@ -37,6 +38,7 @@ let escrituras: string[];
 const flujo = (idCredencial?: string): Flujo => ({
   id: 'flujo-1',
   name: 'Asistente Radar CRECE',
+  active: true,
   nodes: [{
     name: 'Webhook',
     parameters: { path: 'radar-asistente', ...(idCredencial && { authentication: 'headerAuth' }) },
@@ -65,6 +67,7 @@ const n8n = createServer(async (req, res) => {
   };
 
   if (pathname === '/webhook/radar-asistente') {
+    if (!publicado?.active) return contestar(404, { message: 'The requested webhook is not registered.' });
     const { parameters, credentials } = webhookDe(publicado);
     if (parameters.authentication !== 'headerAuth') return contestar(200, { output: RESPUESTA });
     const esperada = credenciales.get(credentials?.httpHeaderAuth?.id ?? '');
@@ -84,7 +87,9 @@ const n8n = createServer(async (req, res) => {
   if (pathname === '/api/v1/workflows' && req.method === 'GET') {
     return contestar(200, { data: publicado ? [publicado] : [] });
   }
-  if (req.method !== 'GET') publicado = { ...JSON.parse(crudo), id: 'flujo-1' };
+  if (req.method !== 'GET') {
+    publicado = { ...JSON.parse(crudo), id: 'flujo-1', active: req.method === 'PUT' && publicado?.active === true };
+  }
   return contestar(200, publicado);
 });
 await new Promise<void>((listo) => { n8n.listen(0, '127.0.0.1', listo); });
@@ -117,6 +122,14 @@ function guion(orden: string, secreto = SECRETO): Promise<{ codigo: number; sali
   });
 }
 
+const preguntaElRadar = () => preguntarAlAsistente({ pregunta: '¿Qué hay en Envigado?', sessionId: 'cuenta-1' });
+
+/** Lo que hace una persona con el interruptor de n8n. */
+function activarDesdeLaInterfaz(): void {
+  assert.ok(publicado, 'no hay flujo que activar');
+  publicado = { ...publicado, active: true };
+}
+
 beforeEach(() => {
   publicado = flujo();
   credenciales = new Map();
@@ -130,11 +143,15 @@ for (const orden of ['--crear', '--actualizar']) {
 
     const { codigo, salida } = await guion(orden);
     assert.equal(codigo, 0, salida);
+    if (orden === '--crear') {
+      assert.equal((await preguntaElRadar()).ok, false, 'n8n no publica lo que se acaba de crear');
+      assert.match(salida, /INACTIVO/, 'quien lo crea tiene que saber que falta activarlo');
+      activarDesdeLaInterfaz();
+    }
 
     const desconocido = await fetch(WEBHOOK, { method: 'POST', body: '{"pregunta":"hola"}' });
     assert.equal(desconocido.status, 403, 'le contestó a quien no se identificó');
-    const radar = await preguntarAlAsistente({ pregunta: '¿Qué hay en Envigado?', sessionId: 'cuenta-1' });
-    assert.deepEqual(radar, { ok: true, respuesta: RESPUESTA });
+    assert.deepEqual(await preguntaElRadar(), { ok: true, respuesta: RESPUESTA });
     assert.equal(JSON.stringify(publicado).includes(SECRETO), false, 'el secreto quedó escrito en el flujo');
   });
 }
