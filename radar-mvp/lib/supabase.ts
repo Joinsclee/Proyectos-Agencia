@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 // por otro se cargaban dos instancias del módulo y el relleno no se veía.
 import { clienteDemo } from '../server/demo/cliente-falso.js';
 import { env } from './env.js';
+import { fetchConLimite } from './fetch-con-limite.js';
 import { createLogger } from './logger.js';
 import {
   InmuebleSchema,
@@ -20,6 +21,14 @@ const log = createLogger('supabase');
 /** ¿Estamos enseñando el Radar con un volcado local, sin tocar la base? */
 export const MODO_DEMO = env.RADAR_DEMO_DATOS === '1';
 
+function nuevoCliente(): SupabaseClient {
+  return createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    db: { schema: 'public' },
+    global: { fetch: fetchConLimite(env.RADAR_SUPABASE_LIMITE_MS, 'Supabase') },
+  });
+}
+
 /**
  * El cliente de la demo se construye UNA vez y se comparte, igual que el real.
  *
@@ -32,27 +41,33 @@ export const MODO_DEMO = env.RADAR_DEMO_DATOS === '1';
  * Cliente Supabase con service_role key.
  * NUNCA exponer al frontend; este código corre en backend (cron en Railway).
  */
-export const supabase: SupabaseClient = MODO_DEMO ? (clienteDemo as SupabaseClient) : createClient(
-  env.SUPABASE_URL,
-  env.SUPABASE_SERVICE_ROLE_KEY,
-  {
-    auth: { persistSession: false, autoRefreshToken: false },
-    db: { schema: 'public' },
-  }
-);
+export const supabase: SupabaseClient = MODO_DEMO ? (clienteDemo as SupabaseClient) : nuevoCliente();
 
 /**
- * Cliente SEPARADO para operaciones de auth de USUARIO (signInWithPassword,
- * getUser(token)). CRÍTICO: NO usar el `supabase` compartido para signIn — eso
- * le fija la sesión del usuario y todas las consultas de datos posteriores
- * correrían como ese usuario (con RLS → 0 filas). Este cliente aislado absorbe
- * ese cambio de sesión sin contaminar el cliente de datos service_role.
+ * Cliente SEPARADO para comprobar de quién es un token (`getUser(token)`).
+ *
+ * Solo eso, que no guarda nada dentro. Para entrar o renovar está
+ * `clienteDeSesion`: esas dos operaciones SÍ dejan la sesión fijada en el cliente
+ * que las hace.
  */
-export const authClient: SupabaseClient = MODO_DEMO ? (clienteDemo as SupabaseClient) : createClient(
-  env.SUPABASE_URL,
-  env.SUPABASE_SERVICE_ROLE_KEY,
-  { auth: { persistSession: false, autoRefreshToken: false } }
-);
+export const authClient: SupabaseClient = MODO_DEMO ? (clienteDemo as SupabaseClient) : nuevoCliente();
+
+/**
+ * Un cliente NUEVO por cada inicio o renovación de sesión. Nunca uno compartido.
+ *
+ * El cliente de Supabase está hecho para el navegador de UNA persona: guarda
+ * dentro la última sesión y solo admite una renovación en vuelo. Compartido entre
+ * peticiones del servidor hace dos cosas graves:
+ *  · si dos personas renuevan a la vez, entrega a la segunda la sesión de la
+ *    primera, y con ella su cuenta;
+ *  · al renovar a uno canjea también el token, de un solo uso, de quien hubiera
+ *    entrado antes, y a esa persona la echa fuera.
+ *
+ * Y en el cliente de DATOS sería peor: todas las consultas pasarían a correr como
+ * ese usuario (con RLS → 0 filas).
+ */
+export const clienteDeSesion = (): SupabaseClient =>
+  (MODO_DEMO ? (clienteDemo as SupabaseClient) : nuevoCliente());
 
 /**
  * Cuántas fotos de la galería se guardan.

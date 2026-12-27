@@ -4,7 +4,7 @@
  * parcial → registrar email → suscripción). Login valida contra Supabase Auth.
  */
 import { z } from 'zod';
-import { supabase, authClient, MODO_DEMO } from '../lib/supabase.js';
+import { supabase, clienteDeSesion, MODO_DEMO } from '../lib/supabase.js';
 import { loginDeDemo } from './demo/sesion.js';
 import { createLogger } from '../lib/logger.js';
 
@@ -98,9 +98,8 @@ export async function loginUser(input: unknown): Promise<AuthResult> {
   // enseñe los mensajes de «correo inválido» como los enseña el producto.
   if (MODO_DEMO) return loginDeDemo(email);
 
-  // authClient (NO el cliente de datos): signInWithPassword fija la sesión del
-  // cliente; en el compartido contaminaría todas las consultas (RLS → 0 filas).
-  const { data, error } = await authClient.auth.signInWithPassword({ email, password });
+  // Con un cliente propio: signInWithPassword deja la sesión fijada en el cliente.
+  const { data, error } = await clienteDeSesion().auth.signInWithPassword({ email, password });
   if (error || !data.session) {
     // Un servicio caído NO es una contraseña mal puesta.
     //
@@ -145,9 +144,9 @@ export async function loginUser(input: unknown): Promise<AuthResult> {
 /**
  * Cambia un token de refresco por una sesión nueva.
  *
- * Lo pide el navegador cuando descubre que su token ya no vale. Va contra
- * `authClient` por la misma razón que el inicio de sesión: fijar la sesión en el
- * cliente de datos compartido rompería RLS para todo el mundo.
+ * Lo pide el navegador cuando descubre que su token ya no vale. Va con un cliente
+ * propio, como el inicio de sesión: en uno compartido, dos personas que renuevan a
+ * la vez recibirían la misma cuenta.
  */
 export async function refreshSession(body: unknown): Promise<
   { ok: true; token: string; refreshToken: string } | { ok: false; error: string }
@@ -156,7 +155,7 @@ export async function refreshSession(body: unknown): Promise<
   if (typeof refreshToken !== 'string' || refreshToken.length < 10) {
     return { ok: false, error: 'Sesión no renovable' };
   }
-  const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
+  const { data, error } = await clienteDeSesion().auth.refreshSession({ refresh_token: refreshToken });
   if (error || !data.session) return { ok: false, error: 'Tu sesión expiró. Vuelve a entrar.' };
   return { ok: true, token: data.session.access_token, refreshToken: data.session.refresh_token };
 }

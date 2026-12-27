@@ -12,6 +12,11 @@ const EnvSchema = z.object({
   // Supabase
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+  // Cuánto se espera a la base antes de darla por no disponible. Va por encima de
+  // los 30 s a los que Postgres corta sus propias consultas (`statement_timeout`
+  // de service_role): por debajo se taparía ese aviso, y con él los reintentos más
+  // baratos que dependen de reconocerlo.
+  RADAR_SUPABASE_LIMITE_MS: z.coerce.number().int().positive().default(40_000),
 
   // Defaults
   DEFAULT_COUNTRY_CODE: z.string().length(2).default('CO'),

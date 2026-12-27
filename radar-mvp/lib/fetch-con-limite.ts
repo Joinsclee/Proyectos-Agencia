@@ -1,0 +1,25 @@
+/**
+ * Un `fetch` que no espera para siempre.
+ *
+ * El de Node aguanta cinco minutos a que el otro lado conteste. Con un servicio
+ * caído, cada petición de la web se queda viva todo ese rato, se acumulan y el
+ * Radar entero deja de responder por un problema que no era suyo.
+ *
+ * Corta con `AbortError` a propósito: es el único error que el cliente de Supabase
+ * NO repite por su cuenta, y repetirle cuatro veces la consulta a una base que ya
+ * no contesta la hunde más.
+ *
+ * El reloj sigue puesto mientras se lee el cuerpo, así que también corta las
+ * respuestas que empiezan y se quedan a la mitad. Quien trae su propio límite se
+ * queda con el suyo.
+ */
+export function fetchConLimite(ms: number, servicio: string): typeof fetch {
+  return (entrada, opciones) => {
+    if (opciones?.signal) return fetch(entrada, opciones);
+    const corte = new AbortController();
+    setTimeout(() => {
+      corte.abort(new DOMException(`${servicio} no respondió en ${ms / 1_000} s`, 'AbortError'));
+    }, ms).unref();
+    return fetch(entrada, { ...opciones, signal: corte.signal });
+  };
+}
