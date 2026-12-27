@@ -25,11 +25,11 @@ let dejaEntrar: boolean;
 
 const base64url = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-/** Abre una sesión de Ana de esa forma y devuelve su token. */
-function abrirSesion(metodo?: string): string {
+/** Abre una sesión de Ana de esa forma, hace esos minutos, y devuelve su token. */
+function abrirSesion(metodo?: string, haceMinutos = 1): string {
   const carga = {
     sub: ana.id, exp: NUNCA_CADUCA, numero: sesionesAbiertas.size,
-    ...(metodo ? { amr: [{ method: metodo, timestamp: 1 }] } : {}),
+    ...(metodo ? { amr: [{ method: metodo, timestamp: Math.floor(Date.now() / 1000) - haceMinutos * 60 }] } : {}),
   };
   const token = `${base64url({ alg: 'HS256', typ: 'JWT' })}.${base64url(carga)}.firma`;
   sesionesAbiertas.add(token);
@@ -94,6 +94,15 @@ test('la sesión de alguien que ya estaba dentro no sirve para ponerle otra cont
     assert.equal(r.ok, false, `una sesión abierta con «${metodo ?? 'nada apuntado'}» no viene del correo`);
     assert.equal(clave, CLAVE_DE_SIEMPRE);
   }
+});
+
+test('una sesión que nació del correo hace más de una hora ya no sirve para cambiarla', async () => {
+  // Quien abre el enlace y no cambia nada se queda dentro. Esa sesión se renueva sola
+  // durante semanas y conserva la hora en que se abrió: robada, valía para siempre.
+  const r = await restablecerPassword({ token: abrirSesion('otp', 61), password: 'puesta-por-otro-1' });
+
+  assert.equal(r.ok, false);
+  assert.equal(clave, CLAVE_DE_SIEMPRE);
 });
 
 test('con el enlace del correo se cambia, y la persona queda dentro de verdad', async () => {

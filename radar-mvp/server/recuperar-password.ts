@@ -210,19 +210,26 @@ function cuerpoTexto(enlace: string): string {
 /** Cómo apunta Supabase una sesión que nació de un enlace de correo. Es la misma lista que usa él. */
 const ABIERTA_CON_EL_CORREO = new Set(['otp', 'magiclink', 'recovery']);
 
+/** Lo que promete el correo que dura el enlace. */
+const VIGENCIA_DEL_ENLACE_SEG = 60 * 60;
+
 /**
- * ¿Esta sesión nació del enlace del correo?
+ * ¿Esta sesión nació del enlace del correo hace menos de una hora?
  *
  * Sin preguntarlo valía la de cualquiera que ya estuviera dentro: robada, o dejada
  * abierta en un computador ajeno, servía para poner otra contraseña sin saber la
- * anterior, y quedarse con la cuenta.
+ * anterior, y quedarse con la cuenta. La hora importa por lo mismo: quien abre el
+ * enlace y no cambia nada se queda dentro, y al renovarse la sesión sigue diciendo
+ * que nació del correo.
  *
  * Aquí solo se lee. Que el token es auténtico ya lo comprobó `getUser`.
  */
 function vieneDelCorreo(token: string): boolean {
+  const desde = Date.now() / 1000 - VIGENCIA_DEL_ENLACE_SEG;
   try {
     const { amr } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
-    return Array.isArray(amr) && amr.some((paso) => ABIERTA_CON_EL_CORREO.has(paso?.method));
+    return Array.isArray(amr)
+      && amr.some((paso) => ABIERTA_CON_EL_CORREO.has(paso?.method) && paso.timestamp > desde);
   } catch {
     return false;
   }
@@ -251,7 +258,7 @@ export async function restablecerPassword(
   const { data, error } = await authClient.auth.getUser(token);
   const delCorreo = vieneDelCorreo(token);
   if (data?.user && !delCorreo) {
-    log.warn(`cambio de contraseña rechazado: la sesión de ${data.user.id.slice(0, 8)} no viene del enlace del correo`);
+    log.warn(`cambio de contraseña rechazado: la sesión de ${data.user.id.slice(0, 8)} no viene de un enlace reciente del correo`);
   }
   if (error || !data?.user || !delCorreo) {
     return {
