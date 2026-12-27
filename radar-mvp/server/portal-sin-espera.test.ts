@@ -6,6 +6,9 @@
  * 25. Las 24 fichas estaban listas en poco más de uno; el resto era esperar a que
  * la base contara las 137.555 del catálogo para escribir el total.
  *
+ * Con filtros pasaba lo mismo: el 2026-12-27 la lista de apartamentos salía en 0,3 s
+ * y contar los 75.497 que hay costaba entre 13 y 15.
+ *
  * La base de aquí es de mentira: contesta como PostgREST y deja decidir cuándo
  * —y si— responde ese recuento. Las cifras son las que daba la base real.
  */
@@ -45,15 +48,24 @@ const responder = (filas: unknown[], total: number, soloContar = false) => new R
 );
 const contado = (total: number): Contestar => () => responder([], total, true);
 const nuncaContesta: Contestar = () => new Promise<Response>(() => {});
+const hastaQueLaCorten = (senal?: AbortSignal | null) => new Promise<Response>((_, cortar) => {
+  senal?.addEventListener('abort', () => cortar(senal.reason));
+});
 const agotaElTiempo: Contestar = () => new Response(null, { status: 500 });
 
 /** Lo que contestan las lecturas de fichas; `null` es una base que no contesta. */
-type Leer = (p: Peticion) => unknown[] | null;
-const unaFicha: Leer = (p) => [{ id: `${p.tabla}-1`, price: 1, city: 'cali', type: 'house' }];
+type Leer = (p: Peticion) => unknown[] | null | 'agota el tiempo';
+const esUnListado = (p: Peticion) => p.filtros.get('select') === '*';
+const fichas = (cuantas: number) => Array.from(
+  { length: cuantas }, (_, i) => ({ id: `ficha-${i}`, price: 1, city: 'cali', type: 'house' }),
+);
+/** El catálogo es grande: cada página que se pide viene llena. */
+const paginaLlena: Leer = (p) => fichas(esUnListado(p) ? Number(p.filtros.get('limit')) : 1);
+const PAGINA = 24;
 
 function simularBase(recuento: Contestar) {
   const base = {
-    recuento, leer: unaFicha, estimacion: contado(ESTIMACION_BUENA), peticiones: [] as Peticion[],
+    recuento, leer: paginaLlena, estimacion: contado(ESTIMACION_BUENA), peticiones: [] as Peticion[],
   };
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const destino = new URL(String(url));
@@ -65,10 +77,16 @@ function simularBase(recuento: Contestar) {
     };
     base.peticiones.push(p);
     if (esElRecuentoDelPortal(p)) return base.recuento();
-    if (p.soloContar) return p.conteo === 'planned' ? base.estimacion() : responder([], 7, true);
-    const filas = base.leer(p);
-    if (!filas) return nuncaContesta();
     const conCondicionJson = p.filtros.getAll('or').some((v) => v.includes('is_project'));
+    if (p.soloContar && p.conteo === 'planned') {
+      return conCondicionJson ? responder([], ESTIMACION_CON_JSON, true) : base.estimacion();
+    }
+    if (p.soloContar) return responder([], 7, true);
+    const filas = base.leer(p);
+    if (!filas) return hastaQueLaCorten(init?.signal);
+    if (filas === 'agota el tiempo') {
+      return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 });
+    }
     return responder(filas, conCondicionJson ? ESTIMACION_CON_JSON : filas.length);
   }) as typeof fetch;
   return base;
@@ -81,10 +99,10 @@ const servidorRecienArrancado = async () => (
 );
 
 /** Falla con un motivo legible en vez de quedarse colgada con quien espera. */
-async function sinEsperar<T>(respuesta: Promise<T>): Promise<T> {
+async function sinEsperar<T>(respuesta: Promise<T>, ms = 1_000): Promise<T> {
   let reloj: NodeJS.Timeout | undefined;
   const plazo = new Promise<never>((_, rechazar) => {
-    reloj = setTimeout(() => rechazar(new Error('se quedó esperando a la base')), 1_000);
+    reloj = setTimeout(() => rechazar(new Error('se quedó esperando a la base')), ms);
   });
   try { return await Promise.race([respuesta, plazo]); } finally { clearTimeout(reloj); }
 }
@@ -98,7 +116,7 @@ test('el listado sale aunque el recuento del catálogo no termine nunca', async 
 
   const r = await sinEsperar(queryPortal({}));
 
-  assert.equal(r.data.length, 1);
+  assert.equal(r.data.length, PAGINA);
   assert.equal(r.total, ESTIMACION_BUENA);
   assert.equal(r.totalAproximado, true, 'una estimación se enseña con su «≈», no como si fuera exacta');
 });
@@ -165,7 +183,7 @@ test('si tampoco contesta la estimación, las fichas salen igual', async (t) => 
 
   const r = await queryPortal({});
 
-  assert.equal(r.data.length, 1);
+  assert.equal(r.data.length, PAGINA);
   assert.equal(r.totalAproximado, true);
 });
 
@@ -215,7 +233,7 @@ test('las cifras de portada se cuentan de una en una', async () => {
 });
 
 /** Una base que solo contesta a los listados: las lecturas para montar los filtros se quedan colgadas. */
-const soloListados: Leer = (p) => (p.filtros.get('select') === '*' ? unaFicha(p) : null);
+const soloListados: Leer = (p) => (esUnListado(p) ? paginaLlena(p) : null);
 
 // La página pide los filtros al entrar en la pestaña y solo entonces el listado, así
 // que lo que tarden se suma a la espera de quien ha pulsado «Portales».
@@ -284,11 +302,11 @@ for (const fuente of ['portal', 'todas'] as const) {
     const { facetsDeMemoria } = await servidorRecienArrancado();
     base.leer = (p) => {
       if (p.tabla === 'inmuebles' && p.filtros.get('select') === 'city') throw new Error('la base no contesta');
-      return unaFicha(p);
+      return paginaLlena(p);
     };
     await facetsDeMemoria(fuente);
 
-    base.leer = (p) => (p.tabla === 'inmuebles' ? [{ city: 'nilo', type: 'lot' }] : unaFicha(p));
+    base.leer = (p) => (p.tabla === 'inmuebles' ? [{ city: 'nilo', type: 'lot' }] : paginaLlena(p));
 
     const { cities } = await facetsDeMemoria(fuente);
     assert.ok(cities.includes('nilo'), `con la base ya recuperada ofrece solo [${cities}]`);
@@ -301,7 +319,7 @@ test('los barrios de una ciudad no salen de la copia del país', async () => {
   await facetsDeMemoria('portal');
 
   base.leer = (p) => (p.filtros.get('city') === 'eq.cali'
-    ? [{ city: 'cali', type: 'house', zone: 'Granada' }] : unaFicha(p));
+    ? [{ city: 'cali', type: 'house', zone: 'Granada' }] : paginaLlena(p));
 
   assert.deepEqual((await facetsDeMemoria('portal', 'cali')).zones, ['Granada']);
   assert.deepEqual((await facetsDeMemoria('portal')).zones, []);
@@ -327,5 +345,166 @@ test('filtrar por ciudad no espera a que se relea el catálogo de ciudades', asy
   t.mock.timers.tick(11 * MINUTO);
   base.leer = soloListados;
 
-  assert.equal((await sinEsperar(queryPortal({ city: 'cali' }))).data.length, 1);
+  assert.equal((await sinEsperar(queryPortal({ city: 'cali' }))).data.length, PAGINA);
+});
+
+const casas = { type: 'house' } as const;
+/** Más de lo que se espera por la cifra y bastante menos de lo que aguanta el navegador. */
+const conCalma = <T>(respuesta: Promise<T>): Promise<T> => sinEsperar(respuesta, 5_000);
+
+test('con filtros, la lista tampoco espera a que se cuente todo lo que cumple', async () => {
+  const base = simularBase(nuncaContesta);
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const r = await conCalma(queryPortal(casas));
+
+  assert.equal(r.data.length, PAGINA);
+  assert.equal(r.total, ESTIMACION_BUENA);
+  assert.equal(r.totalAproximado, true);
+  assert.equal(base.peticiones.find(esUnListado)?.conteo, undefined, 'la lista y la cifra se piden por separado');
+});
+
+test('lo que cumple un filtro se cuenta una vez para todos los que lo piden', async () => {
+  const base = simularBase(nuncaContesta);
+  const { queryPortal } = await servidorRecienArrancado();
+  let terminarRecuento!: (respuesta: Response) => void;
+  const recuentoLento = new Promise<Response>((resolver) => { terminarRecuento = resolver; });
+  base.recuento = () => recuentoLento;
+
+  const visitas = [queryPortal(casas), queryPortal({ ...casas, page: 2 }), queryPortal({ ...casas, order: 'recent' })];
+  await dejarTerminar();
+  assert.equal(base.peticiones.filter(esElRecuentoDelPortal).length, 1);
+  terminarRecuento(responder([], 31_208, true));
+
+  for (const r of await Promise.all(visitas)) assert.deepEqual([r.total, r.totalAproximado], [31_208, false]);
+  assert.equal((await queryPortal(casas)).total, 31_208);
+  assert.equal(base.peticiones.filter(esElRecuentoDelPortal).length, 1, 'y la siguiente visita ya lo tiene en memoria');
+});
+
+// Una consulta abandonada sigue corriendo en la base hasta acabar: medido, cortar la
+// petición no la para. Lanzar una por visitante es lo que la hunde.
+test('nunca hay más de dos recuentos a la vez, pida lo que pida la gente', async () => {
+  const base = simularBase(nuncaContesta);
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const respuestas = await conCalma(Promise.all(
+    ['house', 'apartment', 'lot', 'farm', 'office'].map((type) => queryPortal({ type })),
+  ));
+
+  for (const r of respuestas) assert.equal(r.data.length, PAGINA);
+  assert.equal(base.peticiones.filter(esElRecuentoDelPortal).length, 2);
+});
+
+test('un filtro que no se deja contar no se vuelve a contar con cada visita', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const base = simularBase(agotaElTiempo);
+  const { queryPortal } = await servidorRecienArrancado();
+
+  for (let visita = 0; visita < 3; visita += 1) {
+    const r = await queryPortal(casas);
+    assert.deepEqual([r.total, r.totalAproximado], [ESTIMACION_BUENA, true]);
+  }
+
+  assert.equal(base.peticiones.filter(esElRecuentoDelPortal).length, 1);
+});
+
+// Si no lo supiera, contestaría «hay 141.509 casas» como si las hubiera contado.
+test('el asistente recibe avisado un total que es una estimación', async () => {
+  simularBase(nuncaContesta);
+  const { buscarParaAsistente } = await import('./asistente-busqueda.js');
+
+  const r = await conCalma(buscarParaAsistente('00000000-0000-4000-8000-000000000001', { tipo: 'house' }));
+
+  assert.ok(r.ok, 'la búsqueda sale');
+  assert.deepEqual([r.total, r.totalAproximado], [ESTIMACION_BUENA, true]);
+});
+
+test('si la página no se llena ya se sabe cuántas hay, y no se cuenta nada', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  base.leer = () => fichas(7);
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const primera = await queryPortal({ ...casas, bedroomsMin: 5 });
+  const tercera = await queryPortal({ ...casas, page: 3 });
+
+  assert.deepEqual([primera.total, primera.pages, primera.totalAproximado], [7, 1, false]);
+  assert.deepEqual([tercera.total, tercera.pages, tercera.totalAproximado], [2 * PAGINA + 7, 3, false]);
+  assert.equal(base.peticiones.filter((p) => p.soloContar).length, 0);
+});
+
+// Medido el 2026-12-27: 16 s en Bogotá y 20 en Medellín, y más de 30 sin ciudad.
+test('por habitaciones o estrato no se cuenta: el total es la estimación', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  const { queryPortal } = await servidorRecienArrancado();
+
+  for (const filtro of [{ bedroomsMin: 3 }, { stratumMin: 5 }, { stratumMax: 2 }]) {
+    const r = await queryPortal({ city: 'cali', ...filtro });
+    assert.deepEqual([r.total, r.totalAproximado], [ESTIMACION_BUENA, true]);
+  }
+
+  assert.equal(base.peticiones.filter(esElRecuentoDelPortal).length, 0);
+});
+
+test('una estimación que se queda corta no cierra el paso a la página siguiente', async () => {
+  const base = simularBase(nuncaContesta);
+  base.estimacion = contado(3);
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const r = await queryPortal({ ...casas, bedroomsMin: 5, page: 2 });
+
+  assert.equal(r.pages, 3);
+});
+
+test('si ordenar agota el tiempo la lista sale sin ordenar, y son dos lecturas como mucho', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const base = simularBase(contado(31_208));
+  base.leer = (p) => (p.filtros.has('order') ? 'agota el tiempo' : paginaLlena(p));
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const r = await queryPortal({ ...casas, order: 'precio_desc' });
+
+  assert.equal(r.data.length, PAGINA);
+  assert.equal(base.peticiones.filter(esUnListado).length, 2);
+});
+
+test('con la base muda se rinde antes de que lo haga el navegador, a los 25 segundos', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const base = simularBase(contado(31_208));
+  base.leer = () => null;
+  const { queryPortal } = await servidorRecienArrancado();
+  let fallo = '';
+  void queryPortal(casas).catch((e: Error) => { fallo = e.message; });
+
+  for (let segundo = 0; segundo < 24 && !fallo; segundo += 1) {
+    await new Promise((seguir) => { setImmediate(seguir); });
+    t.mock.timers.tick(1_000);
+  }
+
+  assert.match(fallo, /no respondió/);
+  assert.equal(base.peticiones.filter(esUnListado).length, 2);
+});
+
+// Para servir la página 5.000 Postgres recorre y descarta 120.000 fichas ya ordenadas.
+test('una página a la que el paginador no lleva no le cuesta nada a la base', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  const { queryPortal, queryTodas } = await servidorRecienArrancado();
+
+  for (const r of [await queryPortal({ page: 41 }), await queryTodas({ page: 26 })]) {
+    assert.deepEqual([r.data, r.total], [[], 0]);
+  }
+  assert.deepEqual(base.peticiones, []);
+
+  assert.equal((await queryPortal({ page: 40 })).data.length, PAGINA);
+  assert.equal((await queryTodas({ page: 25 })).data.length, PAGINA);
+});
+
+test('una página que no es un número es la primera', async () => {
+  simularBase(contado(TOTAL_REAL));
+  const { queryPortal } = await servidorRecienArrancado();
+
+  const r = await queryPortal({ page: Number('dos'), pageSize: Number('muchas') });
+
+  assert.deepEqual([r.page, r.pageSize, r.data.length], [1, PAGINA, PAGINA]);
 });

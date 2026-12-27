@@ -190,6 +190,8 @@ class Consulta<T = Fila[]> implements PromiseLike<Respuesta<T>> {
 
   range(desde: number, hasta: number) { this.desde = desde; this.hasta = hasta; return this; }
   limit(n: number) { this.tope = n; return this; }
+  /** Aquí no hay red que cortar: se acepta para hablar el mismo dialecto. */
+  abortSignal(_senal: AbortSignal) { return this; }
   single() { this.modoSingle = 'single'; return this as unknown as Consulta<Fila>; }
   maybeSingle() { this.modoSingle = 'maybe'; return this as unknown as Consulta<Fila | null>; }
 

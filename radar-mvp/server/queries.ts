@@ -34,7 +34,9 @@ import {
   type FilaInmueble,
   type FilaRemate,
 } from './destacados.js';
+import { corteTras } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
+import { Recuentos } from './recuentos.js';
 
 const log = createLogger('queries');
 
@@ -196,8 +198,9 @@ export interface ListResult<T = Record<string, unknown>> {
   paginasLimitadas?: boolean;
 }
 
-const clampPage = (p?: number) => Math.max(1, Math.floor(p ?? 1));
-const clampSize = (s?: number) => Math.min(60, Math.max(6, Math.floor(s ?? 24)));
+// `||` y no `??`: `?page=abc` llega como NaN, y con eso la base contestaba un error.
+const clampPage = (p?: number) => Math.max(1, Math.floor(p || 1));
+const clampSize = (s?: number) => Math.min(60, Math.max(6, Math.floor(s || 24)));
 
 /**
  * ¿El error es «pediste una página que no existe»?
@@ -304,117 +307,53 @@ function applyOrderInmuebles(qb: any, order?: string) {
 
 const isTimeout = (msg?: string) => !!msg && /statement timeout|57014/i.test(msg);
 
+/** Dos intentos de listado caben en los 25 segundos que aguanta el navegador. */
+const PLAZO_LISTADO_MS = 10_000;
+const PLAZO_ESTIMACION_MS = 2_000;
+/** De una vez no se reciben más: una respuesta recortada por ese tope parecería la última página. */
+const MAX_FILAS_POR_RESPUESTA = 1_000;
+
 /** Listados del portal abierto (FincaRaíz), excluyendo proyectos preventa. */
 export async function queryPortal(q: ListQuery): Promise<ListResult> {
   const page = clampPage(q.page);
   const pageSize = q._ventana ?? clampSize(q.pageSize);
-  if (rangoImposible(q)) return listaVacia(page, pageSize);
+  if (rangoImposible(q) || page > MAX_PAGINAS_NAVEGABLES) return listaVacia(page, pageSize);
   const from = (page - 1) * pageSize;
   // Se resuelven aquí las formas en que está escrita la ciudad pedida, porque
   // exige ir a la base y el armado del filtro es síncrono.
   if (q.city) q = { ...q, _ciudadVariantes: await ciudadesParaFiltrar(q.city, 'portal') };
 
-  // Conteo: EXACTO cuando hay filtros (conjunto acotado → rápido y preciso, que
-  // es lo que el usuario necesita para confiar en "X resultados"); PLANNED solo
-  // en la vista sin filtros (los 87K completos, donde el exacto haría timeout).
-  // Conteo exacto solo con filtros "baratos" (columnas indexadas / ciudad). Con
-  // habitaciones/estrato (JSON) SOLOS y sin ciudad, el exacto puede hacer timeout
-  // antes de aplicar el migration de índices → en ese caso se usa planned.
-  // `soloDesbloqueadas` entra aquí como filtro "barato" y es el más barato de
-  // todos: acota a un puñado de identificadores, así que el conteo exacto es
-  // inmediato. Dejarlo fuera repetía el fallo que ya tuvimos —el contador decía
-  // «108.060 resultados» con tres tarjetas en pantalla— porque sin ningún filtro
-  // reconocido se devuelve el total cacheado del portal entero.
-  const cheapFilter = !!(q.city || q.zone || q.type || q.priceMin || q.priceMax ||
-    q.areaMin || q.areaMax || q.opp || q.soloDesbloqueadas || q.tier);
-  // Los filtros que viven dentro del JSON (`features->bedrooms`, `->stratum`) no
-  // tienen índice que los cubra, así que CONTARLOS de forma exacta sobre 108.000
-  // filas no cabe en el tiempo de una consulta. Da igual que vengan acompañados
-  // de un filtro barato: la combinación seguía agotando el tiempo.
-  //
-  // Se decide aquí y no en la escalera de reintentos porque un intento fallido
-  // cuesta sus 25 segundos completos: dejarlo probar y caer daba HTTP 500 antes,
-  // y después del primer arreglo devolvía la respuesta correcta pero a los 27-35
-  // segundos, con el navegador ya rendido. Renunciar de entrada a la cifra exacta
-  // deja la consulta en menos de dos segundos.
-  const hayFiltroJson = !!(q.bedroomsMin || q.stratumMin || q.stratumMax);
-  // Sin filtros NO se usa el estimador del planificador de Postgres: se equivoca
-  // por dos órdenes de magnitud. Medido el 2026-07-28 en producción — estimaba
-  // 1.010 fichas cuando hay 108.016, así que el paginador ofrecía 43 páginas de
-  // las ~4.500 reales y contradecía al contador de la pestaña en la primera
-  // pantalla que ve cualquiera. El conteo exacto tampoco se hace aquí, que es lo
-  // que más tarda de todo: sale de las cifras de portada (`totalPortalSinFiltros`).
-  const countMode: 'exact' | 'planned' = cheapFilter && !hayFiltroJson ? 'exact' : 'planned';
-  const build = (order?: string, modo: 'exact' | 'planned' = countMode) => {
-    let qb = supabase
-      .from('inmuebles')
-      .select('*', { count: modo })
-      .eq('is_active', true)
-      .eq('source', 'fincaraiz')
-      // excluir proyectos preventa (is_project null o false)
-      .or('features->>is_project.is.null,features->>is_project.eq.false');
-    qb = applyInmuebleFilters(qb, q);
-    qb = aplicarSoloDesbloqueadas(qb, q);
-    qb = aplicarTier(qb, q);
-    if (q.zone) qb = qb.eq('zone', q.zone);
-    if (q.opp === '1') qb = qb.eq('is_opportunity', true);
-    if (q.opp === 'high') {
-      qb = qb.eq('is_high', true);
-    }
-    return applyOrderInmuebles(qb, order).range(from, from + pageSize - 1);
+  const leerPagina = async (order?: string) => {
+    const corte = corteTras(PLAZO_LISTADO_MS, 'La base de datos');
+    const qb = sinPreventa(filtrarPortal(supabase.from('inmuebles').select('*'), q));
+    const { data, error } = await applyOrderInmuebles(qb, order)
+      .range(from, from + pageSize - 1)
+      .abortSignal(corte);
+    return { filas: data ?? [], error, tarde: corte.aborted || isTimeout(error?.message) };
   };
-
-  // Resiliencia ante timeouts (ej. rango de estrato sobre 87K + orden): se
-  // reintenta primero con 'recent' (indexado) y, si aún falla, SIN orden — que
-  // siempre responde rápido (el filtro corta a pageSize). Así la app nunca cae;
-  // en ese caso raro solo se pierde el ordenamiento. Con ciudad/precio todo va
-  // ordenado y rápido (caso normal).
-  // Caso lento conocido: filtro JSON (hab/estrato) SIN filtro barato (ciudad/
-  // precio/área) sobre 87K + orden → timeout. Ahí se omite el orden de entrada
-  // (responde en ms); con ciudad/precio se ordena normal.
-  const jsonOnly = hayFiltroJson && !cheapFilter;
-  let modoUsado: 'exact' | 'planned' = jsonOnly ? 'planned' : countMode;
-  let { data, count, error } = await build(jsonOnly ? 'none' : q.order, modoUsado);
-  if (error && isTimeout(error.message) && q.order !== 'recent') {
-    ({ data, count, error } = await build('recent', modoUsado));
+  // Con habitaciones o estrato como ÚNICO filtro, ordenar 137.000 fichas no cabe en el
+  // plazo: se piden sin orden de entrada y salen en milisegundos. En los demás casos se
+  // intenta ordenado, y si no da tiempo se prefiere enseñarlas sin ordenar a un error.
+  const sinOrden = hayFiltroJson(q) && !hayFiltroDeColumna(q);
+  let lectura = await leerPagina(sinOrden ? 'none' : q.order);
+  if (lectura.tarde) {
+    log.warn(`el listado del portal no llegó a tiempo; se repite sin orden: ${claveDeFiltros(q)}`);
+    lectura = await leerPagina('none');
   }
-  if (error && isTimeout(error.message)) {
-    ({ data, count, error } = await build('none', modoUsado));
-  }
-  // Última salida, y la que faltaba: si después de renunciar al orden sigue
-  // agotándose el tiempo, lo caro NO es ordenar sino CONTAR. Un filtro de
-  // habitaciones o estrato junto a cualquier otro ponía el conteo en modo exacto
-  // sobre 108.000 filas y la escalera anterior —que solo probaba órdenes
-  // distintos— moría tres veces igual y devolvía HTTP 500 a los 25 segundos.
-  // Medido: `type=house&bedroomsMin=3`, `opp=1&bedroomsMin=3` y
-  // `priceMin=…&stratumMin=4` fallaban los tres. Un total aproximado es
-  // infinitamente mejor que una pantalla de error.
-  if (error && isTimeout(error.message) && modoUsado === 'exact') {
-    modoUsado = 'planned';
-    ({ data, count, error } = await build(q.order, 'planned'));
-    if (error && isTimeout(error.message)) {
-      ({ data, count, error } = await build('none', 'planned'));
-    }
-  }
+  if (lectura.error) throw new Error(`queryPortal: ${lectura.error.message}`);
   // Una página más allá del final no es un fallo: es una página vacía.
-  if (esRangoFueraDeAlcance(error, page)) return listaVacia(page, pageSize);
-  if (error) throw new Error(`queryPortal: ${error.message}`);
+  if (!lectura.filas.length && page > 1) return listaVacia(page, pageSize);
 
-  // El total tiene que reflejar los filtros SIEMPRE. Antes, con un filtro de
-  // habitaciones o estrato como único criterio, se devolvía el total del portal
-  // entero: la pantalla decía «108.060 resultados» con un filtro aplicado, y con
-  // un rango imposible (estrato mín 6, máx 1) seguía diciendo lo mismo en vez de
-  // mostrar el estado vacío.
-  const hayFiltros = cheapFilter || hayFiltroJson;
-  const { total, aproximado } = hayFiltros
-    ? { total: count ?? 0, aproximado: modoUsado === 'planned' }
-    : await totalPortalSinFiltros(count ?? 0);
+  const { total, aproximado } = await totalDelPortal(q, {
+    vistas: from + lectura.filas.length,
+    esLaUltima: lectura.filas.length < pageSize && pageSize <= MAX_FILAS_POR_RESPUESTA,
+  });
   const paginasReales = Math.ceil(total / pageSize);
   const pages = Math.min(paginasReales, MAX_PAGINAS_NAVEGABLES);
   // Diez avisos del mismo loteo se ven como diez tarjetas idénticas. No son un
   // fallo del scraper —cada una es un anuncio distinto, con su URL— pero en
   // pantalla dan una opción y nueve estorbos. Ver `server/repetidos.ts`.
-  const { filas } = colapsarRepetidos(data ?? []);
+  const { filas } = colapsarRepetidos(lectura.filas);
   return {
     data: filas,
     total,
@@ -426,34 +365,82 @@ export async function queryPortal(q: ListQuery): Promise<ListResult> {
   };
 }
 
+/** Todo lo que acota el listado del portal menos la preventa, que va en `sinPreventa`. */
+function filtrarPortal(qb: any, q: ListQuery) {
+  qb = qb.eq('is_active', true).eq('source', 'fincaraiz');
+  qb = applyInmuebleFilters(qb, q);
+  qb = aplicarSoloDesbloqueadas(qb, q);
+  qb = aplicarTier(qb, q);
+  if (q.zone) qb = qb.eq('zone', q.zone);
+  if (q.opp === '1') qb = qb.eq('is_opportunity', true);
+  if (q.opp === 'high') qb = qb.eq('is_high', true);
+  return qb;
+}
+
+const sinPreventa = (qb: any) => qb.or('features->>is_project.is.null,features->>is_project.eq.false');
+
+const hayFiltroDeColumna = (q: ListQuery) => !!(q.city || q.zone || q.type || q.priceMin || q.priceMax
+  || q.areaMin || q.areaMax || q.opp || q.soloDesbloqueadas || q.tier);
+
+const hayFiltroJson = (q: ListQuery) => !!(q.bedroomsMin || q.stratumMin || q.stratumMax);
+
+/** Lo que distingue un recuento de otro: los filtros, no la página ni el orden. */
+const claveDeFiltros = ({ page, pageSize, order, _ventana, ...filtros }: ListQuery) => JSON.stringify(
+  Object.entries(filtros).filter(([, valor]) => valor !== undefined && valor !== '').sort(),
+);
+
+const recuentosDelPortal = new Recuentos();
+
 /**
- * Total del portal sin filtros, SIN hacer esperar a quien pide el listado.
+ * Cuántas fichas hay en total, SIN hacer esperar a quien ya tiene las suyas.
  *
- * Sale de las cifras de portada, que ya hacen este recuento con estos mismos
- * filtros (`soloPortalPublicable`): así el paginador y la pestaña no pueden decir
- * números distintos. Si han caducado se enseñan igual y se recalculan por detrás.
+ * Se pide aparte de la lista porque cuesta muchísimo más. Medido el 2026-12-27, los
+ * apartamentos salían en 0,3 s y contar los 75.497, en la misma consulta, los retenía
+ * 13; y con la tabla recién escrita por el scraper, contar el portal entero pasa de 30.
  *
- * Antes el listado tenía su propio recuento y esperaba por él. Medido el
- * 2026-12-26: con la tabla recién reescrita por el scraper cuesta de 8 a 30 s, y
- * la primera visita tras un rato sin tráfico los pagaba enteros —17 a 36 s, con
- * el navegador rindiéndose a los 25— teniendo ya las 24 fichas.
- *
- * Recién arrancado el servidor aún no hay cifras. Ahí responde el planificador,
- * pero SIN la condición del JSON: con ella estima 1.412 fichas donde hay 137.555;
- * sin ella, 141.509, en 0,3 s. Va marcado como aproximado y la interfaz le pone «≈».
+ * Por orden: si la página no se llena, ya se sabe. Sin filtros vale la cifra de portada,
+ * que así no puede contradecir a la pestaña. Con filtros se cuenta una vez para todos
+ * (`server/recuentos.ts`), salvo por habitaciones o estrato: viven dentro del JSON y
+ * contarlos cuesta de 16 a 30 s aunque se acote por ciudad. Y si no hay cifra a tiempo,
+ * la estimación, que viaja marcada y la interfaz pinta con «≈».
  */
-async function totalPortalSinFiltros(estimado: number): Promise<{ total: number; aproximado: boolean }> {
-  recalcularStatsSiToca();
-  if (statsCache) return { total: statsCache.data.portal_total, aproximado: false };
-  const { count, error } = await supabase
-    .from('inmuebles')
-    .select('id', { count: 'planned', head: true })
-    .eq('is_active', true)
-    .eq('source', 'fincaraiz')
-    .lte('price', MAX_DISPLAY_PRICE)
-    .limit(1);
-  if (error) log.warn(`total del portal: ${error.message}`);
-  return { total: count ?? estimado, aproximado: true };
+async function totalDelPortal(
+  q: ListQuery,
+  pagina: { vistas: number; esLaUltima: boolean },
+): Promise<{ total: number; aproximado: boolean }> {
+  if (pagina.esLaUltima) return { total: pagina.vistas, aproximado: false };
+  if (!hayFiltroJson(q) && !hayFiltroDeColumna(q)) {
+    recalcularStatsSiToca();
+    if (statsCache) return { total: statsCache.data.portal_total, aproximado: false };
+  } else if (!hayFiltroJson(q)) {
+    const exacto = await recuentosDelPortal.sinEsperar(claveDeFiltros(q), () => contarPortal(q));
+    if (exacto !== null) return { total: exacto, aproximado: false };
+  }
+  // Con la página llena hay al menos una más: si la estimación se queda corta, no puede
+  // cerrar el paso a la siguiente.
+  return { total: Math.max(await estimarPortal(q), pagina.vistas + 1), aproximado: true };
+}
+
+async function contarPortal(q: ListQuery): Promise<number> {
+  const { count, error } = await sinPreventa(
+    filtrarPortal(supabase.from('inmuebles').select('id', { count: 'exact', head: true }), q),
+  );
+  if (error) throw new Error(error.message || 'la base no terminó de contar');
+  return count ?? 0;
+}
+
+/**
+ * Lo que calcula el planificador sin contar nada, en una décima de segundo.
+ *
+ * SIN la condición de preventa: con ella estima 1.412 fichas donde hay 137.555, y sin
+ * ella 141.509. Con habitaciones o estrato se queda en la mitad de las que hay.
+ */
+async function estimarPortal(q: ListQuery): Promise<number> {
+  const { count, error } = await filtrarPortal(
+    supabase.from('inmuebles').select('id', { count: 'planned', head: true }), q,
+  ).limit(1).abortSignal(corteTras(PLAZO_ESTIMACION_MS, 'La base de datos'));
+  if (error) log.warn(`no se pudo estimar el total del portal: ${error.message}`);
+  return count ?? 0;
 }
 
 /** Inmuebles bancarios (todas las fuentes salvo fincaraiz). */
@@ -608,10 +595,10 @@ const MAX_PAGINAS_TODAS = 25;
 export async function queryTodas(q: ListQuery): Promise<ListResult> {
   const page = clampPage(q.page);
   const pageSize = clampSize(q.pageSize);
-  if (rangoImposible(q)) return listaVacia(page, pageSize);
+  if (rangoImposible(q) || page > MAX_PAGINAS_TODAS) return listaVacia(page, pageSize);
 
   // Cuántas filas hay que ver de cada fuente para poder cortar la página pedida.
-  const ventana = Math.min(page, MAX_PAGINAS_TODAS) * pageSize;
+  const ventana = page * pageSize;
   const comun: ListQuery = { ...q, page: 1, _ventana: ventana };
 
   // Se apoya en las TRES consultas que ya existen, no en una nueva.

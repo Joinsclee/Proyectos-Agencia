@@ -14,14 +14,18 @@
  * queda con el suyo.
  */
 export function fetchConLimite(ms: number, servicio: string): typeof fetch {
-  return (entrada, opciones) => {
-    if (opciones?.signal) return fetch(entrada, opciones);
-    const corte = new AbortController();
-    setTimeout(() => {
-      corte.abort(new DOMException(`${servicio} no respondió en ${ms / 1_000} s`, 'AbortError'));
-    }, ms).unref();
-    return fetch(entrada, { ...opciones, signal: corte.signal });
-  };
+  return (entrada, opciones) => (opciones?.signal
+    ? fetch(entrada, opciones)
+    : fetch(entrada, { ...opciones, signal: corteTras(ms, servicio) }));
+}
+
+/** El mismo corte, para una consulta que no puede esperar tanto como las demás. */
+export function corteTras(ms: number, servicio: string): AbortSignal {
+  const corte = new AbortController();
+  setTimeout(() => {
+    corte.abort(new DOMException(`${servicio} no respondió en ${ms / 1_000} s`, 'AbortError'));
+  }, ms).unref();
+  return corte.signal;
 }
 
 /** Para mandar correos. Quince segundos: a veces hay una persona esperando en pantalla. */
