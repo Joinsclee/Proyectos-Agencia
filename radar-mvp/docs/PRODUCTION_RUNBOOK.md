@@ -166,7 +166,8 @@ E2E_BASE_URL=https://joinsclee-radar.juno8i.easypanel.host \
 Resultados esperados:
 
 - `/health`: `200`, `ok: true`, estado `alive`.
-- `/ready`: `200`, `ok: true`, estado `ready`.
+- `/ready`: `200`, `ok: true`, estado `ready` y `catalogo: "accesible"`. Los otros dos
+  valores, `vacío` y `no responde`, significan que la web abre pero sin fichas.
 - `/api/config`: Supabase público válido, estado del correo y
   `paymentDemoReady: true` cuando Wompi Sandbox esté habilitado.
 - E2E: 10/10.
@@ -203,7 +204,9 @@ Procedimiento:
 
 Orden de diagnóstico:
 
-1. `/health` y `/ready`.
+1. `/health` y `/ready`. Con `/ready` en `200` pero `catalogo: "no responde"` el
+   proceso está bien y falla la base: ir directamente a Supabase. Sigue en `200` a
+   propósito, porque quitar la web de servicio no arregla la base.
 2. Historial y logs del despliegue en EasyPanel.
 3. Estado y latencia de Supabase.
 4. Smoke E2E de producción.
@@ -257,9 +260,9 @@ con `pg_restore`, calcula SHA-256 y genera un manifiesto sin credenciales.
 npm run monitor:production
 ```
 
-El monitor valida liveness, readiness, contrato de configuración y presupuestos
-de latencia. Solo conserva estado HTTP, duración y diagnóstico mínimo; no guarda
-el cuerpo de Supabase ni información de usuarios.
+El monitor valida liveness, readiness, que el catálogo se pueda leer, contrato de
+configuración y presupuestos de latencia. Solo conserva estado HTTP, duración y
+diagnóstico mínimo; no guarda el cuerpo de Supabase ni información de usuarios.
 
 GitHub Actions ejecuta el monitor antes del E2E, conserva el reporte por catorce
 días y, en **cualquier** ejecución del smoke —push a `main`, programada o manual—:

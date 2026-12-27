@@ -66,6 +66,21 @@ describe('monitor de producción', () => {
     assert.match(monitorMarkdown(report), /FALLO/);
   });
 
+  // Una web que abre pero no puede leer ni una ficha contestaba «lista» igual.
+  test('un catálogo que no se puede leer abre incidente aunque el proceso esté listo', async () => {
+    const lista = { ok: true, status: 'ready', uptime_s: 20 };
+    const revisar = async (cuerpo: object) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test',
+      probes: [DEFAULT_MONITOR_PROBES[1]],
+      fetchImpl: async () => json(cuerpo),
+    })).results[0].error;
+
+    assert.match(await revisar({ ...lista, catalogo: 'no responde' }) ?? '', /catálogo.*no responde/i);
+    assert.match(await revisar({ ...lista, catalogo: 'vacío' }) ?? '', /catálogo.*vacío/i);
+    assert.equal(await revisar({ ...lista, catalogo: 'accesible' }), null);
+    assert.equal(await revisar(lista), null, 'la versión que aún no lo informa sigue pasando');
+  });
+
   // H-29: la página de planes devolvió 502 durante la auditoría y ninguna sonda
   // lo vio, porque las tres que había miraban la salud del proceso. Un proceso
   // sano puede servir una página rota, así que esta sonda mira la página.

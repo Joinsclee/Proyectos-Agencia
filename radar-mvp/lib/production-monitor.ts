@@ -47,7 +47,11 @@ const readinessValidator = (body: unknown): string | null => {
   if (!value || value.ok !== true || value.status !== 'ready') {
     return 'Respuesta de readiness inválida';
   }
-  return typeof value.uptime_s === 'number' ? null : 'Readiness sin uptime';
+  if (typeof value.uptime_s !== 'number') return 'Readiness sin uptime';
+  // Sin el campo pasa: lo mide también contra versiones desplegadas que aún no lo traen.
+  return value.catalogo === undefined || value.catalogo === 'accesible'
+    ? null
+    : `La web abre pero el catálogo está «${String(value.catalogo)}»`;
 };
 
 const configValidator = (body: unknown): string | null => {
@@ -108,7 +112,8 @@ const planesApiValidator = (body: unknown): string | null => {
 
 export const DEFAULT_MONITOR_PROBES: MonitorProbe[] = [
   { name: 'liveness', path: '/health', maxLatencyMs: 2_000, validate: healthValidator },
-  { name: 'readiness', path: '/ready', maxLatencyMs: 2_500, validate: readinessValidator },
+  // Lee una ficha con hasta 3,5 s de paciencia: el margen es para oír la causa si falla.
+  { name: 'readiness', path: '/ready', maxLatencyMs: 4_500, validate: readinessValidator },
   { name: 'config', path: '/api/config', maxLatencyMs: 3_000, validate: configValidator },
   {
     name: 'planes', path: '/planes', maxLatencyMs: 4_000, accept: 'html', validate: planesValidator,

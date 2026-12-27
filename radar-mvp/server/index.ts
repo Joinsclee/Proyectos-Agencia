@@ -82,6 +82,7 @@ import {
   contentTypeFor,
   createRequestId,
 } from './http-security.js';
+import { estadoDelCatalogo } from './estado-catalogo.js';
 import { checkRateLimit, clientAddress, type RateLimitPolicy } from './rate-limit.js';
 import { env } from '../lib/env.js';
 import {
@@ -555,6 +556,9 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         ok: ready,
         status: shuttingDown ? 'stopping' : ready ? 'ready' : 'starting',
         uptime_s: Math.round(process.uptime()),
+        // Se cuenta, pero no cambia el código: sacar de servicio la única réplica por un
+        // tropiezo de la base dejaría sin web también lo que no la necesita.
+        catalogo: ready ? await estadoDelCatalogo() : undefined,
       });
     }
     if (path.startsWith('/api/')) {
