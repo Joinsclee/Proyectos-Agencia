@@ -14,12 +14,15 @@
  *    levantarlo en otra instancia, esto lo hace en un comando.
  *
  * Uso:
- *   npm run n8n:asistente -- --crear             crea el workflow (falla si ya existe)
- *   npm run n8n:asistente -- --actualizar        sube el prompt y la configuración
- *   npm run n8n:asistente -- --json              lo imprime sin tocar n8n
+ *   npx tsx scripts/n8n-asistente.ts --crear       crea el workflow (falla si ya existe)
+ *   npx tsx scripts/n8n-asistente.ts --actualizar  sube el prompt y la configuración
+ *   npx tsx scripts/n8n-asistente.ts --json        lo imprime sin tocar n8n
  *
  * Credenciales: N8N_API_URL y N8N_API_KEY. Son las mismas que ya usa el MCP de
- * n8n; en local se leen del `.env`.
+ * n8n; en local se leen del `.env`. La primera vez hace falta también
+ * RADAR_ASISTENTE_SECRETO, el mismo valor que tiene la web: con él se crea la
+ * credencial que cierra el webhook. El orden para publicarlo está en
+ * `docs/PRODUCTION_RUNBOOK.md`.
  */
 import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
@@ -50,31 +53,47 @@ const CREDENCIAL_OPENAI = { id: '6MSSmO7uE3I7y0Ke', name: 'OpenAi account' };
 /** Ruta del webhook. Fija: el Radar la lleva en su configuración. */
 const WEBHOOK_PATH = 'radar-asistente';
 
+/** Cabecera con la que se identifican el uno ante el otro: el Radar al llamar aquí y este flujo al buscar. */
+const CABECERA_SECRETO = 'x-radar-asistente';
+
+interface Credencial {
+  id: string;
+  name: string;
+}
+
 interface Nodo {
   id: string;
   name: string;
   type: string;
   typeVersion: number;
   position: [number, number];
+  webhookId?: string;
   parameters: Record<string, unknown>;
-  credentials?: Record<string, unknown>;
+  credentials?: Record<string, Credencial>;
   onError?: string;
 }
 
-function nodos(prompt: string, urlRadar: string): Nodo[] {
+function nodos(prompt: string, urlRadar: string, credencialWebhook?: Credencial): Nodo[] {
   return [
+    // Solo entra el Radar. Cada respuesta gasta OpenAI y el tope de consultas vive en
+    // el Radar, no aquí: abierto, cualquiera que conociera la dirección preguntaba sin
+    // límite. Sin credencial n8n contesta 500, así que un descuido no lo deja abierto.
     {
       id: 'webhook',
       name: 'Webhook',
       type: 'n8n-nodes-base.webhook',
       typeVersion: 2,
       position: [-460, 0],
+      // Fijo: si falta, hay versiones de n8n que publican el webhook en otra dirección.
+      webhookId: WEBHOOK_PATH,
       parameters: {
         httpMethod: 'POST',
         path: WEBHOOK_PATH,
+        authentication: 'headerAuth',
         responseMode: 'responseNode',
         options: {},
       },
+      ...(credencialWebhook && { credentials: { httpHeaderAuth: credencialWebhook } }),
     },
     // El Radar manda el adjunto en base64 dentro del JSON. n8n necesita bytes de
     // verdad para poder extraer el texto de un PDF o enseñarle una imagen al
@@ -284,7 +303,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
             // responde 401. El síntoma que veía el usuario era «hubo un problema al
             // buscar propiedades», sin más pista.
             {
-              name: 'x-radar-asistente',
+              name: CABECERA_SECRETO,
               valueProvider: 'fieldValue',
               value: '={{ $(\'Webhook\').first().json.body.secreto }}',
             },
@@ -416,11 +435,11 @@ function conexiones(): Record<string, unknown> {
   };
 }
 
-export async function construirWorkflow(urlRadar: string) {
+export async function construirWorkflow(urlRadar: string, credencialWebhook?: Credencial) {
   const prompt = await readFile(new URL('../docs/n8n/asistente-radar.prompt.md', import.meta.url), 'utf8');
   return {
     name: NOMBRE,
-    nodes: nodos(prompt, urlRadar.replace(/\/$/, '')),
+    nodes: nodos(prompt, urlRadar.replace(/\/$/, ''), credencialWebhook),
     connections: conexiones(),
     settings: { executionOrder: 'v1' as const },
   };
@@ -451,6 +470,33 @@ async function buscarExistente(): Promise<string | null> {
   return lista.data?.find((w: { name: string; id: string }) => w.name === NOMBRE)?.id ?? null;
 }
 
+/**
+ * La credencial con la que el webhook reconoce al Radar: la que ya tenga el flujo
+ * publicado o, si no tiene, una nueva con el secreto del entorno. Sin ninguna de las
+ * dos falla antes de subir nada.
+ */
+async function credencialDelWebhook(existente: string | null): Promise<Credencial> {
+  const publicado: { nodes?: Nodo[] } | null = existente ? await api(`/workflows/${existente}`) : null;
+  const actual = publicado?.nodes?.find((n) => n.name === 'Webhook')?.credentials?.httpHeaderAuth;
+  if (actual) return { id: actual.id, name: actual.name };
+
+  // Recortado porque HTTP quita los espacios de los extremos: con ellos nunca coincidiría.
+  const secreto = process.env.RADAR_ASISTENTE_SECRETO?.trim();
+  if (!secreto) {
+    throw new Error('Falta RADAR_ASISTENTE_SECRETO, el mismo valor que tiene la web: sin él el webhook quedaría abierto.');
+  }
+  const creada = await api('/credentials', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `${NOMBRE} · webhook`,
+      type: 'httpHeaderAuth',
+      data: { name: CABECERA_SECRETO, value: secreto },
+    }),
+  });
+  console.log(`Creada la credencial «${creada.name}» · id ${creada.id}`);
+  return { id: creada.id, name: creada.name };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   // La misma variable que ya usa el servidor para construir enlaces en los
@@ -462,16 +508,16 @@ async function main() {
   const urlRadar = process.env.RADAR_PUBLIC_URL
     ?? process.env.APP_BASE_URL
     ?? 'https://joinsclee-radar.juno8i.easypanel.host';
-  const workflow = await construirWorkflow(urlRadar);
 
   if (args.includes('--json')) {
-    console.log(JSON.stringify(workflow, null, 2));
+    console.log(JSON.stringify(await construirWorkflow(urlRadar), null, 2));
     return;
   }
 
   const existente = await buscarExistente();
   if (args.includes('--crear')) {
     if (existente) throw new Error(`Ya existe «${NOMBRE}» (id ${existente}). Usa --actualizar.`);
+    const workflow = await construirWorkflow(urlRadar, await credencialDelWebhook(null));
     const creado = await api('/workflows', { method: 'POST', body: JSON.stringify(workflow) });
     console.log(`Creado «${NOMBRE}» · id ${creado.id}`);
     console.log(`Webhook: ${credenciales().url}/webhook/${WEBHOOK_PATH}`);
@@ -480,6 +526,7 @@ async function main() {
   }
   if (args.includes('--actualizar') || args.includes('--actualizar-prompt')) {
     if (!existente) throw new Error(`No existe «${NOMBRE}». Usa --crear.`);
+    const workflow = await construirWorkflow(urlRadar, await credencialDelWebhook(existente));
     await api(`/workflows/${existente}`, { method: 'PUT', body: JSON.stringify(workflow) });
     console.log(`Actualizado «${NOMBRE}» · id ${existente}`);
     return;

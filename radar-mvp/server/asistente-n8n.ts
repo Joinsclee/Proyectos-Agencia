@@ -57,7 +57,11 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise
   try {
     const res = await fetch(env.RADAR_ASISTENTE_WEBHOOK, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        // Con esto n8n sabe que llama el Radar, y rechaza al resto sin ejecutar nada.
+        'x-radar-asistente': env.RADAR_ASISTENTE_SECRETO,
+      },
       signal: control.signal,
       body: JSON.stringify({
         pregunta: peticion.pregunta,

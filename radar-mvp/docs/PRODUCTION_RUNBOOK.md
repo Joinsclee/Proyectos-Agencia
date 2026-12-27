@@ -100,6 +100,32 @@ cuantas personas empiezan a salir `429` a gente que no ha hecho nada. Si el núm
 pasa, cualquiera puede inventarse la dirección y probar contraseñas sin límite. Hay que
 revisarlo cada vez que cambie el dominio o el servidor.
 
+### Cerrar el webhook del asistente (una sola vez)
+
+El asistente vive en n8n. Su webhook contestaba a cualquiera que conociera la dirección,
+y cada respuesta gasta OpenAI sin pasar por el tope de consultas del Radar. El flujo que
+genera `scripts/n8n-asistente.ts` ya exige la cabecera `x-radar-asistente`, con el valor
+de `RADAR_ASISTENTE_SECRETO`. Para ponerlo en marcha, en este orden:
+
+1. Desplegar `radar`. La web empieza a mandar la cabecera; el flujo de antes la ignora.
+2. Con `N8N_API_URL`, `N8N_API_KEY` y `RADAR_ASISTENTE_SECRETO` (el mismo valor que en
+   EasyPanel) en el entorno, crear la credencial y actualizar el flujo:
+
+   ```bash
+   npx tsx scripts/n8n-asistente.ts --actualizar
+   ```
+
+3. Comprobar que sin la cabecera contesta `403`, y que el chat de la web sigue
+   respondiendo:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+     https://joinsclee-n8n.juno8i.easypanel.host/webhook/radar-asistente
+   ```
+
+Al revés, el chat contesta «El asistente no pudo responder» hasta que se despliegue la
+web. Para deshacerlo, en n8n: nodo Webhook → Authentication → None.
+
 ### Conceder o retirar el plan Pro a una cuenta
 
 El panel `/admin` es el camino previsto, pero hoy no hay ninguna cuenta
@@ -294,6 +320,8 @@ Secretos a controlar:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `RESEND_API_KEY`
 - `ALERTS_CRON_SECRET`
+- `RADAR_ASISTENTE_SECRETO`: a la vez en la web y en la credencial «Asistente Radar
+  CRECE · webhook» de n8n. El guion reutiliza la credencial que encuentra, no la cambia
 - `WOMPI_INTEGRITY_SECRET`
 - `WOMPI_EVENTS_SECRET`
 - `WOMPI_PRIVATE_KEY` si se habilitan consultas servidor-servidor
