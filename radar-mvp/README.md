@@ -48,7 +48,7 @@ cp .env.example .env
 Para un proyecto NUEVO, no uses esta migración sola: el esquema completo —17
 tablas, 52 índices, RLS y permisos— está en
 [scripts/restaurar-base/](scripts/restaurar-base/README.md), listo para pegar
-en el SQL Editor.
+en el SQL Editor junto con la migración que cierra la base a la clave pública.
 
 La migración histórica sigue aquí por referencia:
 [supabase/migrations/20260531000001_inmuebles_multipais.sql](supabase/migrations/20260531000001_inmuebles_multipais.sql).

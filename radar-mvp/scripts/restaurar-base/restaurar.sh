@@ -47,6 +47,11 @@ else
   paso 01-esquema-pre.sql    "Esquema: 17 tablas, 11 funciones, 2 vistas, extension vector"
 fi
 
+# En Supabase una tabla nueva nace abierta a la clave publica, y lo primero que se
+# carga son correos y contrasenas cifradas. Se cierra ANTES de meter ningun dato:
+# esto tarda un cuarto de hora y se puede cortar en cualquier punto.
+paso ../../supabase/migrations/20261227000001_cerrar_permisos_publicos.sql "Cierre: solo el servidor entra en la base"
+
 paso 02-datos-auth.sql       "45 usuarios y 47 identidades (lo irreemplazable)"
 paso 02-datos-publicas-chicas.sql "Remates, zonas, documentos y configuracion"
 paso 02-datos-arriendos.sql  "101.108 arriendos (features recortado a 6 claves)"
@@ -55,8 +60,7 @@ paso 04-inmuebles-00.sql     "Nucleo: banco + is_high + 32.339 oportunidades"
 # que ya este. Si los indices ya existian, la carga de arriba fue mas lenta.
 paso 03-esquema-post.sql     "52 indices, 25 constraints, 5 triggers, RLS y permisos"
 # El volcado es del 17-10-2026; lo que cambio en la base despues esta en las
-# migraciones. Van detras de 03 porque 03 concede todos los permisos a la clave
-# publica, y una de ellas es la que se los quita.
+# migraciones. La del cierre vuelve a pasar por aqui, y repetirla no cambia nada.
 for f in "$DIR"/../../supabase/migrations/*.sql; do
   NOMBRE=$(basename "$f")
   if [[ "$NOMBRE" > "20261017" ]]; then paso "../../supabase/migrations/$NOMBRE" "Migracion: $NOMBRE"; fi

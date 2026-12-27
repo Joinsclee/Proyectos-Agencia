@@ -64,7 +64,12 @@ def es_propio(linea):
     refs = re.findall(r'public\.([a-z_0-9]+)', linea)
     return any(r in PROPIOS for r in refs)
 
-fuera = 0
+# A la clave publica no se le concede nada, aunque en el volcado lo tuviera: el
+# navegador nunca habla con la base, y una vista o una funcion abiertas se saltan
+# la seguridad por fila.
+PARA_LA_CLAVE_PUBLICA = re.compile(r'^GRANT .* TO (anon|authenticated);$')
+
+fuera = publicos = 0
 if 'ACL' in bloques:
     # Se agrupa cada cabecera con sus sentencias y se tira el grupo entero si
     # no queda ninguna: si no, quedan docenas de comentarios huerfanos
@@ -80,14 +85,16 @@ if 'ACL' in bloques:
         queda = []
         for l in cuerpo:
             if l.startswith(('GRANT', 'REVOKE', 'ALTER DEFAULT')):
-                if es_propio(l): queda.append(l)
-                else: fuera += 1
+                if not es_propio(l): fuera += 1
+                elif PARA_LA_CLAVE_PUBLICA.match(l.rstrip('\n')): publicos += 1
+                else: queda.append(l)
             else:
                 queda.append(l)
         if any(x.startswith(('GRANT', 'REVOKE')) for x in queda):
             filtrado.append(cab); filtrado.extend(queda)
     bloques['ACL'] = filtrado
     print('permisos descartados (de pgvector, no del Radar): %d' % fuera)
+    print('permisos descartados (de la clave publica): %d' % publicos)
 
 def reejecutable(texto):
     """Hace 03 re-ejecutable.

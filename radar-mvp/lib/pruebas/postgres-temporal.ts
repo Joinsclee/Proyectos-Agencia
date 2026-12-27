@@ -36,9 +36,23 @@ const CONCESIONES_DE_SUPABASE = `
   alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
   alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;`;
 
-export interface PostgresTemporal {
+export interface ProyectoNuevo {
+  /** Para conectarse desde fuera, como `RADAR_DATABASE_URL`. */
+  url: string;
   /** Ejecuta SQL con ese papel y devuelve la salida sin adornos. Lanza si la base lo rechaza. */
   sql: (texto: string, papel?: string) => string;
+}
+
+export interface ServidorTemporal {
+  /** Carpeta de `psql` y compañía. */
+  programas: string;
+  /** Una base como la de un proyecto de Supabase recién creado: con `auth` y sin nada del Radar. */
+  proyectoNuevo: () => ProyectoNuevo;
+  parar: () => void;
+}
+
+export interface PostgresTemporal {
+  sql: ProyectoNuevo['sql'];
   /** Aplica un archivo de `supabase/migrations` como lo haría quien administra la base. */
   aplicar: (migracion: string) => void;
   parar: () => void;
@@ -53,15 +67,15 @@ function carpetaDePostgres(): string | null {
   return carpetas.find((carpeta) => carpeta && PROGRAMAS.every((p) => existsSync(join(carpeta, p)))) ?? null;
 }
 
-/** pgvector no hace falta para lo que se prueba, y no suele estar instalado. */
-function sinVector(archivo: string): string {
+/** El esquema sin pgvector, que no hace falta para lo que se prueba y no suele estar instalado. */
+export function sinVector(archivo: string): string {
   return readFileSync(join(ESQUEMA, archivo), 'utf8')
     .replace(/create extension if not exists vector[^;]*;/i, '')
     .replaceAll('public.vector(1536)', 'text')
     .replaceAll('public.vector', 'text');
 }
 
-export function arrancarPostgres(hasta: string): PostgresTemporal | null {
+export function arrancarServidor(): ServidorTemporal | null {
   const bin = carpetaDePostgres();
   // Postgres se niega a arrancar como administrador del sistema.
   if (!bin || process.getuid?.() === 0) return null;
@@ -80,8 +94,17 @@ export function arrancarPostgres(hasta: string): PostgresTemporal | null {
   const psql = (base: string, texto: string): string =>
     correr('psql', ['-h', dir, '-U', 'supabase_admin', '-d', base, '-XqtA', '-v', 'ON_ERROR_STOP=1', '-f', '-'], texto);
 
-  const sql = (texto: string, papel = 'postgres'): string => psql('radar', `set role ${papel};\n${texto}`);
-  const aplicar = (migracion: string): void => { sql(readFileSync(join(MIGRACIONES, migracion), 'utf8')); };
+  let proyectos = 0;
+  const proyectoNuevo = (): ProyectoNuevo => {
+    proyectos += 1;
+    const base = `radar_${proyectos}`;
+    psql('postgres', `create database ${base} owner postgres;`);
+    psql(base, readFileSync(join(ESQUEMA, 'generar/prueba-auth-ddl.sql'), 'utf8') + CONCESIONES_DE_SUPABASE);
+    return {
+      url: `postgresql:///${base}?host=${dir}&user=postgres`,
+      sql: (texto, papel = 'postgres') => psql(base, `set role ${papel};\n${texto}`),
+    };
+  };
   const parar = (): void => {
     try { correr('pg_ctl', ['-D', datos, '-m', 'immediate', 'stop']); } finally { rmSync(dir, { recursive: true, force: true }); }
   };
@@ -90,16 +113,28 @@ export function arrancarPostgres(hasta: string): PostgresTemporal | null {
     correr('initdb', ['-D', datos, '-U', 'supabase_admin', '--auth=trust', '-E', 'UTF8', '--no-locale', '--no-sync']);
     correr('pg_ctl', ['-D', datos, '-w', '-l', join(dir, 'registro.log'), '-o', `-k ${dir} -c listen_addresses='' -c fsync=off`, 'start']);
     psql('postgres', PAPELES);
-    psql('postgres', 'create database radar owner postgres;');
-    psql('radar', readFileSync(join(ESQUEMA, 'generar/prueba-auth-ddl.sql'), 'utf8') + CONCESIONES_DE_SUPABASE);
+    return { programas: bin, proyectoNuevo, parar };
+  } catch (error) {
+    parar();
+    throw error;
+  }
+}
+
+/** La base del Radar tal como queda justo antes de aplicar la migración `hasta`. */
+export function arrancarPostgres(hasta: string): PostgresTemporal | null {
+  const servidor = arrancarServidor();
+  if (!servidor) return null;
+  try {
+    const { sql } = servidor.proyectoNuevo();
+    const aplicar = (migracion: string): void => { sql(readFileSync(join(MIGRACIONES, migracion), 'utf8')); };
     sql(sinVector('01-esquema-pre.sql'));
     sql(sinVector('03-esquema-post.sql'));
     readdirSync(MIGRACIONES).sort()
       .filter((nombre) => nombre > FECHA_DEL_ESQUEMA && nombre < hasta)
       .forEach(aplicar);
-    return { sql, aplicar, parar };
+    return { sql, aplicar, parar: servidor.parar };
   } catch (error) {
-    parar();
+    servidor.parar();
     throw error;
   }
 }

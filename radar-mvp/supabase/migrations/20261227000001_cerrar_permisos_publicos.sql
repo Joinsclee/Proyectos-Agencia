@@ -11,8 +11,8 @@
 --     purgar_inmuebles_caducados  igual: borraba lo que llevara 15 días sin verse
 --
 -- La migración de pagos sí cerraba la suya, pero al restaurar la base en octubre
--- `scripts/restaurar-base/03-esquema-post.sql` lo volvió a conceder todo. Por eso el
--- restaurador aplica ahora también las migraciones posteriores al volcado.
+-- `scripts/restaurar-base/03-esquema-post.sql` lo volvió a conceder todo. Ya no lo hace, y
+-- el restaurador aplica ahora esta migración antes de cargar ningún dato.
 --
 -- QUÉ HACE. Se lo quita todo a la clave pública, se lo deja todo al servidor y hace que
 -- lo que se cree después nazca igual de cerrado. No cambia ningún dato y se puede repetir.

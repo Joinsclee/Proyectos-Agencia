@@ -28,7 +28,7 @@ esquemas. De ahí solo entran dos cosas.
 
 | | |
 |---|---|
-| **`public` completo** | 17 tablas, 52 índices, 25 constraints, 11 funciones, 2 vistas, 5 triggers, RLS y 95 permisos |
+| **`public` completo** | 17 tablas, 52 índices, 25 constraints, 11 funciones, 2 vistas, 5 triggers, RLS y los 33 permisos del servidor |
 | **Las filas de `auth`** | 45 usuarios con su contraseña cifrada y 47 identidades (39 correo, 6 Google, 2 Microsoft) |
 
 **El DDL de `auth`, `storage` y `realtime` NO se toca.** El proyecto nuevo trae
@@ -89,8 +89,13 @@ derivado y los scrapers lo vuelven a construir.
 El esquema (`01` y `03`) se puede pegar en el SQL Editor de Supabase, que no
 pide contraseña de Postgres. Los datos no: son 353 MB y van por `COPY`.
 
-Dos cosas del volcado hay que quitarle para que eso funcione, y las dos las
-quita ya `construir-esquema.py`:
+**Justo después de `01`, pega también
+[`20261227000001_cerrar_permisos_publicos.sql`](../../supabase/migrations/20261227000001_cerrar_permisos_publicos.sql).**
+En Supabase una tabla nueva nace abierta a la clave pública, y `01` a secas las
+deja así.
+
+Tres cosas del volcado hay que quitarle, las dos primeras para que eso funcione,
+y las tres las quita ya `construir-esquema.py`:
 
 - **Las 24 `ALTER DEFAULT PRIVILEGES`**, ocho de ellas `FOR ROLE
   supabase_admin`. En el SQL Editor no eres superusuario, así que dan
@@ -101,8 +106,11 @@ quita ya `construir-esquema.py`:
 - **502 de los 573 `GRANT`**, que no son del Radar sino de las funciones
   internas de `pgvector` (`vector_out`, `array_to_vector`, `halfvec_in`…).
   `CREATE EXTENSION` ya pone sus propios permisos, y encima esos `GRANT`
-  nombran tipos que solo existen después de crearla. Quedan 95, tres por cada
-  uno de los 34 objetos del Radar (`anon`, `authenticated`, `service_role`).
+  nombran tipos que solo existen después de crearla.
+- **Los 62 `GRANT` a la clave pública** (`anon` y `authenticated`) sobre los
+  objetos del Radar. El navegador nunca habla con la base, y por una vista o una
+  función abiertas se entra saltándose la seguridad por fila. Quedan los 33 del
+  servidor (`service_role`).
 
 **`03` se puede reejecutar.** Los índices llevan `IF NOT EXISTS`, los triggers
 un `DROP ... IF EXISTS` delante, y cada constraint va envuelto en un bloque que
@@ -142,14 +150,21 @@ catálogo y menos margen.
 
 ```
 01-esquema-pre.sql    tablas, funciones, vistas, extensión vector
+20261227000001        la migración que cierra la base a la clave pública
 02-datos-auth.sql     45 usuarios + 47 identidades
 02-datos-publicas-chicas.sql
 02-datos-arriendos.sql
 04-inmuebles-00.sql   núcleo: banco + is_high + oportunidades
 03-esquema-post.sql   52 índices, constraints, triggers, RLS, permisos
-supabase/migrations   las posteriores al volcado; entre ellas, la que cierra los permisos
+supabase/migrations   las posteriores al volcado
 04-inmuebles-01..NN   relleno, midiendo la base entre lote y lote
 ```
+
+El cierre va **antes** de cualquier dato. La carga tarda un cuarto de hora y se
+puede cortar en cualquier punto, y lo primero que entra son correos y contraseñas
+cifradas, en una tabla puente de `public` que nace abierta. Lo comprueba
+[`lib/restauracion.test.ts`](../../lib/restauracion.test.ts), que ejecuta el guion
+cortándolo a medias.
 
 Los índices van **después** de los datos: cargar 100.000 filas con 52 índices
 ya creados es un orden de magnitud más lento. Pero van **antes** del relleno,

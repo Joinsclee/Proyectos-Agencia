@@ -481,161 +481,99 @@ REVOKE ALL ON FUNCTION public.apply_wompi_payment_event(p_reference text, p_tran
 GRANT ALL ON FUNCTION public.apply_wompi_payment_event(p_reference text, p_transaction_id text, p_status text, p_payment_method_type text, p_amount_in_cents integer, p_currency text, p_event_timestamp bigint, p_checksum text, p_access_days integer) TO service_role;
 
 -- FUNCTION log_price_history()
-GRANT ALL ON FUNCTION public.log_price_history() TO anon;
-GRANT ALL ON FUNCTION public.log_price_history() TO authenticated;
 GRANT ALL ON FUNCTION public.log_price_history() TO service_role;
 
 -- FUNCTION mark_stale_inmuebles(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer)
-GRANT ALL ON FUNCTION public.mark_stale_inmuebles(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO anon;
-GRANT ALL ON FUNCTION public.mark_stale_inmuebles(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO authenticated;
 GRANT ALL ON FUNCTION public.mark_stale_inmuebles(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO service_role;
 
 -- FUNCTION mark_stale_remates(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer)
-GRANT ALL ON FUNCTION public.mark_stale_remates(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO anon;
-GRANT ALL ON FUNCTION public.mark_stale_remates(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO authenticated;
 GRANT ALL ON FUNCTION public.mark_stale_remates(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO service_role;
 
 -- FUNCTION mark_stale_rental_listings(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer)
-GRANT ALL ON FUNCTION public.mark_stale_rental_listings(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO anon;
-GRANT ALL ON FUNCTION public.mark_stale_rental_listings(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO authenticated;
 GRANT ALL ON FUNCTION public.mark_stale_rental_listings(p_source text, p_country text, p_run_start timestamp with time zone, p_threshold integer) TO service_role;
 
 -- FUNCTION match_documents(query_embedding public.vector, match_count integer, filter jsonb)
-GRANT ALL ON FUNCTION public.match_documents(query_embedding public.vector, match_count integer, filter jsonb) TO anon;
-GRANT ALL ON FUNCTION public.match_documents(query_embedding public.vector, match_count integer, filter jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.match_documents(query_embedding public.vector, match_count integer, filter jsonb) TO service_role;
 
 -- FUNCTION match_memories(query_embedding public.vector, match_count integer, filter jsonb)
-GRANT ALL ON FUNCTION public.match_memories(query_embedding public.vector, match_count integer, filter jsonb) TO anon;
-GRANT ALL ON FUNCTION public.match_memories(query_embedding public.vector, match_count integer, filter jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.match_memories(query_embedding public.vector, match_count integer, filter jsonb) TO service_role;
 
 -- FUNCTION set_inmuebles_updated_at()
-GRANT ALL ON FUNCTION public.set_inmuebles_updated_at() TO anon;
-GRANT ALL ON FUNCTION public.set_inmuebles_updated_at() TO authenticated;
 GRANT ALL ON FUNCTION public.set_inmuebles_updated_at() TO service_role;
 
 -- FUNCTION set_radar_zonas_updated_at()
-GRANT ALL ON FUNCTION public.set_radar_zonas_updated_at() TO anon;
-GRANT ALL ON FUNCTION public.set_radar_zonas_updated_at() TO authenticated;
 GRANT ALL ON FUNCTION public.set_radar_zonas_updated_at() TO service_role;
 
 -- FUNCTION set_rental_listings_updated_at()
-GRANT ALL ON FUNCTION public.set_rental_listings_updated_at() TO anon;
-GRANT ALL ON FUNCTION public.set_rental_listings_updated_at() TO authenticated;
 GRANT ALL ON FUNCTION public.set_rental_listings_updated_at() TO service_role;
 
 -- FUNCTION tg_remates_set_updated_at()
-GRANT ALL ON FUNCTION public.tg_remates_set_updated_at() TO anon;
-GRANT ALL ON FUNCTION public.tg_remates_set_updated_at() TO authenticated;
 GRANT ALL ON FUNCTION public.tg_remates_set_updated_at() TO service_role;
 
 -- TABLE document_metadata
-GRANT ALL ON TABLE public.document_metadata TO anon;
-GRANT ALL ON TABLE public.document_metadata TO authenticated;
 GRANT ALL ON TABLE public.document_metadata TO service_role;
 
 -- TABLE document_rows
-GRANT ALL ON TABLE public.document_rows TO anon;
-GRANT ALL ON TABLE public.document_rows TO authenticated;
 GRANT ALL ON TABLE public.document_rows TO service_role;
 
 -- SEQUENCE document_rows_id_seq
-GRANT ALL ON SEQUENCE public.document_rows_id_seq TO anon;
-GRANT ALL ON SEQUENCE public.document_rows_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.document_rows_id_seq TO service_role;
 
 -- TABLE documents
-GRANT ALL ON TABLE public.documents TO anon;
-GRANT ALL ON TABLE public.documents TO authenticated;
 GRANT ALL ON TABLE public.documents TO service_role;
 
 -- SEQUENCE documents_id_seq
-GRANT ALL ON SEQUENCE public.documents_id_seq TO anon;
-GRANT ALL ON SEQUENCE public.documents_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.documents_id_seq TO service_role;
 
 -- TABLE inmuebles
-GRANT ALL ON TABLE public.inmuebles TO anon;
-GRANT ALL ON TABLE public.inmuebles TO authenticated;
 GRANT ALL ON TABLE public.inmuebles TO service_role;
 
 -- TABLE memories
-GRANT ALL ON TABLE public.memories TO anon;
-GRANT ALL ON TABLE public.memories TO authenticated;
 GRANT ALL ON TABLE public.memories TO service_role;
 
 -- SEQUENCE memories_id_seq
-GRANT ALL ON SEQUENCE public.memories_id_seq TO anon;
-GRANT ALL ON SEQUENCE public.memories_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.memories_id_seq TO service_role;
 
 -- TABLE oportunidades_historial
-GRANT ALL ON TABLE public.oportunidades_historial TO anon;
-GRANT ALL ON TABLE public.oportunidades_historial TO authenticated;
 GRANT ALL ON TABLE public.oportunidades_historial TO service_role;
 
 -- TABLE oportunidades_publicas
-GRANT ALL ON TABLE public.oportunidades_publicas TO anon;
-GRANT ALL ON TABLE public.oportunidades_publicas TO authenticated;
 GRANT ALL ON TABLE public.oportunidades_publicas TO service_role;
 
 -- TABLE oportunidades_stats
-GRANT ALL ON TABLE public.oportunidades_stats TO anon;
-GRANT ALL ON TABLE public.oportunidades_stats TO authenticated;
 GRANT ALL ON TABLE public.oportunidades_stats TO service_role;
 
 -- TABLE precios_mercado
-GRANT ALL ON TABLE public.precios_mercado TO anon;
-GRANT ALL ON TABLE public.precios_mercado TO authenticated;
 GRANT ALL ON TABLE public.precios_mercado TO service_role;
 
 -- TABLE price_history
-GRANT ALL ON TABLE public.price_history TO anon;
-GRANT ALL ON TABLE public.price_history TO authenticated;
 GRANT ALL ON TABLE public.price_history TO service_role;
 
 -- TABLE radar_cron_jobs
-GRANT ALL ON TABLE public.radar_cron_jobs TO anon;
-GRANT ALL ON TABLE public.radar_cron_jobs TO authenticated;
 GRANT ALL ON TABLE public.radar_cron_jobs TO service_role;
 
 -- TABLE radar_parametros_gastos
-GRANT ALL ON TABLE public.radar_parametros_gastos TO anon;
-GRANT ALL ON TABLE public.radar_parametros_gastos TO authenticated;
 GRANT ALL ON TABLE public.radar_parametros_gastos TO service_role;
 
 -- TABLE radar_payments
 GRANT ALL ON TABLE public.radar_payments TO service_role;
 
 -- TABLE radar_sesiones_scraper
-GRANT ALL ON TABLE public.radar_sesiones_scraper TO anon;
-GRANT ALL ON TABLE public.radar_sesiones_scraper TO authenticated;
 GRANT ALL ON TABLE public.radar_sesiones_scraper TO service_role;
 
 -- TABLE radar_zonas_monitoreadas
-GRANT ALL ON TABLE public.radar_zonas_monitoreadas TO anon;
-GRANT ALL ON TABLE public.radar_zonas_monitoreadas TO authenticated;
 GRANT ALL ON TABLE public.radar_zonas_monitoreadas TO service_role;
 
 -- TABLE remates
-GRANT ALL ON TABLE public.remates TO anon;
-GRANT ALL ON TABLE public.remates TO authenticated;
 GRANT ALL ON TABLE public.remates TO service_role;
 
 -- TABLE rental_listings
-GRANT ALL ON TABLE public.rental_listings TO anon;
-GRANT ALL ON TABLE public.rental_listings TO authenticated;
 GRANT ALL ON TABLE public.rental_listings TO service_role;
 
 -- TABLE scraping_logs
-GRANT ALL ON TABLE public.scraping_logs TO anon;
-GRANT ALL ON TABLE public.scraping_logs TO authenticated;
 GRANT ALL ON TABLE public.scraping_logs TO service_role;
 
 -- SEQUENCE scraping_logs_id_seq
-GRANT ALL ON SEQUENCE public.scraping_logs_id_seq TO anon;
-GRANT ALL ON SEQUENCE public.scraping_logs_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.scraping_logs_id_seq TO service_role;
 -- DEFAULT ACL · DEFAULT PRIVILEGES FOR SEQUENCES
 -- DEFAULT ACL · DEFAULT PRIVILEGES FOR SEQUENCES
