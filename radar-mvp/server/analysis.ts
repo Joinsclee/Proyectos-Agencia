@@ -19,6 +19,9 @@ import {
 import { analyzeWithAI, AnalisisIncoherenteError, NoOpenAIKeyError, type AiResult, type AiPropertyFacts } from './ai.js';
 import { recommendInZone, type Rec } from './recommend.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
+import { createLogger } from '../lib/logger.js';
+
+const log = createLogger('analysis');
 
 const num = (v: unknown): number | null => {
   const n = typeof v === 'string' ? Number(v) : (v as number);
@@ -234,6 +237,18 @@ const AVISO_SIN_ANALISIS = 'No pudimos verificar el análisis con IA de este inm
   + 'no mostrarlo. El análisis de mercado de esta misma ficha —comparables, precio medio y posición frente '
   + 'a la zona— sí está calculado y es el que sostiene la valoración.';
 
+/**
+ * Lo que se le cuenta al usuario cuando la IA no responde. El texto del proveedor
+ * no sale de aquí: con la cuenta sin saldo, la ficha publicaba el error entero,
+ * con el enlace a la facturación. El motivo real queda en el registro.
+ */
+function avisoDeFalloIA(e: unknown, donde: string): string {
+  log.error(`${donde}: la IA no respondió — ${e instanceof Error ? e.message : String(e)}`);
+  return 'El análisis con IA no está disponible en este momento. El análisis de mercado de esta '
+    + 'ficha —comparables, precio medio y posición frente a la zona— sí está calculado y es el '
+    + 'que sostiene la valoración.';
+}
+
 async function analyzeBanco(id: string, refresh: boolean): Promise<AnalyzeResult> {
   const { data, error } = await supabase
     .from('inmuebles')
@@ -289,7 +304,7 @@ async function analyzeBanco(id: string, refresh: boolean): Promise<AnalyzeResult
       await persistDescarte('inmuebles', id, data.features, e.message);
       return { ok: false, cached: false, market, bank_verdict: verdict, recommendations, sin_verificar: true, error: AVISO_SIN_ANALISIS };
     }
-    return { ok: false, cached: false, market, bank_verdict: verdict, recommendations, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, cached: false, market, bank_verdict: verdict, recommendations, error: avisoDeFalloIA(e, `inmueble ${id}`) };
   }
 }
 
@@ -344,6 +359,6 @@ async function analyzeRemate(id: string, refresh: boolean): Promise<AnalyzeResul
       await persistDescarte('remates', id, safeData.features, e.message);
       return { ok: false, cached: false, market, recommendations, sin_verificar: true, error: AVISO_SIN_ANALISIS };
     }
-    return { ok: false, cached: false, market, recommendations, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, cached: false, market, recommendations, error: avisoDeFalloIA(e, `remate ${id}`) };
   }
 }
