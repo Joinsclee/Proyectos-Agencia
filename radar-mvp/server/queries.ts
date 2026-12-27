@@ -36,7 +36,8 @@ import {
 } from './destacados.js';
 import { corteTras } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
-import { comoMucho, Recuentos } from './recuentos.js';
+import { comoMucho, compartir } from './esperas.js';
+import { Recuentos } from './recuentos.js';
 
 const log = createLogger('queries');
 
@@ -768,15 +769,20 @@ export async function getProperty(kind: 'portal' | 'banco' | 'remate', id: strin
   return kind === 'remate' ? sanitizeRemateForDisplay(data) : data;
 }
 
+/** La página no pide el listado hasta tener los filtros: si no llegan en este rato, sigue sin ellos. */
+const PLAZO_FILTROS_MS = 10_000;
+
 /** Bancos demandantes (distintos) en remates con audiencia futura, con conteo. */
 export async function remateBankFacets(): Promise<{ banks: Array<{ name: string; count: number }> }> {
   const today = new Date().toISOString().slice(0, 10);
   const counts = new Map<string, number>();
+  const corte = corteTras(PLAZO_FILTROS_MS, 'La base de datos');
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from('remates').select('features')
       .eq('is_active', true).gte('auction_date', today)
-      .order('id').range(from, from + 999);
+      .order('id').range(from, from + 999)
+      .abortSignal(corte);
     if (error) throw new Error(`remateBankFacets: ${error.message}`);
     for (const r of (data ?? []) as any[]) {
       const name = r.features?.bank_name;
@@ -810,7 +816,8 @@ export async function facetsRemates() {
     .select('city, property_type')
     .eq('is_active', true)
     .gte('auction_date', hoy)
-    .limit(5000);
+    .limit(5000)
+    .abortSignal(corteTras(PLAZO_FILTROS_MS, 'La base de datos'));
   if (error) throw new Error(`facetsRemates: ${error.message}`);
   // Una sola entrada por ciudad real, igual que en Portal y Bancos. Aquí la
   // captura viene del edicto del juzgado, así que las mismas variantes aparecen
@@ -889,7 +896,9 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
  * clave la escribiría quien llama y la memoria crecería sin tope.
  */
 const FACETS_TTL_MS = 10 * 60_000;
-const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Awaited<ReturnType<typeof facets>> }>();
+type Filtros = Awaited<ReturnType<typeof facets>>;
+const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Filtros }>();
+const leyendoFacets = new Map<'portal' | 'todas', Promise<Filtros>>();
 
 /**
  * Lee los filtros de una fuente y los deja en memoria, salvo que falten ciudades.
@@ -898,15 +907,21 @@ const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Awaited<Retu
  * vacía. Guardarla dejaría a todos sin ciudades diez minutos por un tropiezo de un
  * segundo; sin guardar, la siguiente visita lo vuelve a intentar.
  */
-async function releerFacets(source: 'portal' | 'todas') {
+const releerFacets = (source: 'portal' | 'todas') => compartir(leyendoFacets, source, async () => {
   const data = await facets(source);
   const catalogos: FuenteDeCiudades[] = source === 'todas' ? ['todas', 'remates'] : [source];
   if (catalogos.every((c) => cacheCiudades.has(c))) cacheFacets.set(source, { at: Date.now(), data });
   return data;
+});
+
+export async function facetsDeMemoria(source: 'portal' | 'bancos' | 'todas', city?: string): Promise<Filtros> {
+  const lectura = city || source === 'bancos' ? facets(source, city) : filtrosGuardados(source);
+  const filtros = await comoMucho(PLAZO_FILTROS_MS, lectura);
+  if (!filtros) throw new Error(`los filtros de ${source} no llegaron a tiempo`);
+  return filtros;
 }
 
-export async function facetsDeMemoria(source: 'portal' | 'bancos' | 'todas', city?: string) {
-  if (city || (source !== 'portal' && source !== 'todas')) return facets(source, city);
+async function filtrosGuardados(source: 'portal' | 'todas'): Promise<Filtros> {
   const copia = cacheFacets.get(source);
   if (!copia) return releerFacets(source);
   if (Date.now() - copia.at >= FACETS_TTL_MS) {
@@ -1850,16 +1865,12 @@ const CIUDADES_TTL_MS = 10 * 60_000;
 const ESPERA_CIUDADES_MS = 2_000;
 type FuenteDeCiudades = 'portal' | 'bancos' | 'remates' | 'todas';
 const cacheCiudades = new Map<FuenteDeCiudades, { at: number; datos: string[] }>();
-/** Las lecturas en marcha: quienes la necesitan a la vez comparten una. */
 const leyendoCiudades = new Map<FuenteDeCiudades, Promise<string[]>>();
 
 async function catalogoDeCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
   const cache = cacheCiudades.get(fuente);
   if (cache && Date.now() - cache.at < CIUDADES_TTL_MS) return cache.datos;
-  const lectura = leyendoCiudades.get(fuente)
-    ?? leerCiudades(fuente).finally(() => { leyendoCiudades.delete(fuente); });
-  leyendoCiudades.set(fuente, lectura);
-  return lectura;
+  return compartir(leyendoCiudades, fuente, () => leerCiudades(fuente));
 }
 
 /**

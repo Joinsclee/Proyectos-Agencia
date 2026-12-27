@@ -10,6 +10,7 @@
  * la vez y quien busca espera por el suyo segundo y medio como mucho.
  */
 import { createLogger } from '../lib/logger.js';
+import { comoMucho } from './esperas.js';
 
 const log = createLogger('recuentos');
 
@@ -68,12 +69,4 @@ export class Recuentos {
     const [masAntiguo] = this.porFiltro.keys();
     if (this.porFiltro.size > MAX_FILTROS) this.porFiltro.delete(masAntiguo);
   }
-}
-
-/** Lo que dé ese trabajo si termina a tiempo; si no, `undefined`, y él sigue por detrás. */
-export async function comoMucho<T>(ms: number, trabajo: Promise<T>): Promise<T | undefined> {
-  if (ms <= 0) return undefined;
-  let reloj: NodeJS.Timeout | undefined;
-  const plazo = new Promise<undefined>((seguir) => { reloj = setTimeout(seguir, ms, undefined); });
-  try { return await Promise.race([trabajo, plazo]); } finally { clearTimeout(reloj); }
 }

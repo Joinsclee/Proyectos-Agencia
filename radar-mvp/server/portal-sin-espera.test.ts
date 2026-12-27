@@ -54,7 +54,8 @@ const hastaQueLaCorten = (senal?: AbortSignal | null) => new Promise<Response>((
 const agotaElTiempo: Contestar = () => new Response(null, { status: 500 });
 
 /** Lo que contestan las lecturas de fichas; `null` es una base que no contesta. */
-type Leer = (p: Peticion) => unknown[] | null | 'agota el tiempo';
+type Lectura = unknown[] | null | 'agota el tiempo';
+type Leer = (p: Peticion) => Lectura | Promise<Lectura>;
 const esUnListado = (p: Peticion) => p.filtros.get('select') === '*';
 const fichas = (cuantas: number) => Array.from(
   { length: cuantas }, (_, i) => ({ id: `ficha-${i}`, price: 1, city: 'cali', type: 'house' }),
@@ -82,7 +83,7 @@ function simularBase(recuento: Contestar) {
       return conCondicionJson ? responder([], ESTIMACION_CON_JSON, true) : base.estimacion();
     }
     if (p.soloContar) return responder([], 7, true);
-    const filas = base.leer(p);
+    const filas = await base.leer(p);
     if (!filas) return hastaQueLaCorten(init?.signal);
     if (filas === 'agota el tiempo') {
       return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 });
@@ -107,6 +108,11 @@ async function sinEsperar<T>(respuesta: Promise<T>, ms = 1_000): Promise<T> {
   try { return await Promise.race([respuesta, plazo]); } finally { clearTimeout(reloj); }
 }
 
+/** Deja correr lo que no dependa del reloj. */
+async function dejarQueAvance(): Promise<void> {
+  for (let vuelta = 0; vuelta < 10; vuelta += 1) await new Promise((seguir) => { setImmediate(seguir); });
+}
+
 /**
  * Deja pasar el tiempo de segundo en segundo, sin esperarlo de verdad, y dice cuántos
  * tardó en terminar. Necesita `setTimeout` y `Date` de mentira.
@@ -116,7 +122,7 @@ async function segundosHastaTerminar(t: TestContext, respuesta: Promise<unknown>
   const marcar = () => { terminada = true; };
   respuesta.then(marcar, marcar);
   for (let segundos = 0; ; segundos += 1) {
-    for (let vuelta = 0; vuelta < 10; vuelta += 1) await new Promise((seguir) => { setImmediate(seguir); });
+    await dejarQueAvance();
     if (terminada || segundos === tope) return segundos;
     t.mock.timers.tick(1_000);
   }
@@ -281,6 +287,50 @@ for (const fuente of ['portal', 'todas'] as const) {
     assert.deepEqual(await sinEsperar(facetsDeMemoria(fuente)), primeros);
   });
 }
+
+const filtrosDe = {
+  Portales: (m) => m.facetsDeMemoria('portal'),
+  'un barrio de Cali': (m) => m.facetsDeMemoria('portal', 'cali'),
+  Bancos: (m) => m.facetsDeMemoria('bancos'),
+  Todas: (m) => m.facetsDeMemoria('todas'),
+  Remates: (m) => m.facetsRemates(),
+  'los demandantes de Remates': (m) => m.remateBankFacets(),
+} satisfies Record<string, (m: typeof import('./queries.js')) => Promise<unknown>>;
+
+for (const [de, pedir] of Object.entries(filtrosDe)) {
+  test(`con la base muda, los filtros de ${de} se rinden y dejan paso al listado`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const base = simularBase(contado(TOTAL_REAL));
+    base.leer = () => null;
+    let fallo = '';
+
+    const pedidos = pedir(await servidorRecienArrancado()).catch((e: Error) => { fallo = e.message; });
+    const segundos = await segundosHastaTerminar(t, pedidos);
+
+    assert.ok(segundos <= 11, `retienen la página ${segundos} segundos`);
+    assert.match(fallo, /a tiempo|no respondió/);
+  });
+}
+
+test('unos filtros que llegan tarde quedan listos para la siguiente visita, y se leen una vez', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const base = simularBase(contado(TOTAL_REAL));
+  base.leer = async (p) => {
+    await new Promise((seguir) => { setTimeout(seguir, 15_000); });
+    return paginaLlena(p);
+  };
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+  const visitas = [facetsDeMemoria('portal'), facetsDeMemoria('portal')];
+  await segundosHastaTerminar(t, Promise.allSettled(visitas));
+  await assert.rejects(visitas[0], /a tiempo/);
+
+  // Las dos lecturas van una detrás de otra: quince segundos cada una.
+  await segundosHastaTerminar(t, new Promise(() => {}), 30);
+  base.leer = () => null;
+
+  assert.deepEqual((await facetsDeMemoria('portal')).cities, ['cali']);
+  assert.equal(base.peticiones.length, 2, 'una lectura de fichas y otra del catálogo, no dos de cada');
+});
 
 test('al precalentar las cifras quedan listos también los filtros de Portales', async () => {
   const base = simularBase(contado(TOTAL_REAL));
