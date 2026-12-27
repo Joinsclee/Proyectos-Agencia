@@ -225,7 +225,7 @@ export async function soltarCerrojoCon(
     ultimo_estado: desenlace === 'ok' ? 'ok' : 'error',
     ultimo_detalle: detalle.slice(0, 500),
     actualizado_en: marca,
-    // Si no trajo nada, la última corrida buena sigue siendo la de antes. Antes esta
+    // Si no cuenta como hecha, la última corrida buena sigue siendo la de antes. Antes esta
     // fecha avanzaba siempre: una carga perdida no se repetía hasta la semana siguiente.
     ...(desenlace !== 'fallo' && { ultima_corrida: marca, duracion_seg: seg }),
   });
@@ -248,7 +248,7 @@ const liberarCerrojo: LiberarCerrojo = async (nombre, token, cambios) =>
     .eq('corriendo_desde', token)
     .select('nombre');
 
-/** `parcial`: entró algo, pero faltó alguna parte. `fallo`: no entró nada. */
+/** `parcial`: entró algo, pero faltó alguna parte. `fallo`: no cuenta como hecha. */
 export type Desenlace = 'ok' | 'parcial' | 'fallo';
 
 interface Parte { nombre: string; datos: Record<string, unknown> }
@@ -264,9 +264,10 @@ function partesDe(resultado: unknown, nombre = 'todo'): Parte[] {
   return Object.entries(datos).flatMap(([clave, valor]) => partesDe(valor, clave));
 }
 
-function trajoAlgo({ datos }: Parte): boolean {
+function cumplio({ datos }: Parte): boolean {
   if (typeof datos.status === 'string') return datos.status !== 'error';
   if (typeof datos.ok === 'boolean') return datos.ok;
+  if (Number(datos.pending) > 0) return false; // el motor dejó fichas sin guardar
   return Number(datos.records_inserted ?? datos.evaluated) > 0;
 }
 
@@ -283,9 +284,9 @@ function trajoAlgo({ datos }: Parte): boolean {
  */
 export function valorar(resultado: unknown): { desenlace: Desenlace; caidas: string[] } {
   const partes = partesDe(resultado);
-  const caidas = partes.filter((p) => !trajoAlgo(p)).map((p) => p.nombre);
+  const caidas = partes.filter((p) => !cumplio(p)).map((p) => p.nombre);
   // Que la limpieza vaya bien no salva una carga en la que no entró nada.
-  const sanas = partes.filter((p) => trajoAlgo(p) && p.nombre !== 'limpieza');
+  const sanas = partes.filter((p) => cumplio(p) && p.nombre !== 'limpieza');
   if (!sanas.length) return { desenlace: 'fallo', caidas };
   return { desenlace: caidas.length ? 'parcial' : 'ok', caidas };
 }
@@ -311,7 +312,7 @@ async function ejecutar(nombre: string): Promise<void> {
   await soltarCerrojoCon(liberarCerrojo, nombre, token, desenlace, detalle, seg);
   if (desenlace === 'ok') log.info(`✅ ${nombre} en ${seg}s`);
   else if (desenlace === 'parcial') log.error(`⚠ ${nombre} en ${seg}s, pero sin datos de: ${caidas.join(', ')}`);
-  else log.error(`✖ ${nombre} en ${seg}s, sin traer nada: ${detalle.slice(0, 500)}`);
+  else log.error(`✖ ${nombre} en ${seg}s, no cuenta como hecha: ${detalle.slice(0, 500)}`);
 }
 
 async function leerCalendario(): Promise<Job[]> {

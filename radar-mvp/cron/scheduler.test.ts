@@ -395,6 +395,13 @@ test('un trabajo que no trajo nada es un fallo, aunque no apunte ningún error',
   assert.equal(valorar(undefined).desenlace, 'fallo');
 });
 
+test('el motor no cuenta como hecho si dejó fichas sin guardar', () => {
+  // Los avisos dan por valorado todo lo anterior a su última corrida buena. Si avanzara,
+  // una oportunidad que no se pudo guardar hoy ya no saldría en ningún correo.
+  assert.equal(valorar({ evaluated: 148_173, opportunities: 26_758, written: 415, pending: 3 }).desenlace, 'fallo');
+  assert.equal(valorar({ evaluated: 148_173, opportunities: 26_758, written: 418, pending: 0 }).desenlace, 'ok');
+});
+
 test('si solo falla una parte, el resto cuenta y se dice cuál faltó', () => {
   // El 25 de agosto Davivienda y Bancolombia guardaron, y BBVA y AVAL murieron con
   // `pdfinfo: not found`. Todo se anotó como «ok» y así estuvo doce días.

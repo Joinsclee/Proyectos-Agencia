@@ -256,16 +256,18 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
   return true;
 }
 
-/** Corre updates en lotes con concurrencia limitada. */
-async function persistAll(items: Array<{ row: Row; v: Verdict }>): Promise<number> {
-  let ok = 0;
+type Veredicto = { row: Row; v: Verdict };
+
+/** Corre updates en lotes con concurrencia limitada. Devuelve los que no se guardaron. */
+async function persistAll(items: Veredicto[]): Promise<Veredicto[]> {
+  const fallidos: Veredicto[] = [];
   const CONC = 20;
   for (let i = 0; i < items.length; i += CONC) {
     const slice = items.slice(i, i + CONC);
     const res = await Promise.all(slice.map(({ row, v }) => persist(row, v)));
-    ok += res.filter(Boolean).length;
+    fallidos.push(...slice.filter((_, j) => !res[j]));
   }
-  return ok;
+  return fallidos;
 }
 
 export async function run(opts: Opts = parseArgs()) {
@@ -309,7 +311,7 @@ export async function run(opts: Opts = parseArgs()) {
     : await loadAll(opts.source);
   log.info(`Candidatos: ${candidates.length}`);
 
-  const toWrite: Array<{ row: Row; v: Verdict }> = [];
+  const toWrite: Veredicto[] = [];
   const tally = { opp: 0, high: 0, insuff: 0, evaluable: 0 };
   const bySource: Record<string, { opp: number; total: number }> = {};
 
@@ -361,9 +363,14 @@ export async function run(opts: Opts = parseArgs()) {
     return !same;
   });
   log.info(`Persistiendo veredictos… ${changed.length} con cambios (${toWrite.length - changed.length} sin cambio, se omiten)`);
-  const written = await persistAll(changed);
+  // Las que tropiezan tienen una segunda vuelta, que lo normal es que la base estuviera
+  // ocupada. Si aun así queda alguna se dice: los avisos dan por valorado todo lo anterior
+  // a una corrida buena, y una oportunidad sin guardar se quedaría fuera del correo.
+  const pending = (await persistAll(await persistAll(changed))).length;
+  const written = changed.length - pending;
+  if (pending) log.error(`${pending} veredictos sin guardar`);
   log.info(`✅ ${written}/${changed.length} filas actualizadas`);
-  return { evaluated: candidates.length, opportunities: tally.opp, written };
+  return { evaluated: candidates.length, opportunities: tally.opp, written, pending };
 }
 
 if (isEntrypoint(import.meta.url)) {

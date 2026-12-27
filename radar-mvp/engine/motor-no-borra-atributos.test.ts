@@ -29,7 +29,8 @@ const inventario = [
   ...mercado,
 ];
 
-let laLecturaFalla = false;
+/** Cuántas veces seguidas falla la lectura de sus atributos antes de contestar bien. */
+let lecturasQueFallan = 0;
 /** Lo que el motor intentó guardar en la ficha del banco. */
 let escrituras: Array<Record<string, unknown>> = [];
 
@@ -52,7 +53,7 @@ const base = createServer(async (req, res) => {
     return;
   }
   if (url.searchParams.get('select') === 'features') {
-    if (laLecturaFalla) responder(500, { code: '57014', message: 'canceling statement due to statement timeout' });
+    if (lecturasQueFallan-- > 0) responder(500, { code: '57014', message: 'canceling statement due to statement timeout' });
     else responder(200, { features: ATRIBUTOS });
     return;
   }
@@ -70,16 +71,26 @@ after(() => {
   base.close();
 });
 
-test('si no se pueden leer los atributos de la ficha, el motor no la toca', async () => {
-  laLecturaFalla = true;
+test('si no se pueden leer los atributos de la ficha, el motor no la toca y dice que le quedó una', async () => {
+  lecturasQueFallan = Infinity;
 
-  await run({});
+  const { pending } = await run({});
 
   assert.deepEqual(escrituras, []);
+  assert.equal(pending, 1);
+});
+
+test('si la base solo tropieza una vez, la ficha se guarda en la segunda vuelta', async () => {
+  lecturasQueFallan = 1;
+
+  const { pending } = await run({});
+
+  assert.equal(escrituras.length, 1);
+  assert.equal(pending, 0);
 });
 
 test('si se pueden leer, la ficha conserva sus fotos y gana el detalle de mercado', async () => {
-  laLecturaFalla = false;
+  lecturasQueFallan = 0;
 
   await run({});
 
