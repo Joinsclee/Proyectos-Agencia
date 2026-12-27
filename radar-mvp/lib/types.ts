@@ -82,7 +82,7 @@ export const InmuebleSchema = z.object({
   price: z.number().positive().nullable().optional(),
   currency: z.string().length(3).default('COP'),
   area_m2: z.number().positive().nullable().optional(),
-  features: z.record(z.unknown()).default({}),      // bedrooms, bathrooms, garages, stratum...
+  features: z.record(z.string(), z.unknown()).default({}),      // bedrooms, bathrooms, garages, stratum...
 
   source: z.string().min(1),                        // 'davivienda', etc.
   source_id: z.string().min(1),                     // código único en el portal
@@ -105,7 +105,7 @@ export const RentalListingSchema = z.object({
   monthly_rent: z.number().positive(),
   currency: z.string().length(3).default('COP'),
   area_m2: z.number().positive().nullable().optional(),
-  features: z.record(z.unknown()).default({}),
+  features: z.record(z.string(), z.unknown()).default({}),
   source: z.string().min(1),
   source_id: z.string().min(1),
   source_url: z.string().url(),

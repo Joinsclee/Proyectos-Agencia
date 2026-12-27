@@ -84,12 +84,12 @@ export const MAX_PORCENTAJE_TOTAL = 0.10;
 /**
  * Un porcentaje aceptable.
  *
- * `finite` no es decorativo: sin él, `Number('')` daría 0 y `NaN` pasaría los
- * comparadores de rango sin quejarse, guardando un `NaN` que después convierte
- * en `NaN` el total de gastos de todas las fichas del producto.
+ * `z.number()` ya rechaza `NaN` e `Infinity` por su cuenta, y hace falta: un
+ * `NaN` pasaría los comparadores de rango sin quejarse y convertiría en `NaN` el
+ * total de gastos de todas las fichas del producto. El mensaje va aquí porque es
+ * el que ve en pantalla quien deja una casilla vacía.
  */
-const Porcentaje = z.number()
-  .finite('El porcentaje debe ser un número')
+const Porcentaje = z.number({ error: 'El porcentaje debe ser un número' })
   .min(0, 'Un porcentaje de gastos no puede ser negativo')
   .max(MAX_PORCENTAJE_LINEA, `El porcentaje no puede pasar de ${MAX_PORCENTAJE_LINEA * 100} %`);
 
