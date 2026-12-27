@@ -205,19 +205,21 @@ function rateLimited(
   return true;
 }
 
-async function readJsonBody(
+export async function readJsonBody(
   req: import('node:http').IncomingMessage,
   maxBytes = 1_000_000,
 ): Promise<unknown> {
   return new Promise((resolve) => {
-    let raw = '';
+    // Se juntan los bytes y se leen al final: pasar cada trozo a texto por su cuenta
+    // rompe la tilde o la ñ que caiga justo entre dos.
+    const trozos: Buffer[] = [];
     let size = 0;
-    req.on('data', (c) => {
+    req.on('data', (c: Buffer) => {
       size += c.length;
       if (size > maxBytes) { req.destroy(); resolve({}); return; } // límite anti-abuso
-      raw += c;
+      trozos.push(c);
     });
-    req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); } });
+    req.on('end', () => { try { resolve(size ? JSON.parse(Buffer.concat(trozos).toString('utf8')) : {}); } catch { resolve({}); } });
     req.on('error', () => resolve({}));
   });
 }
@@ -572,7 +574,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         if (!env.ALERTS_CRON_SECRET) {
           return sendJSON(res, 503, { ok: false, configured: false, error: 'Despacho de alertas no configurado' });
         }
-        if (bearer(req) !== env.ALERTS_CRON_SECRET) {
+        if (!igualEnTiempoFijo(bearer(req) ?? '', env.ALERTS_CRON_SECRET)) {
           return sendJSON(res, 401, { ok: false, error: 'Credencial de proceso inválida' });
         }
         let canary: AlertDispatchCanary | undefined;
@@ -1268,7 +1270,11 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         });
       }
       if (path === '/api/facets') {
-        const source = (url.searchParams.get('source') as 'portal' | 'bancos' | 'remates' | 'todas') ?? 'portal';
+        const pedida = url.searchParams.get('source') ?? 'portal';
+        // Cualquier otro nombre también se consultaba, y dejaba su propia entrada en la
+        // memoria de ciudades.
+        const source = (['portal', 'bancos', 'remates', 'todas'] as const).find((f) => f === pedida);
+        if (!source) return sendJSON(res, 400, { error: 'Fuente desconocida' });
         if (source === 'remates') return sendJSON(res, 200, await facetsRemates());
         return sendJSON(res, 200, await facetsDeMemoria(source, url.searchParams.get('city') ?? undefined));
       }

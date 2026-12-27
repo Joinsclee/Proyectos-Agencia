@@ -18,6 +18,10 @@ const EnvSchema = z.object({
   // baratos que dependen de reconocerlo.
   RADAR_SUPABASE_LIMITE_MS: z.coerce.number().int().positive().default(40_000),
 
+  // Cuántos proxies hay entre el visitante y el Radar: 1 es el de EasyPanel; con
+  // Cloudflare delante son 2. De él sale por qué dirección se cuentan los intentos.
+  RADAR_PROXIES_DELANTE: z.coerce.number().int().min(1).max(5).default(1),
+
   // Defaults
   DEFAULT_COUNTRY_CODE: z.string().length(2).default('CO'),
   SCRAPE_LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),

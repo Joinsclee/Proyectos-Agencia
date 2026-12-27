@@ -61,6 +61,11 @@ APP_BASE_URL=https://<el dominio de produccion>
 Y **quitar `RADAR_DEMO_DATOS`** (o ponerla a `0`): el modo demo ya no hace
 falta, y encendido el Radar no toca Supabase.
 
+Si el dominio pasa además por Cloudflare (la nube naranja), hacen falta dos cosas más:
+`RADAR_PROXIES_DELANTE=2` y que Traefik confíe en las direcciones de Cloudflare. Sin
+ellas todas las visitas comparten el mismo límite de intentos: ver «Límite de intentos»
+en [el runbook](./PRODUCTION_RUNBOOK.md).
+
 Las que ya estaban (OpenAI, Resend, Wompi, asistente, formación, comunidad) no
 cambian: no dependían del proyecto de Supabase.
 

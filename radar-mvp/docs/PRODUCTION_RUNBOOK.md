@@ -75,6 +75,31 @@ puerta está abierta.
 entorno, sin desplegar código. Para revisar quién entró por ahí:
 `subscription_source = 'demo'` en `app_metadata`.
 
+### Límite de intentos
+
+Lo que se puede hacer sin cuenta se limita por dirección: entrar o registrarse, 20
+cada 15 minutos; pedir recuperar la contraseña, 5 por hora; cambiarla, 10; renovar la
+sesión, 60; análisis de fichas, 30; y comparables, 40. Al pasarse, la web contesta
+`429`. Los contadores viven en la memoria del proceso: reiniciar los pone a cero, y con
+varias réplicas cada una lleva los suyos.
+
+La dirección se lee de `X-Forwarded-For`, contando desde el final tantos puestos como
+proxies haya delante, que es lo que dice `RADAR_PROXIES_DELANTE`:
+
+| Montaje | Qué hacer |
+|---|---|
+| EasyPanel solo (producción hoy) | Nada: vale `1`, el valor por defecto |
+| Cloudflare delante de EasyPanel | `RADAR_PROXIES_DELANTE=2` **y** que Traefik confíe en Cloudflare |
+
+Lo segundo es poner los [rangos de Cloudflare](https://www.cloudflare.com/ips/) en
+`forwardedHeaders.trustedIPs` del punto de entrada HTTPS. Sin eso Traefik, el proxy de
+EasyPanel, tira la dirección del visitante que le manda Cloudflare y el `2` no sirve.
+
+Si falta algo de esto, todas las visitas cuentan como una sola y en cuanto entran unas
+cuantas personas empiezan a salir `429` a gente que no ha hecho nada. Si el número se
+pasa, cualquiera puede inventarse la dirección y probar contraseñas sin límite. Hay que
+revisarlo cada vez que cambie el dominio o el servidor.
+
 ### Conceder o retirar el plan Pro a una cuenta
 
 El panel `/admin` es el camino previsto, pero hoy no hay ninguna cuenta
