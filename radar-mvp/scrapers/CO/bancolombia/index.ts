@@ -20,6 +20,7 @@ import {
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -207,7 +208,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       result.errors.push({
         message: 'No se encontraron URLs de detalle. Revisa DETAIL_URL_PATTERN tras inspeccionar el HTML del listado.',
       });
-      await finishScrapingLog(logId, 'partial', result);
+      await finishScrapingLog(logId, estadoDeCarga(result), result);
       return result;
     }
 
@@ -239,8 +240,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       result.records_inserted = up.inserted;
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });

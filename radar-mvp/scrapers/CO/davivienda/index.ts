@@ -16,6 +16,7 @@ import {
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -224,7 +225,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
     log.info(`Batch scrape de ${targets.length}/${candidates.length} fichas`);
 
     if (targets.length === 0) {
-      await finishScrapingLog(logId, 'partial', result);
+      await finishScrapingLog(logId, estadoDeCarga(result), result);
       return result;
     }
 
@@ -257,8 +258,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       }
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });

@@ -8,6 +8,8 @@
  *
  * Marcador de ficha: "Precio sugerido:" (presente solo en páginas-ficha).
  * Datos exactos vía regex — sin LLM, sin créditos extra.
+ *
+ * Un boletín se descarga una sola vez: ver `renovarBoletin`.
  */
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,10 +24,12 @@ import {
 import { scrapeMarkdown } from '../../../lib/firecrawl.js';
 import { uploadImage, BUCKET_PDF } from '../../../lib/storage.js';
 import {
+  supabase,
   upsertInmuebles,
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -45,12 +49,19 @@ const PDF_TYPE_MAP: Record<string, 'apartment' | 'house' | 'commercial'> = {
 // ────────────────────────────────────────────────────────────
 // Resolver URLs de los PDFs desde la landing
 // ────────────────────────────────────────────────────────────
+/** Solo se descarga del propio banco, enlace lo que enlace su página. */
+function esDelBanco(enlace: string): boolean {
+  if (!URL.canParse(enlace)) return false;
+  const { protocol, hostname } = new URL(enlace);
+  return protocol === 'https:' && /(^|\.)bbva\.com\.co$/.test(hostname);
+}
+
 async function obtenerPdfsUrls(): Promise<Array<{ url: string; type: 'apartment' | 'house' | 'commercial' }>> {
   const { links, error } = await scrapeMarkdown({ url: LANDING_URL });
   if (error) throw new Error(`landing: ${error}`);
   const pdfs: Array<{ url: string; type: 'apartment' | 'house' | 'commercial' }> = [];
   for (const link of links) {
-    if (!/Inventario.*\.pdf$/i.test(link)) continue;
+    if (!/Inventario.*\.pdf$/i.test(link) || !esDelBanco(link)) continue;
     const lower = link.toLowerCase();
     let type: 'apartment' | 'house' | 'commercial' | null = null;
     if (lower.includes('apartamentos')) type = 'apartment';
@@ -200,6 +211,27 @@ function toInmueble(fields: BbvaFields, imageUrl: string, sourcePdfUrl: string, 
   };
 }
 
+/**
+ * Renueva las fichas de un boletín que ya está cargado, sin volver a descargarlo.
+ *
+ * El banco deja el mismo archivo publicado durante meses (la fecha va en el nombre)
+ * y cada descarga se paga, a un crédito por página si pasa de 10 MB. Mientras el
+ * enlace siga ahí, sus fichas siguen vigentes.
+ *
+ * @returns cuántas fichas tenía; 0 si es un boletín nuevo.
+ */
+async function renovarBoletin(pdfUrl: string): Promise<number> {
+  const { data, error } = await supabase
+    .from('inmuebles')
+    .update({ last_seen_at: new Date().toISOString(), times_missed: 0, is_active: true })
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .eq('source_url', pdfUrl)
+    .select('id');
+  if (error) throw new Error(`no se pudieron renovar sus fichas: ${error.message}`);
+  return data.length;
+}
+
 // ────────────────────────────────────────────────────────────
 // Procesar UN PDF de BBVA
 // ────────────────────────────────────────────────────────────
@@ -207,8 +239,8 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
   const errors: Array<{ message: string }> = [];
   const inmuebles: Inmueble[] = [];
 
-  const filename = pdfUrl.split('/').pop() ?? 'bbva.pdf';
-  const pdfPath = join(WORK_DIR, filename);
+  const filename = pdfUrl.split('/').pop();
+  const pdfPath = join(WORK_DIR, `${type}.pdf`); // nombre propio: el del banco viene de fuera
   const dl = await downloadPdf(pdfUrl, pdfPath, LANDING_URL);
   if (!dl.ok) {
     errors.push({ message: `download ${filename}: ${dl.error}` });
@@ -274,25 +306,36 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
 
     const all: Inmueble[] = [];
     for (const pdf of pdfs) {
-      log.info(`▶ Procesando ${pdf.url}`);
-      const r = await procesarPdf(pdf.url, pdf.type, opts);
-      all.push(...r.inmuebles);
-      result.errors.push(...r.errors);
+      try {
+        // Con `--max` se está probando la lectura: ahí sí se descarga siempre.
+        const renovadas = opts.maxPages === undefined ? await renovarBoletin(pdf.url) : 0;
+        if (renovadas > 0) {
+          log.info(`= ${pdf.url}: ya estaba cargado, ${renovadas} fichas renovadas sin descargarlo`);
+          result.records_found += renovadas;
+          result.records_inserted += renovadas;
+          continue;
+        }
+        log.info(`▶ Procesando ${pdf.url}`);
+        const r = await procesarPdf(pdf.url, pdf.type, opts);
+        all.push(...r.inmuebles);
+        result.errors.push(...r.errors);
+      } catch (err) {
+        result.errors.push({ message: `${pdf.url}: ${(err as Error).message}` });
+      }
     }
 
-    log.info(`Total fichas BBVA: ${all.length}`);
-    result.records_found = all.length;
+    log.info(`Fichas de boletines nuevos: ${all.length}`);
+    result.records_found += all.length;
 
     if (all.length > 0) {
       const up = await upsertInmuebles(all);
-      result.records_inserted = up.inserted;
+      result.records_inserted += up.inserted;
       if (up.errors.length > 0) {
         result.errors.push(...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
       }
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });

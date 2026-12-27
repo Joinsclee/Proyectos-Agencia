@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdirSync, rmSync, existsSync } from 'node:fs';
 import {
+  DESCARGA_MAX_MS,
   downloadPdf,
   getPdfPageCount,
   renderPage,
@@ -27,6 +28,7 @@ import {
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { parseAreaCO, clasificarAreaTipo } from '../../../lib/numeros.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
@@ -60,7 +62,7 @@ async function resolverPdfUrl(): Promise<string | null> {
   // Respaldo: buscar el enlace dentro del HTML (funciona si vuelven a servirlo así)
   try {
     const res = await fetch(LANDING_URL, {
-      headers: { 'User-Agent': UA },
+      headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(DESCARGA_MAX_MS),
     });
     if (res.ok) {
       const html = await res.text();
@@ -85,7 +87,7 @@ async function resolverPdfUrl(): Promise<string | null> {
  */
 async function esPdfValido(url: string): Promise<boolean> {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow' });
+    const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(DESCARGA_MAX_MS) });
     if (!res.ok) return false;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 50_000) return false;                 // un boletín real pesa megas
@@ -318,8 +320,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
       }
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });
