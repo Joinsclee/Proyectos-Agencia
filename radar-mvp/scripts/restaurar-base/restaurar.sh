@@ -54,6 +54,13 @@ paso 04-inmuebles-00.sql     "Nucleo: banco + is_high + 32.339 oportunidades"
 # 03 es re-ejecutable, asi que se lanza igual: crea lo que falte y no toca lo
 # que ya este. Si los indices ya existian, la carga de arriba fue mas lenta.
 paso 03-esquema-post.sql     "52 indices, 25 constraints, 5 triggers, RLS y permisos"
+# El volcado es del 17-10-2026; lo que cambio en la base despues esta en las
+# migraciones. Van detras de 03 porque 03 concede todos los permisos a la clave
+# publica, y una de ellas es la que se los quita.
+for f in "$DIR"/../../supabase/migrations/*.sql; do
+  NOMBRE=$(basename "$f")
+  if [[ "$NOMBRE" > "20261017" ]]; then paso "../../supabase/migrations/$NOMBRE" "Migracion: $NOMBRE"; fi
+done
 
 # Relleno: cada lote da comparables a mas fichas. Se para al llegar al tope,
 # porque los scrapers escriben a diario y price_history vuelve a crecer sola.

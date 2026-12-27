@@ -367,31 +367,29 @@ export async function markStaleRentalListings(
 }
 
 /**
- * Borra los inmuebles que ningun portal muestra desde hace `dias`, respetando
- * los favoritos de los usuarios. Devuelve cuantos borro.
- *
- * Hace falta porque desactivar no libera espacio: `markStaleInmuebles` pone
- * `is_active=false` y la fila se queda para siempre. Con el cron escribiendo a
- * diario la base paso de 402 MB a 1.033 en un mes —el tope del plan gratuito
- * son 500— y Supabase puso el proyecto en solo-lectura: la web dejo de
- * arrancar y no se podia borrar nada para reducir.
- *
- * La funcion de la base rechaza menos de 15 dias, asi que un valor mal puesto
- * no puede vaciar la tabla.
+ * Fichas que borra cada llamada. Borrar una arrastra sus fotos y su historial, y la base
+ * corta cualquier orden del servidor a los 30 s: la limpieza anterior lo intentaba todo
+ * de una vez y no llegó a borrar nada.
  */
-export async function purgarInmueblesCaducados(dias = 45): Promise<number> {
-  const { data, error } = await supabase.rpc('purgar_inmuebles_caducados', { p_days: dias });
+const TANDA_DE_LIMPIEZA = 1_000;
 
-  if (error) {
-    log.error(`purgarInmueblesCaducados(${dias}): ${error.message}`);
-    return 0;
+/**
+ * Borra las fichas y los arriendos que su fuente lleva `dias` sin enseñar. Devuelve cuántos.
+ *
+ * Hace falta porque desactivar no libera espacio: la base pasó de 402 MB a 1.033 en un
+ * mes y Supabase puso el proyecto en solo lectura. Qué se puede borrar y qué no lo decide
+ * la función de la base (`20261227000002_limpieza_por_fuente.sql`). Lanza si algo falla,
+ * para que quede a la vista y no en un registro que nadie mira.
+ */
+export async function purgarNoVistos(dias: number): Promise<number> {
+  let borrados = 0;
+  for (;;) {
+    const { data, error } = await supabase.rpc('purgar_no_vistos', { p_days: dias, p_max: TANDA_DE_LIMPIEZA });
+    if (error) throw new Error(`limpieza parada tras borrar ${borrados}: ${error.message}`);
+    const tanda = Number(data) || 0;
+    borrados += tanda;
+    if (tanda < TANDA_DE_LIMPIEZA) return borrados;
   }
-
-  const borrados = Number(Array.isArray(data) ? data[0] : data) || 0;
-  if (borrados > 0) {
-    log.info(`Retencion: ${borrados} inmuebles borrados (sin ver en ${dias} dias)`);
-  }
-  return borrados;
 }
 
 /**

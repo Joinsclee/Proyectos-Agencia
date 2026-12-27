@@ -147,6 +147,7 @@ catálogo y menos margen.
 02-datos-arriendos.sql
 04-inmuebles-00.sql   núcleo: banco + is_high + oportunidades
 03-esquema-post.sql   52 índices, constraints, triggers, RLS, permisos
+supabase/migrations   las posteriores al volcado; entre ellas, la que cierra los permisos
 04-inmuebles-01..NN   relleno, midiendo la base entre lote y lote
 ```
 

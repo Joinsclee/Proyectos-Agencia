@@ -17,8 +17,9 @@ import { run as runDavivienda } from '../scrapers/CO/davivienda/index.js';
 import { run as runBancolombia } from '../scrapers/CO/bancolombia/index.js';
 import { run as runBbva } from '../scrapers/CO/bbva/index-v2.js';
 import { run as runAval } from '../scrapers/CO/aval/index-v2.js';
-import { markStaleInmuebles, purgarInmueblesCaducados } from '../lib/supabase.js';
+import { markStaleInmuebles, purgarNoVistos } from '../lib/supabase.js';
 import { env } from '../lib/env.js';
+import { estadoDeCarga, sePuedenDarBajas } from '../lib/estado-de-carga.js';
 import type { ScrapingRunResult } from '../lib/types.js';
 
 const log = createLogger('orchestrator');
@@ -56,24 +57,33 @@ interface PortalSummary {
  */
 const RETENCION_DIAS = 45;
 
+const ESTADO_EN_EL_RESUMEN = { success: 'ok', partial: 'partial', error: 'error', running: 'error' } as const;
+
 /**
- * Si NINGUN portal vio inmuebles, nadie refresco `last_seen_at` y purgar
- * borraria fichas vivas. No es teorico: el servidor estuvo caido una semana y
- * con el cron parado un mes entero la retencion habria barrido el catalogo.
+ * Borra lo que ya no enseña ninguna fuente, que desactivar no libera espacio.
+ *
+ * Va al resumen como una carga más: la limpieza anterior estuvo semanas sin borrar nada y
+ * su error solo quedaba en el registro.
  */
-export function debePurgar(resumen: { found: number }[]): boolean {
-  return resumen.some((s) => s.found > 0);
+async function limpiar(): Promise<PortalSummary> {
+  try {
+    const borrados = await purgarNoVistos(RETENCION_DIAS);
+    return { portal: 'limpieza', status: 'ok', found: borrados, inserted: borrados, errors: 0 };
+  } catch (e) {
+    log.error(`Limpieza: ${(e as Error).message}`);
+    return { portal: 'limpieza', status: 'error', found: 0, inserted: 0, errors: 1 };
+  }
 }
 
 /**
  * Corre todos los portales en secuencia. No aborta si uno falla:
  * captura el error, lo registra y sigue con el siguiente.
  */
-export async function runAll(): Promise<PortalSummary[]> {
+export async function runAll(portales: PortalRunner[] = PORTALS): Promise<PortalSummary[]> {
   const startedAt = Date.now();
   const summary: PortalSummary[] = [];
 
-  for (const portal of PORTALS) {
+  for (const portal of portales) {
     log.info(`▶ ${portal.name}`);
     // Marca de inicio para lifecycle: cualquier inmueble cuyo last_seen_at
     // quede por debajo de este timestamp tras el run = no se vio.
@@ -82,16 +92,15 @@ export async function runAll(): Promise<PortalSummary[]> {
       const r = await portal.run();
       const item: PortalSummary = {
         portal: portal.name,
-        status: r.errors.length === 0 ? 'ok' : 'partial',
+        status: ESTADO_EN_EL_RESUMEN[estadoDeCarga(r)],
         found: r.records_found,
         inserted: r.records_inserted,
         errors: r.errors.length,
       };
 
-      // ⭐ Lifecycle: solo si el scrape fue completo (no parcial por error fatal).
-      // Si encontró 0 inmuebles, probable que el portal esté caído — NO marcamos
-      // como missed para evitar wipeout total ante un fallo de fuente.
-      if (r.records_found > 0) {
+      // Lifecycle: solo si se guardó casi todo lo que el portal enseñaba. Si no, lo que
+      // falta puede ser culpa nuestra y darlo de baja vaciaría el catálogo.
+      if (sePuedenDarBajas(r)) {
         try {
           const lc = await markStaleInmuebles(portal.name, env.DEFAULT_COUNTRY_CODE, runStartISO);
           item.bumped = lc.incremented;
@@ -100,7 +109,7 @@ export async function runAll(): Promise<PortalSummary[]> {
           log.warn(`Lifecycle ${portal.name} falló: ${(e as Error).message}`);
         }
       } else {
-        log.warn(`${portal.name}: 0 inmuebles encontrados — saltando lifecycle (probable fallo de fuente)`);
+        log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}, sin dar de baja a nadie`);
       }
 
       summary.push(item);
@@ -114,18 +123,7 @@ export async function runAll(): Promise<PortalSummary[]> {
     }
   }
 
-  // Retencion: desactivar no libera espacio, hay que borrar. Va aqui y no por
-  // portal porque el catalogo es compartido: un inmueble que Davivienda ya no
-  // publica puede seguir vivo en otro portal.
-  if (debePurgar(summary)) {
-    try {
-      await purgarInmueblesCaducados(RETENCION_DIAS);
-    } catch (e) {
-      log.warn(`Retencion fallo: ${(e as Error).message}`);
-    }
-  } else {
-    log.warn('Ningun portal devolvio inmuebles — saltando la retencion');
-  }
+  summary.push(await limpiar());
 
   const secs = ((Date.now() - startedAt) / 1000).toFixed(0);
   log.info(`──────── Resumen orchestrator (${secs}s) ────────`);
