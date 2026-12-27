@@ -22,6 +22,7 @@ import { supabase, authClient } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
+import { loginUser } from './auth.js';
 
 const log = createLogger('recuperar');
 
@@ -206,6 +207,27 @@ function cuerpoTexto(enlace: string): string {
   ].join('\n');
 }
 
+/** Cómo apunta Supabase una sesión que nació de un enlace de correo. Es la misma lista que usa él. */
+const ABIERTA_CON_EL_CORREO = new Set(['otp', 'magiclink', 'recovery']);
+
+/**
+ * ¿Esta sesión nació del enlace del correo?
+ *
+ * Sin preguntarlo valía la de cualquiera que ya estuviera dentro: robada, o dejada
+ * abierta en un computador ajeno, servía para poner otra contraseña sin saber la
+ * anterior, y quedarse con la cuenta.
+ *
+ * Aquí solo se lee. Que el token es auténtico ya lo comprobó `getUser`.
+ */
+function vieneDelCorreo(token: string): boolean {
+  try {
+    const { amr } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    return Array.isArray(amr) && amr.some((paso) => ABIERTA_CON_EL_CORREO.has(paso?.method));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Cambia la contraseña con el token que trae el enlace del correo.
  *
@@ -214,16 +236,24 @@ function cuerpoTexto(enlace: string): string {
  * sesión del usuario al cliente de datos. Hacerlo de un tirón con el cliente
  * compartido es exactamente el fallo que una vez dejó a TODOS los usuarios del
  * Radar viendo cero filas.
+ *
+ * Devuelve una sesión nueva, porque cambiar la contraseña cierra todas las de esa
+ * persona, también la del enlace: sin ella leía «Entrando…» y se quedaba fuera. Si no
+ * se puede abrir, la contraseña ya está cambiada igual y se entra a mano.
  */
 export async function restablecerPassword(
   input: unknown,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; token?: string; refreshToken?: string } | { ok: false; error: string }> {
   const parsed = CambioSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
   const { token, password } = parsed.data;
 
   const { data, error } = await authClient.auth.getUser(token);
-  if (error || !data?.user) {
+  const delCorreo = vieneDelCorreo(token);
+  if (data?.user && !delCorreo) {
+    log.warn(`cambio de contraseña rechazado: la sesión de ${data.user.id.slice(0, 8)} no viene del enlace del correo`);
+  }
+  if (error || !data?.user || !delCorreo) {
     return {
       ok: false,
       error: 'Este enlace ya no sirve: caducó o ya se usó. Pide uno nuevo desde «¿Olvidaste tu contraseña?».',
@@ -236,5 +266,6 @@ export async function restablecerPassword(
     return { ok: false, error: 'No se pudo cambiar la contraseña. Inténtalo de nuevo.' };
   }
   log.info(`contraseña restablecida: ${data.user.id.slice(0, 8)}`);
-  return { ok: true };
+  const entrada = await loginUser({ email: data.user.email, password });
+  return entrada.ok ? { ok: true, token: entrada.token, refreshToken: entrada.refreshToken } : { ok: true };
 }

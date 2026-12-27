@@ -111,7 +111,7 @@ function fail(mensajeCrudo) {
  * y meterlo en el Radar sin cambiar nada lo dejaría igual de fuera la próxima vez.
  * Peor aún, el enlace del correo se quedaría siendo la única llave de la cuenta.
  *
- * El token NO se guarda como sesión hasta que la contraseña esté cambiada.
+ * El token del enlace NO se guarda nunca como sesión: solo sirve para cambiarla.
  */
 function pedirContrasenaNueva(tokenRecuperacion) {
   document.getElementById('spinner').style.display = 'none';
@@ -144,13 +144,17 @@ function pedirContrasenaNueva(tokenRecuperacion) {
         return;
       }
       // Cambiada: ahora sí se guarda la sesión y entra, sin obligarle a escribir
-      // otra vez la contraseña que acaba de elegir.
-      aviso.textContent = 'Listo. Entrando…';
+      // otra vez la contraseña que acaba de elegir. La que vale es la que devuelve
+      // el servidor: cambiarla cerró todas las demás, también la de este enlace.
+      aviso.textContent = data.token ? 'Listo. Entrando…' : 'Contraseña guardada. Ya puedes entrar con ella.';
       aviso.className = 'aviso ok';
-      localStorage.setItem('radar_token', tokenRecuperacion);
-      const refresh = params.get('refresh_token');
-      if (refresh) localStorage.setItem('radar_refresh', refresh);
       history.replaceState(null, '', '/auth/callback');
+      if (!data.token) {
+        location.replace('/login');
+        return;
+      }
+      localStorage.setItem('radar_token', data.token);
+      localStorage.setItem('radar_refresh', data.refreshToken);
       location.replace('/');
     } catch {
       aviso.textContent = 'Se cortó la conexión. Inténtalo de nuevo.';
