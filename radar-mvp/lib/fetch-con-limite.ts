@@ -23,3 +23,6 @@ export function fetchConLimite(ms: number, servicio: string): typeof fetch {
     return fetch(entrada, { ...opciones, signal: corte.signal });
   };
 }
+
+/** Para mandar correos. Quince segundos: a veces hay una persona esperando en pantalla. */
+export const fetchDeCorreo = fetchConLimite(15_000, 'El proveedor de correo');

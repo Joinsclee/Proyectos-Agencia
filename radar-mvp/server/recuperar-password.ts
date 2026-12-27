@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { supabase, authClient } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
+import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 
 const log = createLogger('recuperar');
 
@@ -124,7 +125,7 @@ export function proveedorExterno(user: { identities?: Array<{ provider?: string 
 
 async function enviarCorreoDeCuentaExterna(destino: string, proveedor: string): Promise<void> {
   const url = `${env.APP_BASE_URL.replace(/\/$/, '')}/login`;
-  const response = await fetch('https://api.resend.com/emails', {
+  const response = await fetchDeCorreo('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -154,7 +155,7 @@ async function enviarCorreoDeCuentaExterna(destino: string, proveedor: string): 
 }
 
 async function enviarCorreoDeRecuperacion(destino: string, enlace: string): Promise<void> {
-  const response = await fetch('https://api.resend.com/emails', {
+  const response = await fetchDeCorreo('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${env.RESEND_API_KEY}`,

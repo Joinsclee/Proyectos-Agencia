@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { inicioDeLaUltimaCorrida } from '../lib/calendario.js';
 import { env } from '../lib/env.js';
+import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import {
@@ -484,7 +486,32 @@ export function alertMatchSince(alert: RadarAlert, includeExistingMatches = fals
   return Number.isFinite(Date.parse(since)) ? since : null;
 }
 
-async function alertMatches(alert: RadarAlert, includeExistingMatches = false): Promise<AlertMatch[]> {
+/**
+ * Hasta cuándo puede darse por revisado lo que ha entrado: hasta que empezó el motor.
+ *
+ * Lo que llegó después puede no tener descuento todavía. La ventana se cerraba a la
+ * hora del envío y esas fichas no se avisaban nunca: ni esa semana, por no estar
+ * valoradas, ni la siguiente, por ser ya antiguas.
+ */
+async function valoradoHasta(): Promise<Date> {
+  const { data, error } = await supabase
+    .from('radar_cron_jobs')
+    .select('ultima_corrida,duracion_seg')
+    .eq('nombre', 'motor')
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo leer hasta dónde ha valorado el motor: ${error.message}`);
+  const hasta = data && inicioDeLaUltimaCorrida(data);
+  if (!hasta) throw new Error('El motor no ha valorado nada todavía: no hay de qué avisar');
+  return hasta;
+}
+
+/** Dónde queda la ventana del aviso. Nunca hacia atrás: repetiría lo ya avisado. */
+function revisadoHasta(alert: RadarAlert, hasta: Date): string {
+  const antes = Date.parse(alertMatchSince(alert) ?? '') || 0;
+  return new Date(Math.max(antes, hasta.getTime())).toISOString();
+}
+
+async function alertMatches(alert: RadarAlert, includeExistingMatches = false, hasta?: Date): Promise<AlertMatch[]> {
   let query = supabase
     .from('inmuebles')
     .select('id,source,type,city,zone,address,price,discount_pct,area_m2,image_url,source_url')
@@ -502,6 +529,7 @@ async function alertMatches(alert: RadarAlert, includeExistingMatches = false): 
   if (alert.budget) query = query.lte('price', Number(alert.budget) * 1_000_000);
   const since = alertMatchSince(alert, includeExistingMatches);
   if (since) query = query.gte('first_seen_at', since);
+  if (hasta) query = query.lt('first_seen_at', hasta.toISOString());
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return (data ?? []) as AlertMatch[];
@@ -532,7 +560,7 @@ async function sendDigest(
   idempotencyKey: string,
 ) {
   if (!env.RESEND_API_KEY || !env.ALERTS_FROM_EMAIL) return false;
-  const response = await fetch('https://api.resend.com/emails', {
+  const response = await fetchDeCorreo('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${env.RESEND_API_KEY}`,
@@ -566,6 +594,7 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
     };
   }
 
+  const hasta = await valoradoHasta();
   let scannedUsers = 0;
   let dueAlerts = 0;
   let sent = 0;
@@ -605,7 +634,7 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
         const attemptedAt = now.toISOString();
         let matchCount = 0;
         try {
-          const matches = await alertMatches(alert, Boolean(canary));
+          const matches = await alertMatches(alert, Boolean(canary), hasta);
           matchCount = matches.length;
           let delivery: RadarDeliveryRecord;
           if (matches.length) {
@@ -640,7 +669,7 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
             };
             noMatches += 1;
           }
-          alert.lastCheckedAt = attemptedAt;
+          alert.lastCheckedAt = revisadoHasta(alert, hasta);
           alert.lastMatchCount = matches.length;
           alert.consecutiveFailures = 0;
           delete alert.nextRetryAt;
@@ -680,7 +709,7 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
           if (!jefa || jefa === alert.id) continue;
           const r = resultados.get(jefa);
           if (!r) continue;
-          alert.lastCheckedAt = r.attemptedAt;
+          alert.lastCheckedAt = revisadoHasta(alert, hasta);
           alert.lastMatchCount = r.matchCount;
           if (r.enviada) alert.lastSentAt = r.attemptedAt;
           alert.lastDeliveryStatus = r.enviada ? 'sent' : 'no_matches';
