@@ -580,6 +580,40 @@ async function sendDigest(
   return { sent: true as const, providerMessageId: result.id };
 }
 
+/** Lo que decide el envío. El resto del aviso —ciudad, presupuesto, si está activo— es de su dueño. */
+const CAMPOS_DEL_ENVIO = [
+  'lastCheckedAt', 'lastSentAt', 'lastMatchCount', 'lastDeliveryStatus',
+  'consecutiveFailures', 'nextRetryAt', 'lastError',
+] as const satisfies ReadonlyArray<keyof RadarAlert>;
+
+/**
+ * Anota lo que pasó con los avisos sin deshacer lo que la persona hizo mientras salían.
+ *
+ * Entre leer la cuenta y mandar el último correo pasan minutos. Se vuelve a leer antes
+ * de escribir: un aviso borrado no regresa y uno cambiado conserva su cambio. Si esa
+ * lectura falla vale la del principio, porque no anotarlo repetiría el correo.
+ */
+async function anotarEnvios(
+  user: { id: string; user_metadata: Record<string, unknown> },
+  revisados: RadarAlert[],
+  entregas: RadarDeliveryRecord[],
+) {
+  const { data } = await supabase.auth.admin.getUserById(user.id);
+  const metadata = (data.user ?? user).user_metadata;
+  const tratados = new Set(entregas.map((entrega) => entrega.alertId));
+  const alerts = readAlerts(metadata).map((alert): RadarAlert => {
+    const revisado = tratados.has(alert.id) && revisados.find(({ id }) => id === alert.id);
+    if (!revisado) return alert;
+    return { ...alert, ...Object.fromEntries(CAMPOS_DEL_ENVIO.map((campo) => [campo, revisado[campo]])) };
+  });
+  return supabase.auth.admin.updateUserById(user.id, {
+    user_metadata: {
+      radar_alerts: alerts,
+      radar_alert_deliveries: [...entregas, ...readDeliveryHistory(metadata)].slice(0, 50),
+    },
+  });
+}
+
 export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchCanary) {
   if (!emailDeliveryReady()) {
     return {
@@ -612,10 +646,8 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
       if (canary && (user.email ?? '').trim().toLowerCase() !== canary.email) continue;
       scannedUsers += 1;
       if (canary) targetFound = true;
-      const metadata = { ...(user.user_metadata ?? {}) };
-      const alerts = readAlerts(metadata);
-      const deliveries = readDeliveryHistory(metadata);
-      let changed = false;
+      const alerts = readAlerts(user.user_metadata);
+      const deliveries: RadarDeliveryRecord[] = [];
       // Quién manda en cada grupo de alertas gemelas. En modo canario no se
       // agrupa: ahí se prueba UNA alerta concreta por su id, y saltársela porque
       // tiene una hermana sería contestar sobre otra cosa.
@@ -675,7 +707,6 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
           delete alert.nextRetryAt;
           delete alert.lastError;
           deliveries.unshift(delivery);
-          changed = true;
           resultados.set(alert.id, { attemptedAt, matchCount: matches.length, enviada: matches.length > 0 });
         } catch (alertError) {
           const errorMessage = (alertError instanceof Error ? alertError.message : String(alertError)).slice(0, 500);
@@ -694,7 +725,6 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
             error: errorMessage,
             retryAt,
           });
-          changed = true;
           failed += 1;
           errors.push(`${user.id.slice(0, 8)}:${alert.id.slice(0, 8)} ${errorMessage}`);
         }
@@ -723,17 +753,10 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
             status: r.enviada ? 'sent' : 'no_matches',
             matchCount: r.matchCount,
           });
-          changed = true;
         }
       }
-      if (changed) {
-        const { error: updateError } = await supabase.auth.admin.updateUserById(user.id, {
-          user_metadata: {
-            ...metadata,
-            radar_alerts: alerts,
-            radar_alert_deliveries: deliveries.slice(0, 50),
-          },
-        });
+      if (deliveries.length) {
+        const { error: updateError } = await anotarEnvios(user, alerts, deliveries);
         if (updateError) errors.push(`${user.id.slice(0, 8)} metadata ${updateError.message}`);
       }
       if (canary) break;

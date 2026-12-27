@@ -107,8 +107,8 @@ async function adminUser(userId: string) {
  */
 async function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata) {
   const user = await adminUser(userId);
-  const bolsa = updater(metadatosDeCuenta(user) as Metadata);
-  const { userMetadata, appMetadata } = separarMetadatos(bolsa, user.app_metadata);
+  const antes = metadatosDeCuenta(user) as Metadata;
+  const { userMetadata, appMetadata } = separarMetadatos(antes, updater(structuredClone(antes)));
   const { data, error } = await supabase.auth.admin.updateUserById(userId, {
     user_metadata: userMetadata,
     app_metadata: appMetadata,

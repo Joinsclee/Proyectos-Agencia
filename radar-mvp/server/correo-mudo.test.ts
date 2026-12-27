@@ -33,6 +33,7 @@ const base = createServer(async (req, res) => {
   if (pathname === '/rest/v1/radar_cron_jobs') respuesta = [{ ultima_corrida: '2026-12-23T10:00:00.000Z', duracion_seg: 3_600 }];
   if (pathname === '/rest/v1/inmuebles') respuesta = [{ id: 'ficha-1', source: 'fincaraiz', type: 'house', city: 'bogota', price: 1, discount_pct: 20 }];
   if (pathname === '/auth/v1/admin/users') respuesta = { users: [persona] };
+  if (pathname === `/auth/v1/admin/users/${persona.id}`) respuesta = persona;
   if (pathname === '/auth/v1/admin/generate_link') respuesta = { ...persona, action_link: 'https://ejemplo.test/enlace' };
   if (req.method === 'PUT') {
     persona = { ...persona, ...JSON.parse(cuerpo) };

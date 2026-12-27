@@ -117,7 +117,8 @@ export async function toggleFavorite(userId: string, kind: FavKind, id: string):
     ? cur.filter((f) => keyOf(f) !== target)
     : [{ kind, id, at: new Date().toISOString() }, ...cur].slice(0, MAX_FAVS);
   const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
-    user_metadata: { ...(data.user.user_metadata ?? {}), favorites: next },
+    // Solo esta clave: mandar las demás desharía lo que se haya guardado desde la lectura.
+    user_metadata: { favorites: next },
   });
   if (upErr) throw new Error(upErr.message);
   return { favorited: !exists, favorites: next };

@@ -40,6 +40,7 @@ const base = createServer(async (req, res) => {
       .map((f) => ({ id: f.zone, source: 'fincaraiz', type: 'apartment', city: 'bogota', zone: f.zone, price: 300_000_000, discount_pct: 20 }));
   }
   if (url.pathname === '/auth/v1/admin/users') respuesta = { users: [persona] };
+  if (url.pathname === `/auth/v1/admin/users/${persona.id}`) respuesta = persona;
   if (req.method === 'PUT') {
     persona = { ...persona, ...JSON.parse(cuerpo) };
     respuesta = persona;

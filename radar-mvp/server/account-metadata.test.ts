@@ -62,35 +62,23 @@ test('cuenta: no hay respaldo al valor viejo de user_metadata', () => {
   assert.equal(vista.plan, undefined);
 });
 
-test('cuenta: separar devuelve cada campo a su bolsa', () => {
-  const { userMetadata, appMetadata } = separarMetadatos(
-    { name: 'Ana', favorites: [{ kind: 'banco', id: '1' }], plan: 'pro', role: 'admin' },
-    { provider: 'email', providers: ['email'] },
-  );
-  assert.deepEqual(Object.keys(userMetadata).sort(), ['favorites', 'name']);
-  assert.equal(appMetadata.plan, 'pro');
-  assert.equal(appMetadata.role, 'admin');
-  assert.equal(appMetadata.provider, 'email', 'no se pisan las claves de Supabase');
+test('cuenta: cada cambio va a su bolsa, y lo que no cambió no se manda', () => {
+  const antes = { name: 'Ana', radar_preferences: { city: 'Bogotá' }, plan: 'free', role: 'user' };
+  const despues = { name: 'Ana', radar_preferences: { city: 'Cali' }, plan: 'pro', role: 'user' };
+
+  assert.deepEqual(separarMetadatos(antes, despues), {
+    userMetadata: { radar_preferences: { city: 'Cali' } },
+    appMetadata: { plan: 'pro' },
+  });
 });
 
-test('cuenta: separar borra de app_metadata lo que el updater quitó', () => {
-  const { appMetadata } = separarMetadatos(
-    { name: 'Ana' },
-    { provider: 'email', plan: 'pro', subscription_status: 'active' },
-  );
-  assert.equal(appMetadata.plan, undefined);
-  assert.equal(appMetadata.subscription_status, undefined);
-  assert.equal(appMetadata.provider, 'email');
-});
+test('cuenta: lo que se quita viaja como `null`, que es como Supabase lo borra', () => {
+  const antes = { name: 'Ana', plan: 'pro', subscription_status: 'active' };
 
-test('cuenta: ida y vuelta conserva los valores del servidor', () => {
-  const original = {
-    user_metadata: { name: 'Ana', radar_preferences: { city: 'Bogotá' } },
-    app_metadata: { provider: 'email', plan: 'pro', subscription_status: 'active' },
-  };
-  const vista = metadatosDeCuenta(original);
-  const { userMetadata, appMetadata } = separarMetadatos(vista, original.app_metadata);
-  assert.deepEqual(metadatosDeCuenta({ user_metadata: userMetadata, app_metadata: appMetadata }), vista);
+  assert.deepEqual(separarMetadatos(antes, { subscription_status: 'active' }), {
+    userMetadata: { name: null },
+    appMetadata: { plan: null },
+  });
 });
 
 test('cuenta: se detectan los privilegios que quedan en la bolsa del usuario', () => {
