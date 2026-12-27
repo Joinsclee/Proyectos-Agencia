@@ -54,6 +54,7 @@ import { buscarParaAsistente, olvidarBusqueda, tomarBusqueda } from './asistente
 import { parseHito } from './bienvenida.js';
 import { auditoriaHabilitada, detalleDeComparables } from './comparables-detalle.js';
 import { esWord, textoDeWord } from './asistente-word.js';
+import { CUERPO_CORRIENTE, pedirSitio, pesoDeclarado, siSeVa } from './adjuntos-en-curso.js';
 import { getUserFromToken, listFavorites, toggleFavorite, favoriteProperties, propiedadesPorReferencia } from './favorites.js';
 import {
   activarPlanDemo,
@@ -234,6 +235,13 @@ export async function readJsonBody(
  * que es de sobra para lo que mandan las demás rutas.
  */
 const MAX_CUERPO_ASISTENTE = 16 * 1024 * 1024;
+
+const ADJUNTAR_REQUIERE_PLAN = {
+  ok: false,
+  motivo: 'adjunto_requiere_plan',
+  error: 'Adjuntar documentos e imágenes es parte del plan completo. '
+    + 'Puedes preguntarme lo que necesites escribiéndolo.',
+};
 
 /**
  * Compara dos secretos sin filtrar cuál era por el tiempo que tarda en fallar.
@@ -680,7 +688,20 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           // se comería las 30 del mes en un minuto y el usuario ni se enteraría.
           if (rateLimited(res, `asistente:${user.id}`, { limit: 30, windowMs: 60 * 60 * 1000 })) return;
 
-          const cuerpo = (await readJsonBody(req, MAX_CUERPO_ASISTENTE)) as Record<string, unknown>;
+          // Un adjunto pesa: si no puede adjuntar o no queda sitio, se dice antes de leerlo.
+          const peso = pesoDeclarado(req);
+          const conPlan = puedeAdjuntar(planDe(user));
+          const pesado = peso === null ? conPlan : peso > CUERPO_CORRIENTE;
+          if (pesado && !conPlan) return sendJSON(res, 403, ADJUNTAR_REQUIERE_PLAN);
+          const ocuparSitio = (): boolean => {
+            const sitio = pedirSitio(user.id, res);
+            if (!sitio.ok) sendJSON(res, 429, sitio);
+            return sitio.ok;
+          };
+          if (pesado && !ocuparSitio()) return;
+          const abandono = siSeVa(res);
+
+          const cuerpo = (await readJsonBody(req, pesado ? MAX_CUERPO_ASISTENTE : CUERPO_CORRIENTE)) as Record<string, unknown>;
           const pregunta = String(cuerpo.pregunta ?? '').trim();
           if (!pregunta) return sendJSON(res, 400, { ok: false, error: 'Escribe una pregunta.' });
           if (pregunta.length > 4_000) {
@@ -695,14 +716,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
             // ventana de contexto de cada turno siguiente, así que cuesta varias
             // veces lo que una pregunta suelta. Se comprueba aquí y no solo en la
             // interfaz: quien quiera saltárselo solo tiene que llamar a la ruta.
-            if (!puedeAdjuntar(planDe(user))) {
-              return sendJSON(res, 403, {
-                ok: false,
-                motivo: 'adjunto_requiere_plan',
-                error: 'Adjuntar documentos e imágenes es parte del plan completo. '
-                  + 'Puedes preguntarme lo que necesites escribiéndolo.',
-              });
-            }
+            if (!conPlan) return sendJSON(res, 403, ADJUNTAR_REQUIERE_PLAN);
+            if (!pesado && !ocuparSitio()) return;
             const a = cuerpo.adjunto as Record<string, unknown>;
             const nombre = String(a.nombre ?? '');
             const base64 = String(a.base64 ?? '');
@@ -720,7 +735,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
             // cupo: un documento que no se puede leer no puede costarle al usuario
             // una de sus consultas del mes.
             if (esWord(nombre)) {
-              const w = await textoDeWord(base64, nombre);
+              const w = await textoDeWord(base64, nombre, { abandono });
               if (!w.ok) return sendJSON(res, 400, { ok: false, error: w.error });
               adjunto = {
                 nombre,
@@ -748,7 +763,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           // no, una pregunta que no busca nada («¿y los impuestos?») heredaría los
           // filtros de la anterior y la pantalla se movería sola.
           olvidarBusqueda(user.id);
-          const r = await preguntarAlAsistente({ pregunta, sessionId: user.id, adjunto });
+          const r = await preguntarAlAsistente({ pregunta, sessionId: user.id, adjunto }, adjunto && abandono);
           // Si durante esta pregunta el agente buscó, la app aplica esa búsqueda:
           // filtros puestos, pestaña correcta y listado cargado. El chat lo cuenta,
           // no lo lista. Ver el bloque de acciones en `asistente-busqueda.ts`.

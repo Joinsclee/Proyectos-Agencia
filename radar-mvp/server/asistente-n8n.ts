@@ -47,8 +47,10 @@ export type RespuestaAsistente =
  * llamarse `output` o alguno de sus alias. Se aceptan todos porque n8n cambia la
  * forma según por qué rama del workflow salió, y una respuesta buena que no
  * sabemos leer se ve igual que un fallo.
+ *
+ * `abandono` corta la espera si ya no hay nadie al otro lado.
  */
-export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise<RespuestaAsistente> {
+export async function preguntarAlAsistente(peticion: PeticionAsistente, abandono?: AbortSignal): Promise<RespuestaAsistente> {
   if (!env.RADAR_ASISTENTE_WEBHOOK || !env.RADAR_ASISTENTE_SECRETO) {
     return { ok: false, error: 'El asistente no está disponible en este momento.' };
   }
@@ -62,7 +64,7 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise
         // Con esto n8n sabe que llama el Radar, y rechaza al resto sin ejecutar nada.
         'x-radar-asistente': env.RADAR_ASISTENTE_SECRETO,
       },
-      signal: control.signal,
+      signal: abandono ? AbortSignal.any([control.signal, abandono]) : control.signal,
       body: JSON.stringify({
         pregunta: peticion.pregunta,
         sessionId: peticion.sessionId,

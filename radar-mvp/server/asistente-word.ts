@@ -50,6 +50,11 @@ const LIMITES = {
   caracteres: 400_000,
 };
 
+type Opciones = Partial<typeof LIMITES> & {
+  /** Se dispara si quien mandó el archivo se va: ni se lee ni se guarda más. */
+  abandono?: AbortSignal;
+};
+
 /**
  * Saca el texto de un `.docx`.
  *
@@ -62,7 +67,7 @@ const LIMITES = {
 export async function textoDeWord(
   base64: string,
   nombre: string,
-  limites: Partial<typeof LIMITES> = {},
+  { abandono, ...limites }: Opciones = {},
 ): Promise<ResultadoWord> {
   let buffer: Buffer;
   try {
@@ -73,7 +78,7 @@ export async function textoDeWord(
   if (!buffer.length) return { ok: false, error: 'El archivo llegó vacío. Vuelve a intentarlo.' };
 
   try {
-    const texto = await enSuTurno(() => leerAparte(buffer, { ...LIMITES, ...limites }));
+    const texto = await enSuTurno(() => leerAparte(buffer, { ...LIMITES, ...limites }, abandono), abandono);
     if (!texto) {
       // Un Word que solo tiene imágenes dentro. No es un error del sistema, así
       // que se explica en vez de fallar.
@@ -111,14 +116,28 @@ const LECTOR = fileURLToPath(new URL('./leer-word.mjs', import.meta.url));
 const SALIDA_DEMASIADO_GRANDE = 3;
 
 /** De uno en uno: varios a la vez sumarían sus topes de memoria. */
-let turno: Promise<unknown> = Promise.resolve();
-function enSuTurno<T>(tarea: () => Promise<T>): Promise<T> {
-  const mia = turno.then(tarea);
-  turno = mia.catch(() => {});
-  return mia;
+let ultimo: Promise<void> = Promise.resolve();
+async function enSuTurno<T>(tarea: () => Promise<T>, abandono?: AbortSignal): Promise<T> {
+  const elDeAntes = ultimo;
+  let pasarElTurno = (): void => {};
+  ultimo = new Promise((resolver) => { pasarElTurno = resolver; });
+  try {
+    await (abandono ? Promise.race([elDeAntes, alIrse(abandono)]) : elDeAntes);
+    return await tarea();
+  } finally {
+    // Quien se va antes de su turno no se lo salta al siguiente: aún va detrás del de antes.
+    void elDeAntes.then(pasarElTurno);
+  }
 }
 
-function leerAparte(word: Buffer, limites: typeof LIMITES): Promise<string> {
+function alIrse(abandono: AbortSignal): Promise<never> {
+  return new Promise((_, rechazar) => {
+    if (abandono.aborted) rechazar(abandono.reason);
+    abandono.addEventListener('abort', () => rechazar(abandono.reason), { once: true });
+  });
+}
+
+function leerAparte(word: Buffer, limites: typeof LIMITES, abandono?: AbortSignal): Promise<string> {
   return new Promise((resolver, rechazar) => {
     const lector = execFile(process.execPath, [
       `--max-old-space-size=${limites.memoriaMb}`, LECTOR,
@@ -128,8 +147,10 @@ function leerAparte(word: Buffer, limites: typeof LIMITES): Promise<string> {
       timeout: limites.plazoMs,
       killSignal: 'SIGKILL',
       maxBuffer: limites.caracteres * 4,
+      signal: abandono,
     }, (fallo, texto, avisos) => {
       if (!fallo) return resolver(texto);
+      if (abandono?.aborted) return rechazar(abandono.reason);
       // Quedarse sin tiempo o sin memoria lo mata con una señal; no caber, con su código.
       if (fallo.signal || fallo.code === SALIDA_DEMASIADO_GRANDE) {
         return rechazar(new DemasiadoGrande(`no cabe (${fallo.signal ?? 'por tamaño'})`));

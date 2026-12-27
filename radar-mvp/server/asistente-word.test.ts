@@ -82,6 +82,38 @@ test('más texto del que cabe en una pregunta se dice, no se manda', async () =>
   assert.match(noCabe.ok ? 'lo leyó' : noCabe.error, /demasiado grande/);
 });
 
+test('quien se va mientras espera su turno suelta el archivo en el acto, y el siguiente entra', async () => {
+  const largo = await wordCon(PARRAFO.repeat(Math.ceil((5 * MB) / PARRAFO.length)));
+  const corto = await wordCon(PARRAFO);
+  const seVa = new AbortController();
+  const terminados: string[] = [];
+  const anotar = (quien: string) => (r: Awaited<ReturnType<typeof leer>>) => { terminados.push(`${quien} ${r.ok}`); };
+
+  const lecturas = [
+    leer(largo).then(anotar('el primero')),
+    leer(corto, { abandono: seVa.signal }).then(anotar('quien se va')),
+    leer(corto).then(anotar('el siguiente')),
+  ];
+  seVa.abort();
+  await Promise.all(lecturas);
+
+  assert.deepEqual(terminados, ['quien se va false', 'el primero true', 'el siguiente true']);
+});
+
+test('si quien lo mandó se va a media lectura, se deja de leer', async () => {
+  const largo = await wordCon(PARRAFO.repeat(Math.ceil((5 * MB) / PARRAFO.length)));
+  const seVa = new AbortController();
+  const leyendo = () => process.getActiveResourcesInfo().filter((r) => r === 'ProcessWrap').length;
+
+  const lectura = leer(largo, { abandono: seVa.signal });
+  while (!leyendo()) await new Promise((seguir) => { setTimeout(seguir, 5); });
+  seVa.abort();
+
+  assert.equal((await lectura).ok, false);
+  await new Promise((seguir) => { setTimeout(seguir, 50); });
+  assert.equal(leyendo(), 0);
+});
+
 test('se leen de uno en uno', async () => {
   const word = await wordCon(PARRAFO);
   let aLaVez = 0;
