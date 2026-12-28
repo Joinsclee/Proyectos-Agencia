@@ -1501,7 +1501,10 @@ const LISTAS = {
   },
 };
 
-/** Lo mismo que las guarda el servidor. El panel se rearma varias veces por visita. */
+/**
+ * Lo mismo que las guarda el servidor. El panel se rearma varias veces por visita.
+ * Las de Bancos el servidor no las guarda, y aquí solo valen para una visita: ver `activarPestana`.
+ */
 const LISTA_VALE_MS = 10 * 60_000;
 const listasPedidas = new Map();
 function pedirLista(ruta) {
@@ -5255,6 +5258,8 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
   aplicarVistaDePestana();
   setFiltersOpen(false);
   renderLeyenda();
+  // Las fichas de cada banco se leen en cada visita, como en el servidor: tienen que cuadrar con el listado.
+  if (tab === 'bancos') listasPedidas.delete(facetas(tab));
   buildFilters();
   // Mi Radar propone y lo que ya se había elegido manda.
   if (tab === 'portal' && !radarPrefsYaAplicadas) ponerRadar();

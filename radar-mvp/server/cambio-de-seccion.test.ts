@@ -40,6 +40,23 @@ test('cada sección ofrece lo suyo al llegar sus listas', async () => {
   assert.deepEqual(seOfrece('f-bank'), ['Todos los demandantes', 'Solo bancos (todos)', 'Banco de ejemplo (3)']);
 });
 
+test('al volver a Bancos, cada banco dice las fichas que tiene ahora', async () => {
+  let fichas = 6;
+  const p = await abrirPanel({
+    seccion: () => Response.json({ cities: ['cali'], types: ['house'], banks: [{ source: 'bbva', count: fichas }] }),
+  });
+  await p.ir('bancos');
+  await p.ir('portal');
+  fichas = 2;
+  await p.ir('bancos');
+  // Decía «bbva (6)» y al elegirlo salían dos.
+  assert.equal(p.lista('f-bank').options.at(-1)?.textContent, 'bbva (2)');
+
+  // Las de Portales no llevan cifras: con las que ya se tienen basta.
+  await p.ir('portal');
+  assert.deepEqual(p.listasPedidas, ['bancos', 'portal', 'bancos']);
+});
+
 test('si las listas se caen lo dicen, lo demás sigue filtrando y la búsqueda siguiente las recupera', async () => {
   let caida = true;
   const p = await abrirPanel({ seccion: () => (caida ? paginaDeError() : conCiudades('medellin')) });
