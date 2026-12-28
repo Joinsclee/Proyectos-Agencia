@@ -325,8 +325,33 @@ async function syncGuestFavorites() {
     showToast('Tus guardados de este dispositivo ya están sincronizados.');
   }
 }
+/**
+ * Junta lo que se guardó aquí antes de entrar con lo que ya tenía la cuenta. Si chocan, manda
+ * la cuenta: lo de aquí puede ser de otra persona. Dice si se puede sincronizar.
+ */
+async function sumarLaCuenta() {
+  const response = await fetchConSesion('/api/account', { headers: authHeaders() });
+  if (!response.ok) return false;
+  const { account } = await response.json();
+  const deAntes = [...savedSimulations];
+  savedSimulations.clear();
+  account.simulations.forEach((item) => savedSimulations.set(String(item.key), item));
+  deAntes.forEach(([key, item]) => { if (!savedSimulations.has(key)) savedSimulations.set(key, item); });
+  persistSimulations();
+  if (account.preferences) {
+    radarPreferences = normalizeRadarPreferences(account.preferences);
+    writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
+  }
+  if (account.alerts[0]) {
+    radarAlertDraft = { ...account.alerts[0], status: 'active' };
+    persistRadarAlert();
+  }
+  RadarSesion.yaSumado();
+  return true;
+}
 async function syncAccountContext() {
   if (!auth.token) return;
+  if (RadarSesion.porSumar() && !await sumarLaCuenta()) return;
   const response = await fetchConSesion('/api/account/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },

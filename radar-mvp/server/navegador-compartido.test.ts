@@ -13,9 +13,19 @@ import vm from 'node:vm';
 
 const leer = (archivo: string) => readFile(new URL(`./public/${archivo}`, import.meta.url), 'utf8');
 const [app, sesion] = await Promise.all([leer('app.js'), leer('sesion.js')]);
+const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
 const PAGINAS = {
   'la aplicación': {
-    guion: `${sesion}\n${app.slice(app.indexOf('async function renovarSesion'), app.indexOf('async function initAuth'))}`,
+    guion: [
+      sesion,
+      trozo('const GUEST_FAVS_KEY', '/** Debe coincidir con CUPO_MENSUAL_FREE'),
+      trozo('function readStoredJson', 'const favSet = new Set('),
+      trozo('async function renovarSesion', 'async function initAuth'),
+      trozo('async function sumarLaCuenta', '/**\n * La bienvenida de una cuenta nueva.'),
+      trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
+      trozo('function persistRadarAlert', 'function prepareRadarAlert'),
+      trozo('function persistSimulations', '/**\n * La lista de simulaciones guardadas'),
+    ].join('\n'),
     pedir: 'fetchConSesion',
   },
   'las demás páginas': { guion: sesion, pedir: 'RadarSesion.fetch' },
@@ -28,7 +38,7 @@ const tokenDe = (persona: string, vuelta = 1) =>
   ['e30', Buffer.from(JSON.stringify({ sub: persona, vuelta, name: 'Íñigo Ñáñez' })).toString('base64url'), 'firma'].join('.');
 const sesionDe = (persona: string, vuelta = 1) => ({ radar_token: tokenDe(persona, vuelta), radar_refresh: `refresco-${persona}-${vuelta}` });
 
-type Contestar = (url: string, opciones?: { headers?: Record<string, string> }) => Response | Promise<Response>;
+type Contestar = (url: string, opciones?: { headers?: Record<string, string>; body?: string }) => Response | Promise<Response>;
 
 /** Un navegador: un almacenamiento y las pestañas que lo comparten. */
 function navegador(inicial: Record<string, string>) {
@@ -55,13 +65,13 @@ function navegador(inicial: Record<string, string>) {
         localStorage, atob, fetch: async (url: string, opciones?: object) => contestar(url, opciones),
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
-        auth: { token: localStorage.getItem('radar_token'), user: null },
-        renderAuthBar() {}, showToast() {},
+        renderAuthBar() {}, showToast() {}, darLaBienvenidaSiHaceFalta() {},
       });
       vm.runInContext('window = globalThis; authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` } : {});', contexto);
       vm.runInContext(PAGINAS[donde].guion, contexto);
       return {
         pedir: vm.runInContext(`(url) => ${PAGINAS[donde].pedir}(url)`, contexto) as (url: string) => Promise<Response>,
+        sincronizar: () => vm.runInContext('syncAccountContext()', contexto) as Promise<void>,
         salir: () => vm.runInContext('RadarSesion.salir()', contexto),
         suceso: (tipo: string, e: object) => pestana.oyentes.filter(([t]) => t === tipo).forEach(([, f]) => f(e)),
         recargas: () => pestana.recargas,
@@ -198,16 +208,98 @@ test('si cambia la persona en otra pestaña, esta se vuelve a cargar; si solo se
 });
 
 test('volver atrás después de cerrar sesión no enseña la página de antes', () => {
-  const nav = navegador(sesionDe('ana'));
-  const cuenta = nav.abrir('las demás páginas');
-  cuenta.suceso('pageshow', { persisted: true });
-  assert.equal(cuenta.recargas(), 0);
-
   // El navegador guarda la página entera y la devuelve tal cual, sin haberle avisado de nada.
-  const otra = navegador(sesionDe('ana'));
-  const guardada = otra.abrir('las demás páginas');
-  otra.abrir('las demás páginas').salir();
-  const antes = guardada.recargas();
-  guardada.suceso('pageshow', { persisted: true });
-  assert.ok(guardada.recargas() > antes);
+  for (const desde of ['la misma página', 'otra pestaña']) {
+    const nav = navegador(sesionDe('ana'));
+    const cuenta = nav.abrir('las demás páginas');
+    cuenta.suceso('pageshow', { persisted: true });
+    assert.equal(cuenta.recargas(), 0);
+
+    (desde === 'otra pestaña' ? nav.abrir('las demás páginas') : cuenta).salir();
+    const antes = cuenta.recargas();
+    cuenta.suceso('pageshow', { persisted: true });
+
+    assert.ok(cuenta.recargas() > antes, `cerrando desde ${desde}`);
+  }
+});
+
+type Simulacion = { key: string; kind: string; id: string; base: number };
+interface Cuenta { preferences: { city: string } | null; simulations: Simulacion[]; alerts: Array<{ city: string }> }
+const simulacion = (id: string): Simulacion => ({ key: `banco:${id}`, kind: 'banco', id, base: 500 });
+const LO_DE_BETO = (): Cuenta => ({
+  preferences: { complete: true, city: 'bogota', budget: '900', type: [] } as Cuenta['preferences'],
+  simulations: [simulacion('9')],
+  alerts: [{ city: 'bogota' }],
+});
+
+/** Como la cuenta de verdad (`syncAccount`): lo que manda la página sustituye a lo que había. */
+const servidorCon = (cuenta: Cuenta): Contestar => (url, opciones) => {
+  if (url === '/api/account/sync') {
+    const { preferences, simulations, alertDraft } = JSON.parse(opciones!.body!);
+    if (preferences) cuenta.preferences = preferences;
+    if (simulations) cuenta.simulations = simulations;
+    if (alertDraft) cuenta.alerts = [alertDraft];
+  }
+  return Response.json({ ok: true, account: cuenta });
+};
+const claves = ({ simulations }: Cuenta) => simulations.map(({ key }) => key).sort();
+
+test('lo que había sin dueño se suma a la cuenta de quien entra, y no le quita nada', async () => {
+  const cuenta = LO_DE_BETO();
+  // La versión anterior no apuntaba de quién era: puede ser de Ana, que ya se fue.
+  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
+
+  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
+
+  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
+  assert.equal(cuenta.preferences!.city, 'bogota');
+  assert.deepEqual(cuenta.alerts.map(({ city }) => city), ['bogota']);
+  assert.equal(JSON.parse(nav.guardado().radar_simulations_v1).length, 2, 'y en el navegador se ven las dos');
+});
+
+test('quien crea su cuenta se lleva todo lo que preparó sin ella', async () => {
+  const cuenta: Cuenta = { preferences: null, simulations: [], alerts: [] };
+
+  await navegador({ ...LO_DE_ANA, ...sesionDe('ana') }).abrir('la aplicación', servidorCon(cuenta)).sincronizar();
+
+  assert.deepEqual(claves(cuenta), ['banco:1']);
+  assert.equal(cuenta.preferences!.city, 'cali');
+  assert.deepEqual(cuenta.alerts.map(({ city }) => city), ['cali']);
+});
+
+test('si la cuenta no se deja leer no se manda nada, y se suma la próxima vez', async () => {
+  const cuenta = LO_DE_BETO();
+  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
+  let falla = true;
+  const contestar: Contestar = (url, opciones) =>
+    (falla && url === '/api/account' ? Response.json({ ok: false }, { status: 503 }) : servidorCon(cuenta)(url, opciones));
+
+  await nav.abrir('la aplicación', contestar).sincronizar();
+  assert.deepEqual(claves(cuenta), ['banco:9']);
+
+  falla = false;
+  await nav.abrir('la aplicación', contestar).sincronizar();
+  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
+});
+
+test('una pestaña que se abrió antes de sumar tampoco pisa la cuenta', async () => {
+  const cuenta = LO_DE_BETO();
+  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
+  const [una, otra] = [nav.abrir('la aplicación', servidorCon(cuenta)), nav.abrir('la aplicación', servidorCon(cuenta))];
+
+  await una.sincronizar();
+  await otra.sincronizar();
+
+  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
+});
+
+test('una vez sumado, lo que se borra aquí se borra también de la cuenta', async () => {
+  const cuenta = LO_DE_BETO();
+  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
+  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
+
+  guardar(nav, { radar_simulations_v1: JSON.stringify([simulacion('9')]) });
+  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
+
+  assert.deepEqual(claves(cuenta), ['banco:9']);
 });

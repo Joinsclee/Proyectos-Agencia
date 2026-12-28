@@ -25,6 +25,8 @@
 
   /** De quién es lo personal que hay en este navegador. Sobrevive a la sesión, que puede caducar. */
   const DUENO = 'radar_dueno';
+  /** Está puesta mientras lo que se guardó aquí antes de entrar no se haya sumado a la cuenta. */
+  const POR_SUMAR = 'radar_por_sumar';
   /** Lo que cada persona va dejando aquí y la aplicación sube a su cuenta al entrar. */
   const LO_PERSONAL = [
     'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
@@ -43,24 +45,32 @@
     }
   }
 
-  /** Para quién se pintó esta página. */
-  let persona = personaDe(token());
+  /** Para quién se pintó esta página. Cerrar la sesión no lo cambia. */
+  const pintadaPara = personaDe(token());
+  /** De quién es la sesión con la que esta página pide las cosas. */
+  let persona = pintadaPara;
   const sigueSiendoSuya = () => personaDe(token()) === persona;
 
-  const olvidarLoPersonal = () => [...LO_PERSONAL, DUENO].forEach((clave) => localStorage.removeItem(clave));
+  const olvidarLoPersonal = () => [...LO_PERSONAL, DUENO, POR_SUMAR].forEach((clave) => localStorage.removeItem(clave));
 
   // Al cargar, antes de que nadie lea lo guardado. Sin dueño es de quien estuvo mirando sin
-  // cuenta, y pasa a quien entra: es lo que se le promete al registrarse.
+  // cuenta, y pasa a quien entra: es lo que se le promete al registrarse. Pero también puede
+  // ser de quien usó antes este navegador, así que se suma a su cuenta y no la sustituye.
+  let porSumar = false;
   if (persona) {
     const dueno = localStorage.getItem(DUENO);
     if (dueno && dueno !== persona) olvidarLoPersonal();
-    try { localStorage.setItem(DUENO, persona); } catch { /* almacenamiento lleno: la próxima vez */ }
+    porSumar = dueno ? localStorage.getItem(POR_SUMAR) === '1' : LO_PERSONAL.some((clave) => localStorage.getItem(clave));
+    try {
+      if (porSumar) localStorage.setItem(POR_SUMAR, '1');
+      localStorage.setItem(DUENO, persona);
+    } catch { /* almacenamiento lleno: la próxima vez */ }
   }
 
   // Alguien entró o salió desde otra pestaña, o el navegador devolvió esta página tal como
   // estaba al pulsar «atrás»: lo que enseña ya no es de quien está delante.
   window.addEventListener('storage', () => { if (!sigueSiendoSuya()) location.reload(); });
-  window.addEventListener('pageshow', (e) => { if (e.persisted && !sigueSiendoSuya()) location.reload(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && personaDe(token()) !== pintadaPara) location.reload(); });
 
   /** Ni la respuesta ni la petición de una persona valen para la sesión de otra. */
   function exigirQueSigaSiendoSuya() {
@@ -152,5 +162,10 @@
     return res;
   }
 
-  window.RadarSesion = { fetch: pedir, renovar, token, cerrar, salir };
+  window.RadarSesion = {
+    fetch: pedir, renovar, token, cerrar, salir,
+    /** ¿Hay algo de antes de entrar que todavía no está en la cuenta? Vale lo que había al cargar. */
+    porSumar: () => porSumar,
+    yaSumado() { porSumar = false; localStorage.removeItem(POR_SUMAR); },
+  };
 }());
