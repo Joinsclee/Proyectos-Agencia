@@ -14,13 +14,17 @@ import { after, beforeEach, test } from 'node:test';
 
 const RAIZ = 'https://bienesalalcancedetodos.davivienda.com';
 const APARTAMENTO = '/inmuebles-de-vivienda/apartamentos-000000123456';
+const LOCAL = '/inmuebles-comerciales/locales-000000654321';
+const enlace = (ruta: string) => `<a href="${ruta}">Ver inmueble</a>`;
 
 /** El listado que se queda sin contestar, y cómo quedó registrada la corrida. */
 let sinRespuesta = '';
 /** El listado, o la ficha, que el banco tapa con su aviso antifraude. Firecrawl lo entrega como si todo fuera bien. */
 let tapado = '';
-/** Cuántas fichas activas hay guardadas de cada listado. */
+/** Lo que enseña cada listado, y cuántas fichas suyas se vieron la última vez. */
+let listados: Record<string, string> = {};
 let guardadas: Record<string, number> = {};
+let baseContesta = true;
 let fichasEscritas: Array<{ source_id: string }> = [];
 let cierre: Record<string, unknown> = {};
 
@@ -44,7 +48,7 @@ const servicios = createServer(async (req, res) => {
       responder(200, { success: true, data: { html: '<h1>Mensaje antifraude</h1>', markdown: '', links: [], metadata: { statusCode: 403 } } });
       return;
     }
-    const html = cuerpo.url === `${RAIZ}/inmuebles-de-vivienda` ? `<a href="${APARTAMENTO}">Apartamento</a>` : '<p>Sin inmuebles</p>';
+    const html = listados[String(cuerpo.url).replace(RAIZ, '')] ?? '<p>Sin inmuebles</p>';
     responder(200, { success: true, data: { html, markdown: '', links: [], metadata: {} } });
     return;
   }
@@ -55,6 +59,7 @@ const servicios = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'PATCH') { cierre = cuerpo; responder(204); return; }
+  if (req.method === 'HEAD' && !baseContesta) { responder(400); return; }
   if (req.method === 'HEAD') {
     const listado = Object.keys(guardadas).find((l) => req.url!.includes(encodeURIComponent(l)) || decodeURIComponent(req.url!).includes(`.com${l}/`));
     res.writeHead(200, { 'Content-Range': `*/${listado ? guardadas[listado] : 0}` });
@@ -73,7 +78,10 @@ process.env.FIRECRAWL_API_URL = local;
 process.env.FIRECRAWL_API_KEY = 'fc-de-mentira';
 const { run } = await import('../davivienda/index.js');
 
-beforeEach(() => { sinRespuesta = ''; tapado = ''; guardadas = {}; fichasEscritas = []; cierre = {}; });
+beforeEach(() => {
+  sinRespuesta = ''; tapado = ''; guardadas = {}; baseContesta = true; fichasEscritas = []; cierre = {};
+  listados = { '/inmuebles-de-vivienda': enlace(APARTAMENTO) };
+});
 after(() => {
   servicios.closeAllConnections();
   servicios.close();
@@ -112,7 +120,36 @@ test('una sección que se queda a cero de golpe no se da por vendida entera', as
   const resultado = await run();
 
   assert.equal(resultado.incompleta, true);
-  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: .*ning/);
+  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: enseña 0 .*15/);
+});
+
+test('un destacado de otra sección no basta para dar por leída la que está en mantenimiento', async () => {
+  guardadas = { '/inmuebles-comerciales': 15 };
+  listados['/inmuebles-comerciales'] = `<p>Sección en mantenimiento</p>${enlace(APARTAMENTO)}`;
+
+  const resultado = await run();
+
+  assert.equal(resultado.incompleta, true);
+  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: enseña 0 .*15/);
+});
+
+test('si la base no dice cuántos tenía, se guarda lo leído y no se da de baja a nadie', async () => {
+  baseContesta = false;
+
+  const resultado = await run();
+
+  assert.equal(resultado.records_inserted, 1);
+  assert.equal(resultado.incompleta, true);
+});
+
+test('ni uno suyo suelto: tiene que enseñar al menos la mitad de lo que enseñaba', async () => {
+  listados['/inmuebles-comerciales'] = enlace(LOCAL) + enlace(LOCAL);
+
+  guardadas = { '/inmuebles-comerciales': 15 };
+  assert.equal((await run()).incompleta, true);
+
+  guardadas = { '/inmuebles-comerciales': 2 };
+  assert.equal((await run()).incompleta, false, 'vender uno de dos no es una avería');
 });
 
 test('una ficha que el banco no deja ver no se guarda con lo que se lea en su aviso', async () => {

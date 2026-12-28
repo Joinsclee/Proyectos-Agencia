@@ -119,25 +119,27 @@ IMPORTANTE:
 // ────────────────────────────────────────────────────────────
 type Candidata = { url: string; source_id: string; es_proyecto_nuevo: boolean };
 
-/** Cuánto se le guarda la duda a una sección que se quedó a cero: tres cargas semanales. */
+/** Cuánto se le guarda la duda a una sección que encoge de golpe: tres cargas semanales. */
 const DUDA_MS = 21 * 24 * 60 * 60 * 1000;
 
 /**
- * ¿Tenía inmuebles esta sección hace poco?
+ * Cuántos inmuebles de esta sección se vieron la última vez, o `null` si la base no contesta.
  *
- * Que de una semana a otra no quede ninguno suele ser un aviso de mantenimiento, no que se
- * haya vendido todo. Si sigue a cero pasada la duda, se acepta y sus fichas se dan de baja.
+ * Que de una semana a otra falte más de la mitad suele ser un aviso de mantenimiento o media
+ * página sin cargar (el 2026-12-16 enseñó 15 de 30), no que se hayan vendido. Si sigue igual
+ * pasada la duda, se acepta y sus fichas se dan de baja.
  */
-async function teniaInmuebles(path: string): Promise<boolean> {
+async function cuantosTenia(path: string): Promise<number | null> {
   const { count, error } = await supabase
     .from('inmuebles')
     .select('id', { count: 'exact', head: true })
     .eq('country_code', COUNTRY)
     .eq('source', SOURCE)
     .eq('is_active', true)
+    .eq('times_missed', 0)
     .gte('last_seen_at', new Date(Date.now() - DUDA_MS).toISOString())
     .like('source_url', `${BASE_URL}${path}/%`);
-  return Boolean(error) || (count ?? 0) > 0;
+  return error ? null : count ?? 0;
 }
 
 async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer: string[] }> {
@@ -162,8 +164,11 @@ async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer:
     const content = html ?? markdown ?? '';
     const matches = [...content.matchAll(DETAIL_URL_PATTERN)];
     log.debug(`${cat.path}: ${matches.length} URLs candidatas`);
-    if (matches.length === 0 && await teniaInmuebles(cat.path)) {
-      sinLeer.push(`listado ${cat.path}: no enseña ningún inmueble y hace poco sí`);
+    // Un destacado de otra sección no dice nada de esta.
+    const suyos = new Set(matches.filter(([ruta]) => ruta.toLowerCase().startsWith(`${cat.path}/`)).map((m) => m[2]));
+    const tenia = await cuantosTenia(cat.path);
+    if (tenia === null || suyos.size < tenia / 2) {
+      sinLeer.push(`listado ${cat.path}: enseña ${suyos.size} inmuebles y hace poco eran ${tenia ?? 'no se sabe cuántos'}`);
     }
 
     for (const m of matches) {
