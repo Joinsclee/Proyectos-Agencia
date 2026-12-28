@@ -131,6 +131,19 @@ test('el aviso de cookies deja ver el celular y no mueve la página', async () =
   }
 });
 
+/**
+ * Las primeras tarjetas tienen ya sus letras y sus fotos. En el celular una foto vertical estira su
+ * tarjeta al llegar y el navegador corrige la posición de la lista: si se mide antes, se compara con
+ * un sitio en el que ya no se está.
+ */
+async function esperarListaQuieta(page: import('playwright').Page, tarjetas: number) {
+  await page.waitForFunction((cuantas) => document.fonts.status === 'loaded'
+    && Array.from(document.querySelectorAll('#grid article.card')).slice(0, cuantas)
+      .every((tarjeta) => Array.from(tarjeta.querySelectorAll('img')).every((foto) => foto.complete)), tarjetas);
+  // La corrección llega con el siguiente dibujado de la página.
+  await page.evaluate(() => new Promise((listo) => requestAnimationFrame(() => requestAnimationFrame(listo))));
+}
+
 test('en el celular, Atrás cierra la ficha y la lista se queda donde estaba', async () => {
   // Sin animaciones, para que la posición de la lista sea la misma antes y después.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
@@ -142,6 +155,7 @@ test('en el celular, Atrás cierra la ficha y la lista se queda donde estaba', a
   await abrirBuscador(page);
   const tarjeta = page.locator('#grid article.card .card-open').nth(3);
   await tarjeta.scrollIntoViewIfNeeded();
+  await esperarListaQuieta(page, 4);
   const dondeEsta = () => page.evaluate(() => ({ direccion: location.href, altura: Math.round(window.scrollY) }));
   const listado = await dondeEsta();
   assert.ok(listado.altura > 0);
@@ -313,7 +327,8 @@ test('una tarjeta de Inicio abre su ficha cada vez que se toca', async () => {
 
 test('una foto que no carga se cambia por un dibujo, y la tarjeta conserva lo que dice encima', async () => {
   const { context, page } = await abrirEnComputador();
-  await page.locator('#home article.card').first().waitFor();
+  // Las siluetas de carga también son `article.card`: se espera a una que ya se pueda abrir.
+  await page.locator('#home article.card .card-open').first().waitFor();
   // También una de «Otras oportunidades cercanas», que solo salen dentro de la ficha.
   await page.evaluate(() => {
     const cercana = (window as unknown as { recCard(r: object): string }).recCard({
@@ -361,7 +376,7 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
 
   for (const ruta of ['/planes', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
-    await page.locator(ruta === '/' ? '#home article.card' : '.plan-card').first().waitFor();
+    await page.locator(ruta === '/' ? '#home article.card .card-open' : '.plan-card').first().waitFor();
     await page.evaluate(() => document.fonts.ready); // la letra de reserva es más ancha
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);
