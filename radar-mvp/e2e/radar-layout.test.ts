@@ -313,7 +313,8 @@ test('una tarjeta de Inicio abre su ficha cada vez que se toca', async () => {
 
 test('una foto que no carga se cambia por un dibujo, y la tarjeta conserva lo que dice encima', async () => {
   const { context, page } = await abrirEnComputador();
-  await page.locator('#home article.card').first().waitFor();
+  // Las siluetas de carga también son `article.card`: se espera a una que ya se pueda abrir.
+  await page.locator('#home article.card .card-open').first().waitFor();
   // También una de «Otras oportunidades cercanas», que solo salen dentro de la ficha.
   await page.evaluate(() => {
     const cercana = (window as unknown as { recCard(r: object): string }).recCard({
@@ -361,7 +362,7 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
 
   for (const ruta of ['/planes', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
-    await page.locator(ruta === '/' ? '#home article.card' : '.plan-card').first().waitFor();
+    await page.locator(ruta === '/' ? '#home article.card .card-open' : '.plan-card').first().waitFor();
     await page.evaluate(() => document.fonts.ready); // la letra de reserva es más ancha
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);
