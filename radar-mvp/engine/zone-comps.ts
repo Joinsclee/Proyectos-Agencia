@@ -165,7 +165,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const COLS = 'source_id, type, price, area_m2, price_per_m2, zone,'
   + ' lat:features->lat, lng:features->lng, stratum:features->stratum,'
   + ' bedrooms:features->bedrooms, garages:features->garages,'
-  + ' neighborhood:features->neighborhood, is_project:features->is_project';
+  + ' neighborhood:features->neighborhood';
 
 /**
  * Una página del baseline, con reintentos.
@@ -183,6 +183,10 @@ async function pageWithRetry(c: string, cursor: string, intentos = 3): Promise<a
       .select(COLS)
       .eq('source', 'fincaraiz').eq('is_active', true).eq('city', c)
       .lte('price', MAX_DISPLAY_PRICE) // excluir super-elevados del baseline (mediana limpia)
+      // Los proyectos de preventa sesgan la mediana. Se descartan aquí y no al recibirlos
+      // porque el índice por ciudad (`inmuebles_portal_ciudad_idx`) no los tiene: sin esta
+      // condición la base no puede usarlo, y cada página releía la ciudad entera.
+      .or('features->>is_project.is.null,features->>is_project.eq.false')
       .gt('source_id', cursor)
       .order('source_id').limit(1000);
     if (!error) return (data ?? []) as any[];
@@ -202,7 +206,6 @@ async function fetchCityPool(c: string): Promise<PoolRow[]> {
     if (pages++ > 0) await sleep(250); // no acaparar la base: el dashboard sigue vivo
     const batch = await pageWithRetry(c, cursor);
     for (const r of batch) {
-      if (r.is_project === true) continue;
       const price = num(r.price);
       if (!price) continue;
       const area = num(r.area_m2);

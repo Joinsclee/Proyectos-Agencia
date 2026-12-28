@@ -126,6 +126,30 @@ de `RADAR_ASISTENTE_SECRETO`. Para ponerlo en marcha, en este orden:
 Al revés, el chat contesta «El asistente no pudo responder» hasta que se despliegue la
 web. Para deshacerlo, en n8n: nodo Webhook → Authentication → None.
 
+### Migraciones del 27/12/2026 (una sola vez)
+
+Son tres y el orden importa. Antes de empezar, una copia (`npm run backup:create`). Cada
+una se aplica con `psql` y el puerto 5432, no en el editor web, que corta a los dos minutos:
+
+```bash
+psql "$RADAR_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/ARCHIVO.sql
+```
+
+| Paso | Qué | Por qué ahí |
+|---|---|---|
+| 1 | `20261227000001_cerrar_permisos_publicos` | No depende de nada, y la clave pública puede leer y borrar hasta que se aplique |
+| 2 | Desplegar `radar` y esperar a `/ready` | |
+| 3 | `20261227000003_busqueda_por_ciudad` | Con la web anterior, «Precio mayor» iría más lento |
+| 4 | `20261227000002_limpieza_por_fuente` | El `radar-cron` nuevo la necesita; el anterior sigue igual sin ella |
+| 5 | Desplegar `radar-cron` | |
+
+El paso 3, lejos del motor (de 9:50 a 10:35 UTC) y de las cargas: durante unos minutos nadie
+puede escribir fichas y la web irá más lenta, aunque sigue funcionando.
+
+Tras el paso 5, la primera carga de bancos borra lo que ya no publica nadie: el 27/12/2026
+eran unas 28.900 fichas y 75.900 arriendos. Los detalles, en
+[`vercel-y-cron-manual.md`](./vercel-y-cron-manual.md).
+
 ### Conceder o retirar el plan Pro a una cuenta
 
 El panel `/admin` es el camino previsto, pero hoy no hay ninguna cuenta

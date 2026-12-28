@@ -290,7 +290,11 @@ function applyOrderInmuebles(qb: any, order?: string) {
   switch (order) {
     case 'none': return qb; // sin orden: salida de respaldo cuando ordenar haría timeout
     case 'precio_asc': return conDesempate(qb.order('price', { ascending: true, nullsFirst: false }));
-    case 'precio_desc': return conDesempate(qb.order('price', { ascending: false, nullsFirst: false }));
+    // El reverso exacto de `precio_asc`, desempate incluido: así la base recorre el mismo
+    // índice hacia atrás. Con el `id` hacia delante tenía que juntar antes todas las que
+    // cuestan lo mismo, y con los vacíos al final leía y ordenaba el país entero (12 s). No
+    // hay vacíos que colocar: el tope de precio ya los deja fuera.
+    case 'precio_desc': return qb.order('price', { ascending: false }).order('id', { ascending: false });
     case 'precio_m2_asc': return conDesempate(qb.order('price_per_m2', { ascending: true, nullsFirst: false }));
     case 'recent': return conDesempate(qb.order('scraped_at', { ascending: false }));
     case 'discount_desc': return conDesempate(qb.order('discount_pct', { ascending: false, nullsFirst: false }));
