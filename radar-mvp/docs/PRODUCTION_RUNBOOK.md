@@ -146,6 +146,11 @@ psql "$RADAR_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/ARCHIVO.sql
 El paso 3, lejos del motor (de 9:50 a 10:35 UTC) y de las cargas: durante unos minutos nadie
 puede escribir fichas y la web irá más lenta, aunque sigue funcionando.
 
+Primero crea los índices nuevos y después quita los viejos, así que durante un rato conviven y
+hacen falta unos 200 MB libres. Si alguien está leyendo justo cuando va a quitarlos, desiste a
+los 3 segundos y termina con `lock timeout`: no se ha roto nada, se vuelve a pasar el archivo
+entero hasta que acabe sin error.
+
 Tras el paso 5, la primera carga de bancos borra lo que se sabe que ya no publica nadie: el
 27/12/2026 eran unas 4.100 fichas y 23.900 arriendos. Otros 78.000 llevan el mismo tiempo sin
 verse y se quedan, porque son de ciudades que no se leen hasta el final. Los detalles, en
