@@ -30,6 +30,10 @@ const servidor = createServer(manejarPeticion);
 let radar = '';
 /** Las preguntas que n8n tiene entre manos. Contesta cuando la prueba quiere. */
 let enN8n: { contestar: () => void; cancelada: () => boolean }[] = [];
+/** Lo que tarda en saberse quién pregunta, y las peticiones que ya se han cerrado. */
+let identificando: Promise<void> = Promise.resolve();
+let cerradas = 0;
+servidor.on('request', (_req, res) => { res.once('close', () => { cerradas += 1; }); });
 /** Lo enviado en cada prueba, para no empezar la siguiente con sitios ocupados. */
 let enviadas: Promise<unknown>[] = [];
 
@@ -54,7 +58,9 @@ before(async () => {
   globalThis.fetch = (async (url: string | URL, opciones?: RequestInit) => {
     if (String(url).startsWith(radar)) return irDeVerdad(url, opciones);
     if (String(url).startsWith('https://n8n-de-mentira.test')) return n8n(opciones);
-    return String(url).includes('/auth/v1/') ? identidad(opciones) : Response.json([]);
+    if (!String(url).includes('/auth/v1/')) return Response.json([]);
+    await identificando;
+    return identidad(opciones);
   }) as typeof fetch;
 });
 afterEach(async () => {
@@ -156,6 +162,29 @@ test('si quien lo mandó se va, se deja de trabajar en ello y su sitio queda lib
   const deNuevo = adjuntar('pago-8');
   await hasta(() => enN8n.length === 2, 'que pudiera volver a mandarlo');
   enN8n[1].contestar();
+
+  assert.equal((await deNuevo).status, 200);
+});
+
+test('si se va antes de que se sepa quién es, no se queda con un sitio que nadie va a soltar', async () => {
+  let yaSeSabe = (): void => {};
+  identificando = new Promise((listo) => { yaSeSabe = listo; });
+  const antes = cerradas;
+  // Con mala conexión, el archivo apenas ha empezado a subir cuando cierra la página.
+  const subida = request(`${radar}/api/asistente`, {
+    method: 'POST', headers: { Authorization: 'Bearer pago-9', 'Content-Length': 13_000_000 },
+  });
+  subida.on('error', () => {});
+  subida.write('{"pregunta":"¿Qué dice?","adjunto":');
+  await esperar(50);
+  subida.destroy();
+  await hasta(() => cerradas > antes, 'que el servidor viera que se fue');
+  yaSeSabe();
+  await esperar(50);
+
+  const deNuevo = adjuntar('pago-9');
+  await hasta(() => enN8n.length === 1, 'que pudiera volver a mandarlo');
+  enN8n[0].contestar();
 
   assert.equal((await deNuevo).status, 200);
 });

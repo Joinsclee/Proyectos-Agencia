@@ -20,6 +20,12 @@ export function pesoDeclarado(req: IncomingMessage): number | null {
   return Number.isNaN(bytes) ? null : bytes;
 }
 
+/** Al cerrarse la respuesta, o ya mismo si se cerró antes de preguntar: ese aviso solo llega una vez. */
+function alCerrarse(res: ServerResponse, hacer: () => void): void {
+  if (res.destroyed) hacer();
+  else res.once('close', hacer);
+}
+
 export type Sitio = { ok: true } | { ok: false; error: string };
 
 /** Reserva un sitio hasta que esa respuesta termine, o hasta que se vaya quien la espera. */
@@ -31,14 +37,14 @@ export function pedirSitio(usuario: string, res: ServerResponse): Sitio {
     return { ok: false, error: 'Ahora mismo estoy leyendo varios documentos a la vez. Vuelve a intentarlo en un minuto.' };
   }
   conAdjunto.add(usuario);
-  res.once('close', () => { conAdjunto.delete(usuario); });
+  alCerrarse(res, () => { conAdjunto.delete(usuario); });
   return { ok: true };
 }
 
 /** Avisa cuando quien preguntaba cierra la página sin esperar la respuesta. */
 export function siSeVa(res: ServerResponse): AbortSignal {
   const seFue = new AbortController();
-  res.once('close', () => {
+  alCerrarse(res, () => {
     if (!res.writableFinished) seFue.abort(new Error('quien preguntaba se fue sin esperar la respuesta'));
   });
   return seFue.signal;
