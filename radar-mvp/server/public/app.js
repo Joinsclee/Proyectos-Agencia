@@ -185,7 +185,7 @@ const SIN_CONFIRMAR = 'No pudimos confirmar si el cambio se guardó. En unos seg
 /** Los corazones encendidos: los de la cuenta y, encima, los que se acaban de tocar. */
 const favSet = new Set(); // claves "kind:id"
 let corazones = new Set();
-/** Los que van de camino a la cuenta, y cómo los quiere la persona. */
+/** Los que van de camino a la cuenta: cómo los quiere la persona, y cómo se mandaron. */
 const deCamino = new Map();
 /** Los que la cuenta ya confirmó, en orden: una lista que se pidió antes no los trae. */
 let confirmados = [];
@@ -220,7 +220,7 @@ const marcar = (conjunto, clave, dentro) => { if (dentro) conjunto.add(clave); e
 function pintarCorazones() {
   favSet.clear();
   corazones.forEach((clave) => favSet.add(clave));
-  deCamino.forEach((dentro, clave) => marcar(favSet, clave, dentro));
+  deCamino.forEach(({ quiere }, clave) => marcar(favSet, clave, quiere));
   paintFavs();
   updateFavCount();
 }
@@ -845,18 +845,21 @@ function paintFavs() {
 window.__toggleFav = async function (ev, kind, id) {
   ev.stopPropagation(); ev.preventDefault();
   const clave = favKey(kind, id);
-  const yaVaUno = deCamino.has(clave);
-  deCamino.set(clave, !favSet.has(clave));
+  const yaVaUno = deCamino.get(clave);
+  deCamino.set(clave, { ...yaVaUno, kind, id, quiere: !favSet.has(clave) });
   pintarCorazones(); // Se enciende al tocarlo.
   // Dos a la vez podrían llegar cambiados: el que ya va mira, al volver, cómo se quiere ahora.
-  if (!yaVaUno) await llevarCorazon(clave, { kind, id });
+  if (!yaVaUno) await llevarCorazon(clave);
 };
-async function llevarCorazon(clave, ficha) {
+const mandarCorazon = ({ kind, id, quiere }) => pedirALaCuenta('/api/favorites/toggle', { kind, id, favorited: quiere });
+const sinMandar = ({ quiere, enviado }) => quiere !== enviado;
+async function llevarCorazon(clave) {
   let guardado = false;
   try {
-    for (let enviado; enviado !== deCamino.get(clave);) {
-      enviado = deCamino.get(clave);
-      const datos = await pedirALaCuenta('/api/favorites/toggle', { ...ficha, favorited: enviado });
+    while (sinMandar(deCamino.get(clave))) {
+      const este = deCamino.get(clave);
+      deCamino.set(clave, { ...este, enviado: este.quiere });
+      const datos = await mandarCorazon(este);
       if (!datos) return;
       marcar(corazones, clave, datos.favorited);
       confirmados = [...confirmados, [clave, datos.favorited]];
@@ -871,6 +874,11 @@ async function llevarCorazon(clave, ficha) {
   }
   if (guardado && state.tab === 'guardados') loadGuardados();
 }
+// Quien se arrepiente y cierra la pestaña: el que iba ya no vuelve a mirar. Si la página se recupera
+// tal como estaba, se manda otra vez y no cambia nada.
+window.addEventListener('pagehide', () => {
+  [...deCamino.values()].filter(sinMandar).forEach((uno) => mandarCorazon(uno).catch(() => {}));
+});
 document.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target.closest('.fav-btn[data-fav-kind]') : null;
   if (!target) return;

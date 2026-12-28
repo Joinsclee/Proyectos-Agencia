@@ -616,6 +616,29 @@ test('si se arrepiente antes de que conteste, queda lo último que quiso', async
   assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones, p.avisos], ['banco:9', 'banco:9', []]);
 });
 
+test('si se arrepiente y cierra la pestaña antes de que conteste, también llega lo último que quiso', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const { contestar, pendientes } = retenida();
+  const envios: unknown[] = [];
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear((url, opciones) => { envios.push(opciones?.keepalive); return contestar(url, opciones); });
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '9');
+  await asentar();
+  assert.equal(beto.tiene().corazones, 'banco:5', 'el arrepentimiento todavía no ha salido');
+
+  p.suceso('pagehide', {});
+  await asentar();
+  assert.equal(beto.tiene().corazones, '');
+  assert.deepEqual(envios, [true, true, true], 'y el que ya iba no se repite');
+
+  // El navegador puede devolver la página tal como estaba.
+  while (pendientes.length) await pendientes.shift()!.soltar();
+  assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones, p.avisos], ['', '', []]);
+});
+
 test('quitar un corazón que ya se quitó en otro aparato no lo vuelve a poner', async () => {
   const beto = crearCuenta(LO_DE_BETO);
   const p = await abrir(navegador(sesionDe(beto.id)));
