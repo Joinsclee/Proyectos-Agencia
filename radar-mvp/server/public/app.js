@@ -306,6 +306,7 @@ async function initAuth(intento = 0) {
   renderAuthBar();
   paintFavs();
   renderRadarSetup();
+  ponerRadarDeLaCuenta();
 }
 async function syncGuestFavorites() {
   if (!auth.token || guestFavorites.size === 0) return;
@@ -1394,11 +1395,13 @@ function buildFilters() {
   if (workspace) workspace.classList.toggle('is-results-only', !conFiltros);
   // Lo que se estaba escribiendo no se busca aparte: va en la búsqueda que sale ahora.
   window.clearTimeout(buildFilters.inputTimer);
+  entradaEnPortales = null;
   const panel = $('filters');
   panel.innerHTML = conFiltros ? htmlDeFiltros(tab) : '';
   panel.querySelectorAll('select, input').forEach((el) => {
     const seEscribe = el.tagName === 'INPUT';
     el.addEventListener(seEscribe ? 'input' : 'change', () => {
+      entradaEnPortales = null;
       if (el.id === 'f-city') quitarBarrio();
       updateFilterCount();
       if (!seEscribe) { load(1); return; }
@@ -1672,6 +1675,11 @@ let radarPreferences = normalizeRadarPreferences(readStoredJson(RADAR_PREFS_KEY,
  * suposición. Ver `aplicarRadar`.
  */
 let radarPrefsYaAplicadas = false;
+/**
+ * Lo que se traía al entrar en Portales, mientras nadie toque sus filtros. Con eso se puede entrar
+ * otra vez si Mi Radar llega después. Ver `ponerRadarDeLaCuenta`.
+ */
+let entradaEnPortales = null;
 const radarSetupState = {
   open: false,
   step: 1,
@@ -1957,6 +1965,7 @@ function ponerFiltros(valores) {
   const anterior = ciudad();
   valores.forEach((valor, id) => restaurarValorDeFiltro(id, valor));
   if (!ciudad() || (ciudad() !== anterior && !valores.get('f-zone'))) quitarBarrio();
+  entradaEnPortales = null;
   updateFilterCount();
 }
 
@@ -2120,6 +2129,28 @@ function ponerRadar() {
     ['f-priceMax', radarPreferences.budget],
     ...(tipos.length === 1 ? [['f-type', tipos[0]]] : []),
   ]));
+}
+
+/**
+ * Mi Radar vive en la cuenta, y la cuenta puede llegar con Portales ya abierto: se veía el país
+ * entero debajo de «Casa en Calarcá». Se entra otra vez, como si hubiera llegado a tiempo.
+ *
+ * Es un punto de partida: a quien ya eligió algo allí no se le toca, y le queda «Aplicar preferencias».
+ */
+function ponerRadarDeLaCuenta() {
+  const previos = entradaEnPortales;
+  if (!previos) return;
+  const busqueda = () => busquedaComoQuery(state.tab, 1, filtrosDeLosControles());
+  const antes = busqueda();
+  // El tipo puede ser del Mi Radar que había en este navegador, y el de la cuenta no decir ninguno.
+  restaurarValorDeFiltro('f-type', '');
+  ponerRadar();
+  ponerFiltros(previos);
+  // Sigue sin elegir nadie, y si la cuenta falló todavía puede llegar.
+  entradaEnPortales = previos;
+  if (busqueda() === antes) return;
+  showToast('Preferencias aplicadas a los resultados.');
+  load(1);
 }
 
 /** «Aplicar preferencias»: pone Mi Radar y busca, las veces que se pulse. */
@@ -5262,8 +5293,10 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
   if (tab === 'bancos') listasPedidas.delete(facetas(tab));
   buildFilters();
   // Mi Radar propone y lo que ya se había elegido manda.
-  if (tab === 'portal' && !radarPrefsYaAplicadas) ponerRadar();
+  const proponeElRadar = tab === 'portal' && !radarPrefsYaAplicadas;
+  if (proponeElRadar) ponerRadar();
   ponerFiltros(previos);
+  if (proponeElRadar) entradaEnPortales = previos;
   antesDeCargar?.();
   renderRadarSetup();
   empujarProximaUrl = pasoNuevo;

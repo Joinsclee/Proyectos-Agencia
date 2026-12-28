@@ -51,12 +51,18 @@ type Control = Desplegable | ReturnType<typeof campo>;
 
 type Contestar<T extends string[] = []> = (...de: T) => Response | Promise<Response>;
 
+interface MiRadar { complete: true; city: string; budget: string; type: string[] }
+
 /** Lo que contesta el servidor. Sin decir nada, cada sección trae las mismas tres ciudades. */
 interface Red {
   /** El plan que declara cada listado; hasta el primero no se sabe. */
   plan?: 'free';
-  /** «Mi Radar», ya guardado. */
-  radar?: { complete: true; city: string; budget: string; type: string[] };
+  /** «Mi Radar», ya guardado en este navegador. */
+  radar?: MiRadar;
+  /** Con esto hay sesión, y su cuenta se pide al abrir la página. */
+  cuenta?: Contestar;
+  /** Se acaba de entrar, y lo que se guardó aquí antes está por sumar a la cuenta. */
+  porSumar?: true;
   seccion?: Contestar<[fuente: string]>;
   barrios?: Contestar<[ciudad: string]>;
   /** El listado de esa búsqueda, si no vale el de siempre: una ficha, y el plan de arriba. */
@@ -70,6 +76,9 @@ export const conCiudades = (...cities: string[]): Response => (
 );
 export const conBarrios = (...zones: string[]): Response => Response.json({ zones });
 export const conListado = (plan = 'pro', total = 1): Response => Response.json({ data: [], total, page: 1, pages: 1, plan });
+export const conCuenta = (preferences: MiRadar | null): Response => (
+  Response.json({ ok: true, user: {}, favorites: [], account: { preferences, simulations: [], alerts: [] } })
+);
 /** La base muda. */
 export const nunca = (): Promise<Response> => new Promise(() => {});
 /** Lo que pone el proxy en lugar de cualquier error del servidor. */
@@ -98,18 +107,20 @@ const FUNCIONES = [
   'valoresDelPanel', 'buildFilters', 'htmlDeFiltros', 'fLista', 'fRange', 'fStratum', 'pedirLista', 'ponerOpciones',
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
-  'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas',
+  'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
+  'ponerRadarDeLaCuenta',
 ];
-const ASINCRONAS = ['aplicarRadar', 'activarPestana', 'load', 'loadGuardados'];
+const ASINCRONAS = ['aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'initAuth', 'sumarLaCuenta', 'syncAccountContext'];
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
-  'radarPrefsYaAplicadas', 'empujarProximaUrl',
+  'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [
   'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
-  'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'authHeaders', 'loadHome',
+  'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'authHeaders', 'loadHome', 'renderAuthBar', 'paintFavs',
+  'syncGuestFavorites', 'writeStoredJson', 'persistSimulations', 'persistRadarAlert', 'darLaBienvenidaSiHaceFalta',
 ];
 
 export async function abrirPanel(red: Red = {}) {
@@ -133,6 +144,8 @@ export async function abrirPanel(red: Red = {}) {
   let volver = (_: { state: null }) => {};
   /** La búsqueda que sale cuando se deja de escribir. */
   let alDejarDeEscribir: (() => void) | null = null;
+  /** Volver a pedir la cuenta que no cargó, que la página hace pasado un rato. */
+  let reintentarLaCuenta = () => {};
   /** Lo que se lee encima del listado. */
   let resultado = '';
   /** La caja de búsqueda de la portada. */
@@ -176,6 +189,10 @@ export async function abrirPanel(red: Red = {}) {
     if (!opciones?.signal) sinPlazo.push(ruta);
     const [fuente, ciudad] = [searchParams.get('source') ?? '', searchParams.get('city')];
     if (pathname === '/api/remate-banks') return Response.json({ banks: [{ name: 'Banco de ejemplo', count: 3 }] });
+    // La cuenta se pide en varios pasos, y lo que se diga vale para todos.
+    if (pathname.startsWith('/api/account') || (pathname === '/api/favorites' && !searchParams.has('full'))) {
+      return Promise.resolve(red.cuenta?.() ?? assert.fail('nadie esperaba la cuenta')).then((r) => r.clone());
+    }
     if (pathname === '/api/favorites') return red.guardados?.() ?? assert.fail('nadie esperaba guardados');
     if (pathname !== '/api/facets') {
       const busqueda = comoDireccion(pathname.replace('/api/', ''), searchParams);
@@ -200,8 +217,11 @@ export async function abrirPanel(red: Red = {}) {
       addEventListener: (_: string, alVolver: typeof volver) => { volver = alVolver; },
     },
     location, URLSearchParams, AbortSignal, console: { warn() {}, error() {} },
+    setTimeout: (reintentar: () => void) => { reintentarLaCuenta = reintentar; },
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
-    auth: { token: red.guardados ? 'con-sesion' : null },
+    auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
+    RadarSesion: { porSumar: () => red.porSumar ?? false, yaSumado() {} },
+    savedSimulations: new Map(), radarAlertDraft: null, RADAR_PREFS_KEY: '',
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
     guestFavorites: new Map(), favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },
     historial: {
@@ -238,7 +258,9 @@ export async function abrirPanel(red: Red = {}) {
     ponerCiudadesDelRadar(): void;
     activarPestana(seccion: string): Promise<boolean>;
     restaurarDesdeUrl(): Promise<void>;
+    initAuth(): Promise<void>;
   };
+  if (red.cuenta) void web.initAuth();
 
   const control = (id: string) => (panel.find((el) => el.id === id) ?? otros[id] ?? assert.fail(`no está ${id}`)) as Control;
   /** Lo que hace la persona: cambia el control y la página se entera. */
@@ -269,6 +291,7 @@ export async function abrirPanel(red: Red = {}) {
     /** Pasa el rato que la página espera antes de buscar lo que se escribe. */
     dejarDeEscribir: () => { alDejarDeEscribir?.(); return alLlegar(); },
     limpiar: () => { limpiar(); return alLlegar(); },
+    reintentarLaCuenta: () => { reintentarLaCuenta(); return alLlegar(); },
     /** Pone en marcha la caja de búsqueda de la portada. */
     abrirPortada: () => { web.montarBuscador(); return web.activarPestana('home'); },
     /** Buscar desde la portada o por encargo del asistente: es el mismo camino. */
