@@ -204,14 +204,21 @@ const ProductosSchema = z.array(z.object({
   })),
 }));
 const pedirAlCatalogo = fetchConLimite(15_000, 'El catálogo del banco');
+/** Las filas que la base entrega como mucho en una respuesta. Hoy hay 16 fichas activas. */
+const TOPE_POR_RESPUESTA = 1000;
 
-/** A cuánto vende hoy el banco un inmueble, o `null` si ya no lo vende. No gasta Firecrawl. */
-async function precioEnElCatalogo(slug: string): Promise<number | null> {
+/**
+ * Los precios a los que el banco vende hoy un inmueble: un proyecto tiene uno por unidad, y
+ * la nuestra no siempre es la primera. Vacío si ya no lo vende. No gasta Firecrawl.
+ */
+async function preciosEnElCatalogo(slug: string): Promise<number[]> {
   const res = await pedirAlCatalogo(`${BASE_URL}/api/catalog_system/pub/products/search/${slug}/p`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const [producto] = ProductosSchema.parse(await res.json());
-  const oferta = producto?.items[0]?.sellers[0]?.commertialOffer;
-  return oferta && oferta.AvailableQuantity > 0 ? oferta.Price : null;
+  return (producto?.items ?? [])
+    .flatMap((unidad) => unidad.sellers)
+    .filter(({ commertialOffer }) => commertialOffer.AvailableQuantity > 0)
+    .map(({ commertialOffer }) => commertialOffer.Price);
 }
 
 /**
@@ -229,10 +236,11 @@ async function renovarLasQueSiguenALaVenta(enPortada: ReadonlySet<string>): Prom
     .eq('source', SOURCE)
     .eq('is_active', true);
   if (error) throw new Error(error.message);
+  if (data.length >= TOPE_POR_RESPUESTA) throw new Error('hay más fichas activas de las que la base entrega de una vez');
 
   const siguen: string[] = [];
   for (const ficha of data.filter((f) => !enPortada.has(f.source_id))) {
-    if (await precioEnElCatalogo(ficha.source_id) === Number(ficha.price)) siguen.push(ficha.id);
+    if ((await preciosEnElCatalogo(ficha.source_id)).includes(Number(ficha.price))) siguen.push(ficha.id);
   }
   log.info(`Fuera de la portada y todavía a la venta: ${siguen.length}`);
   if (siguen.length === 0) return;
