@@ -255,7 +255,7 @@ async function initAuth(intento = 0) {
   }
   renderAuthBar();
   paintFavs();
-  renderRadarSetup();
+  refrescarMiRadar();
   ponerRadarDeLaCuenta();
 }
 async function syncGuestFavorites() {
@@ -284,60 +284,102 @@ async function syncGuestFavorites() {
   }
 }
 /**
- * Junta lo que se guardó aquí antes de entrar con lo que ya tenía la cuenta. Si chocan, manda
- * la cuenta: lo de aquí puede ser de otra persona. Dice si se puede sincronizar.
+ * La cuenta que contesta esa ruta. Nada, si mientras tanto se cerró la sesión o entró otra persona:
+ * guardarla entonces dejaría en este navegador lo de quien ya se fue.
  */
-async function sumarLaCuenta() {
-  const response = await fetchConSesion('/api/account');
-  if (!response.ok) return false;
-  const { account } = await response.json();
-  const deAntes = [...savedSimulations];
+async function pedirLaCuenta(url, opciones) {
+  const quien = RadarSesion.persona();
+  const response = await fetchConSesion(url, opciones);
+  const { account } = response.ok ? await response.json() : {};
+  if (RadarSesion.persona() !== quien) return null;
+  if (!account) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
+  return account;
+}
+/**
+ * Pone lo que tiene la cuenta, con lo que se cambió aquí y todavía no le ha llegado.
+ *
+ * MANDA LA CUENTA. Cada navegador le subía su copia entera al abrirse, y el que llevaba semanas sin
+ * usarse deshacía lo que esa persona hubiera cambiado desde otro aparato, sin que nadie guardara nada.
+ */
+function ponerLoDeLaCuenta(account) {
+  const { preferences = account.preferences, alertDraft, ...cambiadas } = RadarSesion.porSubir();
+  const alerta = account.alerts?.[0];
+  auth.account = account;
+  radarPreferences = normalizeRadarPreferences(preferences);
+  writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
+  radarAlertDraft = alertDraft ?? (alerta ? { ...alerta, status: 'active' } : null);
+  persistRadarAlert();
   savedSimulations.clear();
-  account.simulations.forEach((item) => savedSimulations.set(String(item.key), item));
-  deAntes.forEach(([key, item]) => { if (!savedSimulations.has(key)) savedSimulations.set(key, item); });
+  (account.simulations ?? []).forEach((item) => savedSimulations.set(String(item.key), item));
+  Object.entries(cambiadas).forEach(([key, item]) => {
+    if (item) savedSimulations.set(key, item);
+    else savedSimulations.delete(key);
+  });
   persistSimulations();
-  if (account.preferences) {
-    radarPreferences = normalizeRadarPreferences(account.preferences);
-    writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
+  refrescarMiRadar();
+}
+/** Apunta lo que se guardó aquí antes de entrar. Si choca, manda la cuenta: puede ser de otra persona. */
+function sumarLoDeAntes({ preferences, simulations = [], alerts = [] }) {
+  const enLaCuenta = new Set(simulations.map(({ key }) => String(key)));
+  if (!preferences && radarPreferences.complete) RadarSesion.apuntar('preferences', radarPreferences);
+  if (!alerts.length && radarAlertDraft?.status === 'draft') RadarSesion.apuntar('alertDraft', radarAlertDraft);
+  savedSimulations.forEach((item, key) => { if (!enLaCuenta.has(key)) RadarSesion.apuntar(key, item); });
+  RadarSesion.yaSumado();
+}
+/** Una vez por visita: después, la cuenta llega con cada cambio que se sube. */
+async function leerLaCuenta() {
+  if (!auth.token || auth.account) return;
+  const account = await pedirLaCuenta('/api/account');
+  if (!account) return;
+  if (RadarSesion.porSumar()) sumarLoDeAntes(account);
+  ponerLoDeLaCuenta(account);
+  darLaBienvenidaSiHaceFalta();
+}
+async function subirLoCambiado() {
+  await leerLaCuenta(); // Lo de antes de entrar se suma con la cuenta delante.
+  const cambios = RadarSesion.porSubir();
+  if (auth.token && Object.keys(cambios).length) await subir(cambios);
+}
+async function subir(cambios) {
+  const { preferences, alertDraft, ...simulationChanges } = cambios;
+  let account;
+  try {
+    account = await pedirLaCuenta('/api/account/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preferences, alertDraft, simulationChanges }),
+      plazo: 60_000, // Se puede repetir: deja cada cosa como quedó aquí.
+    });
+  } catch (error) {
+    if (error.status !== 400) throw error;
+    // Hay algo que la cuenta no admite. De uno en uno, lo demás sí llega.
+    const sueltos = Object.entries(cambios);
+    if (sueltos.length > 1) {
+      for (const [clave, valor] of sueltos) await subir({ [clave]: valor });
+      return;
+    }
+    // Es este, y no lo va a admitir nunca: si siguiera apuntado, volvería a fallar en cada visita.
+    account = auth.account;
+    showToast('Un cambio no se pudo guardar en tu cuenta.');
   }
-  if (account.alerts[0]) {
-    radarAlertDraft = { ...account.alerts[0], status: 'active' };
-    persistRadarAlert();
-  }
-  return true;
+  if (!account) return;
+  RadarSesion.yaSubido(cambios);
+  ponerLoDeLaCuenta(account);
+}
+/** Con la cuenta, una cosa detrás de otra: así dos cambios seguidos llegan en su orden. */
+let colaDeLaCuenta = Promise.resolve();
+function enCola(trabajo) {
+  const esta = colaDeLaCuenta.then(trabajo);
+  colaDeLaCuenta = esta.catch(() => {});
+  return esta;
+}
+/** Lo cambiado aquí, a la cuenta. Lo que no llegue sigue apuntado, y sube con el próximo cambio o la próxima visita. */
+function subirALaCuenta() {
+  return enCola(subirLoCambiado).catch(() => {});
 }
 async function syncAccountContext() {
-  if (!auth.token) return;
-  if (RadarSesion.porSumar() && !await sumarLaCuenta()) return;
-  const response = await fetchConSesion('/api/account/sync', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      preferences: radarPreferences.complete ? radarPreferences : null,
-      simulations: savedSimulations.size ? [...savedSimulations.values()].slice(0, 50) : undefined,
-      alertDraft: radarAlertDraft?.status === 'draft' ? radarAlertDraft : null,
-    }),
-  });
-  if (!response.ok) return;
-  const data = await response.json();
-  if (!data.ok || !data.account) return;
-  RadarSesion.yaSumado(); // Antes no: si no llegó, la próxima vez hay que volver a leer la cuenta.
-  auth.account = data.account;
-  if (!radarPreferences.complete && data.account.preferences) {
-    radarPreferences = normalizeRadarPreferences(data.account.preferences);
-    writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
-  }
-  if (Array.isArray(data.account.simulations) && savedSimulations.size === 0) {
-    data.account.simulations.forEach((item) => {
-      if (item?.key) savedSimulations.set(String(item.key), item);
-    });
-    writeStoredJson(RADAR_SIMULATIONS_KEY, [...savedSimulations.values()]);
-  }
-  if (data.account.alerts?.[0]) {
-    radarAlertDraft = { ...data.account.alerts[0], status: 'active' };
-    persistRadarAlert();
-  }
-  darLaBienvenidaSiHaceFalta();
+  await enCola(leerLaCuenta);
+  void subirALaCuenta();
 }
 
 /**
@@ -1702,11 +1744,12 @@ function prepareRadarAlert() {
     updatedAt: new Date().toISOString(),
   };
   persistRadarAlert();
+  RadarSesion.apuntar('alertDraft', radarAlertDraft);
 }
 async function activateRadarAlert() {
   prepareRadarAlert();
   if (!auth.token) return false;
-  await syncAccountContext();
+  await subirALaCuenta();
   renderAuthBar();
   return radarAlertDraft?.status === 'active';
 }
@@ -1716,6 +1759,10 @@ function setupProgress(step) {
     <div class="setup-progress" role="progressbar" aria-label="Progreso de personalización" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span style="width:${value}%"></span></div>
     <span class="setup-progress-label">Paso ${step} de 3</span>
   </div>`;
+}
+/** Vuelve a pintar Mi Radar, salvo a medio personalizar: se perdería el foco de lo que se está eligiendo. */
+function refrescarMiRadar() {
+  if (!radarSetupState.open) renderRadarSetup();
 }
 function renderRadarSetup() {
   const root = $('radar-setup');
@@ -1808,7 +1855,7 @@ function renderRadarSetup() {
       <div class="setup-alert-row">
         <div>
           <strong>Alerta semanal</strong>
-          <span>${alertActive ? 'Guardada en tu cuenta y lista para el proceso de notificación.' : radarAlertDraft ? 'Preparada en este dispositivo; inicia sesión para guardarla en tu cuenta.' : 'Prepara el seguimiento de nuevas coincidencias con estas preferencias.'}</span>
+          <span>${alertActive ? 'Guardada en tu cuenta y lista para el proceso de notificación.' : radarAlertDraft ? `Preparada en este dispositivo; ${auth.token ? 'todavía no ha llegado a tu cuenta.' : 'inicia sesión para guardarla en tu cuenta.'}` : 'Prepara el seguimiento de nuevas coincidencias con estas preferencias.'}</span>
         </div>
         ${alertActive
           ? '<a class="setup-alert-action" href="/cuenta">Administrar</a>'
@@ -2177,7 +2224,7 @@ $('radar-setup').addEventListener('click', async (event) => {
     renderRadarSetup();
     showToast(active
       ? 'Alerta semanal guardada en tu cuenta.'
-      : 'Alerta semanal preparada. Inicia sesión para guardarla en tu cuenta.');
+      : `Alerta semanal preparada. ${auth.token ? 'Todavía no ha llegado a tu cuenta: vuelve a intentarlo en un momento.' : 'Inicia sesión para guardarla en tu cuenta.'}`);
     return;
   }
   if (event.target.closest('[data-setup-next]')) {
@@ -2188,15 +2235,17 @@ $('radar-setup').addEventListener('click', async (event) => {
     }
     radarPreferences = normalizeRadarPreferences({ ...radarSetupState.draft, complete: true });
     writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
+    RadarSesion.apuntar('preferences', radarPreferences);
     if (radarAlertDraft) {
       prepareRadarAlert();
     }
     localStorage.removeItem(RADAR_SETUP_DISMISSED_KEY);
     radarSetupState.open = false;
-    await aplicarRadar();
-    if (auth.token) await syncAccountContext();
+    // Queda hecho desde ya: el listado y la cuenta pueden tardar, y el paso seguía ahí para volver a pulsarlo.
     renderRadarSetup();
     showToast('Tu Radar quedó personalizado en este dispositivo.');
+    void subirALaCuenta();
+    await aplicarRadar();
   }
 });
 
@@ -3181,6 +3230,14 @@ window.__recalcRent = function (input) {
 function persistSimulations() {
   writeStoredJson(RADAR_SIMULATIONS_KEY, [...savedSimulations.values()]);
 }
+/** Guarda una simulación, o la borra si no hay ninguna: aquí en el momento, y en la cuenta en cuanto se pueda. */
+function cambiarSimulacion(key, simulacion) {
+  if (simulacion) savedSimulations.set(key, simulacion);
+  else savedSimulations.delete(key);
+  persistSimulations();
+  RadarSesion.apuntar(key, simulacion);
+  void subirALaCuenta();
+}
 
 /**
  * La lista de simulaciones guardadas (B1).
@@ -3239,9 +3296,7 @@ document.addEventListener('click', (e) => {
 
   const borrar = e.target.closest?.('[data-sim-borrar]');
   if (borrar) {
-    savedSimulations.delete(borrar.dataset.key);
-    persistSimulations();
-    if (auth.token) void syncAccountContext();
+    cambiarSimulacion(borrar.dataset.key, null);
     abrirSimulaciones();   // se repinta la lista, no la página entera
     renderRadarSetup();
     return;
@@ -3281,7 +3336,7 @@ function saveSimulation(calc) {
   if (!valor || !calc.dataset.kind || !calc.dataset.id) return;
   const { expenses, acquisitionTotal } = renderCalc(valor, calc.dataset.mode);
   const key = favKey(calc.dataset.kind, calc.dataset.id);
-  savedSimulations.set(key, {
+  cambiarSimulacion(key, {
     key,
     kind: calc.dataset.kind,
     id: calc.dataset.id,
@@ -3295,12 +3350,10 @@ function saveSimulation(calc) {
     monthlyAdmin: Number((calc.querySelector('[data-admin]')?.value || '').replace(/[^0-9]/g, '')) || 0,
     savedAt: new Date().toISOString(),
   });
-  persistSimulations();
   const button = calc.querySelector('[data-save-simulation]');
   if (button) button.textContent = 'Simulación guardada ✓';
   const status = calc.querySelector('.calc-save-status');
   if (status) status.textContent = 'Disponible en este dispositivo para retomarla después.';
-  if (auth.token) void syncAccountContext();
   renderRadarSetup();
   showToast(auth.token ? 'Simulación guardada y sincronizándose con tu cuenta.' : 'Simulación guardada en este dispositivo.');
 }

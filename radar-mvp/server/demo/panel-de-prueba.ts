@@ -108,18 +108,19 @@ const FUNCIONES = [
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
-  'ponerRadarDeLaCuenta',
+  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'sumarLoDeAntes', 'enCola', 'subirALaCuenta',
 ];
 const ASINCRONAS = [
-  'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'sumarLaCuenta', 'syncAccountContext',
+  'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'syncAccountContext', 'pedirLaCuenta',
+  'leerLaCuenta', 'subirLoCambiado', 'subir',
 ];
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
-  'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA',
+  'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'colaDeLaCuenta',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [
-  'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'aplicarVistaDePestana', 'showToast',
+  'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'refrescarMiRadar', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
   'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'loadHome', 'renderAuthBar', 'paintFavs',
   'syncGuestFavorites', 'writeStoredJson', 'persistSimulations', 'persistRadarAlert', 'darLaBienvenidaSiHaceFalta',
@@ -150,6 +151,8 @@ export async function abrirPanel(red: Red = {}) {
   let reintentarLaCuenta = () => {};
   /** Lo que se lee encima del listado. */
   let resultado = '';
+  /** Lo que espera para subir a la cuenta. Aquí basta con que se acuerde: lo demás lo prueba `la-cuenta-manda`. */
+  let porSubir: Record<string, unknown> = {};
   /** La caja de búsqueda de la portada. */
   const caja = [...pagina.matchAll(new RegExp(DESPLEGABLE, 'g'))]
     .map(([, id, atributos, opciones]) => desplegable(id, opciones, atributos));
@@ -221,7 +224,10 @@ export async function abrirPanel(red: Red = {}) {
     setTimeout: (reintentar: () => void) => { reintentarLaCuenta = reintentar; },
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
     auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
-    RadarSesion: { porSumar: () => red.porSumar ?? false, yaSumado() {} },
+    RadarSesion: {
+      persona: () => 'quien-sea', porSumar: () => red.porSumar ?? false, yaSumado() {}, yaSubido() {},
+      porSubir: () => porSubir, apuntar: (clave: string, valor: unknown) => { porSubir = { ...porSubir, [clave]: valor }; },
+    },
     savedSimulations: new Map(), radarAlertDraft: null, RADAR_PREFS_KEY: '',
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
     guestFavorites: new Map(), favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },

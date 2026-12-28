@@ -157,15 +157,36 @@ export const SimulationSchema = z.object({
   base: z.number().positive().finite(),
 }).passthrough();
 
+export type Simulation = z.infer<typeof SimulationSchema>;
+
+/** Lo que un navegador le sube a la cuenta: solo lo que se cambió en él. */
 export const AccountSyncSchema = z.object({
   preferences: RadarPreferencesSchema.nullable().optional(),
-  simulations: z.array(SimulationSchema).max(50).optional(),
+  /** Por su clave, cómo quedó cada simulación, o `null` si se borró. */
+  simulationChanges: z.record(z.string().min(1).max(200), SimulationSchema.nullable()).optional(),
   alertDraft: RadarAlertInputSchema.extend({
     status: z.literal('draft').optional(),
     createdAt: z.string().datetime().optional(),
     updatedAt: z.string().datetime().optional(),
   }).nullable().optional(),
 }).strict();
+
+/** Las simulaciones que guarda una cuenta. */
+const MAX_SIMULACIONES = 50;
+
+/**
+ * Las simulaciones de la cuenta con lo que cambió un navegador. Llegaba su lista entera, y la de uno
+ * que llevaba semanas cerrado borraba las que se hubieran guardado desde otro aparato.
+ *
+ * Si no caben todas, se quedan las últimas que se tocaron.
+ */
+export function cambiarSimulaciones(
+  guardadas: readonly Simulation[],
+  cambios: Readonly<Record<string, Simulation | null>>,
+): Simulation[] {
+  const cambiadas = Object.values(cambios).filter((simulacion) => simulacion !== null);
+  return [...cambiadas, ...guardadas.filter(({ key }) => !Object.hasOwn(cambios, key))].slice(0, MAX_SIMULACIONES);
+}
 
 export function commercialPlanFromMetadata(metadata: Record<string, unknown> | null | undefined): CommercialPlan {
   const value = String(metadata?.plan ?? '').toLowerCase();

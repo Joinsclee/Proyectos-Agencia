@@ -7,83 +7,11 @@
  * las simulaciones y el presupuesto de Ana acababan escritos en la cuenta de Beto.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import vm from 'node:vm';
-import { tokenDe } from './demo/pagina-de-prueba.js';
-
-const leer = (archivo: string) => readFile(new URL(`./public/${archivo}`, import.meta.url), 'utf8');
-const [app, sesion] = await Promise.all([leer('app.js'), leer('sesion.js')]);
-const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
-const PAGINAS = {
-  'la aplicación': {
-    guion: [
-      sesion,
-      trozo('const GUEST_FAVS_KEY', '/** Debe coincidir con CUPO_MENSUAL_FREE'),
-      trozo('function readStoredJson', 'const favSet = new Set('),
-      trozo('const propertyCache', 'async function initAuth'),
-      trozo('async function sumarLaCuenta', '/**\n * La bienvenida de una cuenta nueva.'),
-      trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
-      trozo('function persistRadarAlert', 'function prepareRadarAlert'),
-      trozo('function persistSimulations', '/**\n * La lista de simulaciones guardadas'),
-    ].join('\n'),
-    pedir: 'fetchConSesion',
-  },
-  'las demás páginas': { guion: sesion, pedir: 'RadarSesion.fetch' },
-};
-type Donde = keyof typeof PAGINAS;
-const DONDE = Object.keys(PAGINAS) as Donde[];
-
-const sesionDe = (persona: string, vuelta = 1) => ({ radar_token: tokenDe(persona, vuelta), radar_refresh: `refresco-${persona}-${vuelta}` });
-
-type Contestar = (url: string, opciones?: { headers?: Record<string, string>; body?: string }) => Response | Promise<Response>;
-
-/** Un navegador: un almacenamiento y las pestañas que lo comparten. */
-function navegador(inicial: Record<string, string>) {
-  const guardado = new Map(Object.entries(inicial));
-  const pestanas: Array<{ oyentes: Array<[string, (e: object) => void]> }> = [];
-  const almacen = (propia?: object) => {
-    const avisar = (key: string) => pestanas.filter((p) => p !== propia)
-      .forEach((p) => p.oyentes.filter(([tipo]) => tipo === 'storage').forEach(([, f]) => f({ key })));
-    return {
-      getItem: (k: string) => guardado.get(k) ?? null,
-      setItem: (k: string, v: string) => { guardado.set(k, String(v)); avisar(k); },
-      removeItem: (k: string) => { if (guardado.delete(k)) avisar(k); },
-    };
-  };
-  return {
-    guardado: () => Object.fromEntries(guardado),
-    /** Lo que hace otra pestaña con el almacenamiento. */
-    otraPestana: almacen(),
-    abrir(donde: Donde, contestar: Contestar = () => Response.json({ ok: true })) {
-      const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
-      const avisos: string[] = [];
-      pestanas.push(pestana);
-      const localStorage = almacen(pestana);
-      const contexto = vm.createContext({
-        localStorage, atob, AbortController, fetch: async (url: string, opciones?: object) => contestar(url, opciones),
-        addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
-        location: { reload() { pestana.recargas += 1; } },
-        renderAuthBar() {}, showToast: (texto: string) => { avisos.push(texto); }, darLaBienvenidaSiHaceFalta() {}, setTimeout() {},
-      });
-      vm.runInContext('window = globalThis;', contexto);
-      vm.runInContext(PAGINAS[donde].guion, contexto);
-      return {
-        pedir: vm.runInContext(`(url) => ${PAGINAS[donde].pedir}(url)`, contexto) as (url: string) => Promise<Response>,
-        /** Un listado o una ficha, que a una sesión caducada le contestan como a cualquiera. */
-        listado: (url: string) => vm.runInContext('pedirJSON', contexto)(url) as Promise<{ plan: string }>,
-        avisos,
-        sincronizar: () => vm.runInContext('syncAccountContext()', contexto) as Promise<void>,
-        salir: () => vm.runInContext('RadarSesion.salir()', contexto),
-        suceso: (tipo: string, e: object) => pestana.oyentes.filter(([t]) => t === tipo).forEach(([, f]) => f(e)),
-        recargas: () => pestana.recargas,
-      };
-    },
-  };
-}
-const guardar = (nav: ReturnType<typeof navegador>, cosas: Record<string, string>) =>
-  Object.entries(cosas).forEach(([k, v]) => nav.otraPestana.setItem(k, v));
-const turno = () => new Promise((listo) => setImmediate(listo));
+import {
+  DONDE, navegador, sesionDe, turno, type Contestar, type Donde, type Navegador,
+} from './demo/navegador-de-prueba.js';
+import { leerPublico, tokenDe } from './demo/pagina-de-prueba.js';
 
 /** Una pestaña de Ana con el token caducado, parada mientras el servidor le renueva la sesión. */
 async function anaRenovando(donde: Donde) {
@@ -109,7 +37,7 @@ for (const donde of DONDE) {
     for (const respuesta of [renovada, rechazada]) {
       const { nav, pestana, cuenta, enviadas, contestar } = await anaRenovando(donde);
 
-      guardar(nav, sesionDe('beto'));
+      nav.guardar(sesionDe('beto'));
       contestar(respuesta());
 
       await assert.rejects(cuenta);
@@ -135,7 +63,7 @@ for (const donde of DONDE) {
     for (const respuesta of [renovada, rechazada]) {
       const { nav, pestana, cuenta, enviadas, contestar } = await anaRenovando(donde);
 
-      guardar(nav, sesionDe('ana', 3));
+      nav.guardar(sesionDe('ana', 3));
       contestar(respuesta());
 
       assert.equal((await cuenta).status, 200);
@@ -148,7 +76,7 @@ for (const donde of DONDE) {
 }
 
 /** La sesión que hay guardada. */
-const guardada = (nav: ReturnType<typeof navegador>) => {
+const guardada = (nav: Navegador) => {
   const { radar_token, radar_refresh } = nav.guardado();
   return { radar_token, radar_refresh };
 };
@@ -175,7 +103,7 @@ for (const donde of DONDE) {
     assert.equal(peticiones[1]!.quien, `Bearer ${tokenDe('ana', 2)}`);
 
     // Mientras el Radar contesta, otra pestaña renueva la que acababa de renovarse.
-    guardar(nav, sesionDe('ana', 3));
+    nav.guardar(sesionDe('ana', 3));
     peticiones[1]!.contestar(rechazada());
     await turno();
 
@@ -192,7 +120,7 @@ for (const donde of DONDE) {
     const cuenta = nav.abrir(donde, contestar).pedir('/api/account');
     await turno();
 
-    guardar(nav, sesionDe('ana', 3));
+    nav.guardar(sesionDe('ana', 3));
     peticiones[0]!.contestar(rechazada());
     await turno();
 
@@ -210,7 +138,7 @@ test('un listado que contesta como a cualquiera se repite con la sesión buena',
     const listado = nav.abrir('la aplicación', contestar).listado('/api/portal');
     await turno();
 
-    if (yaRenovada) guardar(nav, sesionDe('ana', 2));
+    if (yaRenovada) nav.guardar(sesionDe('ana', 2));
     peticiones[0]!.contestar(Response.json({ plan: 'anonimo' }));
     await turno();
 
@@ -277,7 +205,7 @@ test('lo que dejó una persona no pasa a la cuenta de la siguiente', () => {
   assert.deepEqual(personal(nav.guardado()), LO_DE_ANA, 'a Ana no se le toca nada');
 
   // La sesión de Ana caducó, o Beto entró encima sin que nadie la cerrara.
-  guardar(nav, sesionDe('beto'));
+  nav.guardar(sesionDe('beto'));
   nav.abrir('la aplicación');
 
   assert.deepEqual(personal(nav.guardado()), {});
@@ -288,7 +216,7 @@ test('lo que alguien preparó antes de tener cuenta sí pasa a la suya', () => {
   const nav = navegador(LO_DE_ANA);
   nav.abrir('la aplicación');
 
-  guardar(nav, sesionDe('ana'));
+  nav.guardar(sesionDe('ana'));
   nav.abrir('la aplicación');
 
   assert.deepEqual(personal(nav.guardado()), LO_DE_ANA);
@@ -304,9 +232,9 @@ test('cerrar sesión se lleva la sesión y lo personal', () => {
 
 test('la sesión solo la cierra sesion.js, y la aplicación la carga antes de leer nada', async () => {
   for (const guion of ['app.js', 'cuenta.js', 'comparador.js', 'planes.js', 'pago.js', 'admin.js', 'asistente.js']) {
-    assert.doesNotMatch(await leer(guion), /removeItem\('radar_(token|refresh)'\)/, guion);
+    assert.doesNotMatch(await leerPublico(guion), /removeItem\('radar_(token|refresh)'\)/, guion);
   }
-  const portada = await leer('index.html');
+  const portada = await leerPublico('index.html');
   assert.ok(portada.indexOf('src="/sesion.js"') > 0);
   assert.ok(portada.indexOf('src="/sesion.js"') < portada.indexOf('src="/app.js"'));
 });
@@ -315,10 +243,10 @@ test('si cambia la persona en otra pestaña, esta se vuelve a cargar; si solo se
   const nav = navegador({ ...sesionDe('ana'), ...LO_DE_ANA });
   const pestana = nav.abrir('la aplicación');
 
-  guardar(nav, sesionDe('ana', 2));
+  nav.guardar(sesionDe('ana', 2));
   assert.equal(pestana.recargas(), 0);
 
-  guardar(nav, sesionDe('beto'));
+  nav.guardar(sesionDe('beto'));
   assert.ok(pestana.recargas() > 0);
 });
 
@@ -336,88 +264,4 @@ test('volver atrás después de cerrar sesión no enseña la página de antes', 
 
     assert.ok(cuenta.recargas() > antes, `cerrando desde ${desde}`);
   }
-});
-
-type Simulacion = { key: string; kind: string; id: string; base: number };
-interface Cuenta { preferences: { city: string } | null; simulations: Simulacion[]; alerts: Array<{ city: string }> }
-const simulacion = (id: string): Simulacion => ({ key: `banco:${id}`, kind: 'banco', id, base: 500 });
-const LO_DE_BETO = (): Cuenta => ({
-  preferences: { complete: true, city: 'bogota', budget: '900', type: [] } as Cuenta['preferences'],
-  simulations: [simulacion('9')],
-  alerts: [{ city: 'bogota' }],
-});
-
-/** Como la cuenta de verdad (`syncAccount`): lo que manda la página sustituye a lo que había. */
-const servidorCon = (cuenta: Cuenta): Contestar => (url, opciones) => {
-  if (url === '/api/account/sync') {
-    const { preferences, simulations, alertDraft } = JSON.parse(opciones!.body!);
-    if (preferences) cuenta.preferences = preferences;
-    if (simulations) cuenta.simulations = simulations;
-    if (alertDraft) cuenta.alerts = [alertDraft];
-  }
-  return Response.json({ ok: true, account: cuenta });
-};
-const claves = ({ simulations }: Cuenta) => simulations.map(({ key }) => key).sort();
-
-test('lo que había sin dueño se suma a la cuenta de quien entra, y no le quita nada', async () => {
-  const cuenta = LO_DE_BETO();
-  // La versión anterior no apuntaba de quién era: puede ser de Ana, que ya se fue.
-  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
-
-  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
-
-  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
-  assert.equal(cuenta.preferences!.city, 'bogota');
-  assert.deepEqual(cuenta.alerts.map(({ city }) => city), ['bogota']);
-  assert.equal(JSON.parse(nav.guardado().radar_simulations_v1).length, 2, 'y en el navegador se ven las dos');
-});
-
-test('quien crea su cuenta se lleva todo lo que preparó sin ella', async () => {
-  const cuenta: Cuenta = { preferences: null, simulations: [], alerts: [] };
-
-  await navegador({ ...LO_DE_ANA, ...sesionDe('ana') }).abrir('la aplicación', servidorCon(cuenta)).sincronizar();
-
-  assert.deepEqual(claves(cuenta), ['banco:1']);
-  assert.equal(cuenta.preferences!.city, 'cali');
-  assert.deepEqual(cuenta.alerts.map(({ city }) => city), ['cali']);
-});
-
-test('si no se pudo sumar, la próxima vez se vuelve a leer la cuenta antes de mandar nada', async () => {
-  for (const fallo of ['/api/account', '/api/account/sync']) {
-    const cuenta = LO_DE_BETO();
-    const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
-    let falla = true;
-    const contestar: Contestar = (url, opciones) =>
-      (falla && url === fallo ? Response.json({ ok: false }, { status: 503 }) : servidorCon(cuenta)(url, opciones));
-
-    await nav.abrir('la aplicación', contestar).sincronizar();
-    assert.deepEqual(claves(cuenta), ['banco:9'], fallo);
-
-    falla = false;
-    cuenta.simulations.push(simulacion('7')); // Guardada entre tanto desde otro aparato.
-    await nav.abrir('la aplicación', contestar).sincronizar();
-    assert.deepEqual(claves(cuenta), ['banco:1', 'banco:7', 'banco:9'], fallo);
-  }
-});
-
-test('una pestaña que se abrió antes de sumar tampoco pisa la cuenta', async () => {
-  const cuenta = LO_DE_BETO();
-  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
-  const [una, otra] = [nav.abrir('la aplicación', servidorCon(cuenta)), nav.abrir('la aplicación', servidorCon(cuenta))];
-
-  await una.sincronizar();
-  await otra.sincronizar();
-
-  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
-});
-
-test('una vez sumado, lo que se borra aquí se borra también de la cuenta', async () => {
-  const cuenta = LO_DE_BETO();
-  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
-  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
-
-  guardar(nav, { radar_simulations_v1: JSON.stringify([simulacion('9')]) });
-  await nav.abrir('la aplicación', servidorCon(cuenta)).sincronizar();
-
-  assert.deepEqual(claves(cuenta), ['banco:9']);
 });

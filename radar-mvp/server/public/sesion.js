@@ -27,9 +27,12 @@
   const DUENO = 'radar_dueno';
   /** Está puesta mientras lo que se guardó aquí antes de entrar no se haya sumado a la cuenta. */
   const POR_SUMAR = 'radar_por_sumar';
-  /** Lo que cada persona va dejando aquí y la aplicación sube a su cuenta al entrar. */
+  /** Lo que su dueño cambió aquí y todavía no está en su cuenta: cómo quedó cada cosa, o `null` si la borró. */
+  const POR_SUBIR = 'radar_por_subir_v1';
+  /** Lo que cada persona va dejando aquí. */
   const LO_PERSONAL = [
     'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
+    POR_SUBIR,
   ];
 
   /** Lo que se espera por una respuesta. */
@@ -61,13 +64,11 @@
   // Al cargar, antes de que nadie lea lo guardado. Sin dueño es de quien estuvo mirando sin
   // cuenta, y pasa a quien entra: es lo que se le promete al registrarse. Pero también puede
   // ser de quien usó antes este navegador, así que se suma a su cuenta y no la sustituye.
-  let porSumar = false;
   if (persona) {
     const dueno = localStorage.getItem(DUENO);
     if (dueno && dueno !== persona) olvidarLoPersonal();
-    porSumar = dueno ? localStorage.getItem(POR_SUMAR) === '1' : LO_PERSONAL.some((clave) => localStorage.getItem(clave));
     try {
-      if (porSumar) localStorage.setItem(POR_SUMAR, '1');
+      if (!dueno && LO_PERSONAL.some((clave) => localStorage.getItem(clave))) localStorage.setItem(POR_SUMAR, '1');
       localStorage.setItem(DUENO, persona);
     } catch { /* almacenamiento lleno: la próxima vez */ }
   }
@@ -97,6 +98,28 @@
   function salir() {
     olvidarLoPersonal();
     cerrar();
+  }
+
+  function porSubir() {
+    try { return JSON.parse(localStorage.getItem(POR_SUBIR)) || {}; } catch { return {}; }
+  }
+  function dejarPorSubir(cambios) {
+    try { localStorage.setItem(POR_SUBIR, JSON.stringify(cambios)); } catch { /* almacenamiento lleno */ }
+  }
+
+  /**
+   * Apunta un cambio para la cuenta de su dueño, tenga o no la sesión abierta ahora mismo. Sin dueño
+   * no hace falta: al entrar se suma todo lo que haya. Y si ya es de otra persona, no es para la suya.
+   */
+  function apuntar(clave, valor) {
+    const dueno = localStorage.getItem(DUENO);
+    if (dueno && (!pintadaPara || dueno === pintadaPara)) dejarPorSubir({ ...porSubir(), [clave]: valor });
+  }
+
+  /** Quita lo que ya llegó a la cuenta. Lo que se volvió a cambiar por el camino sigue apuntado. */
+  function yaSubido(enviado) {
+    dejarPorSubir(Object.fromEntries(Object.entries(porSubir())
+      .filter(([clave, valor]) => JSON.stringify(valor) !== JSON.stringify(enviado[clave]))));
   }
 
   /**
@@ -204,8 +227,9 @@
     persona: () => personaDe(token()),
     /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
     alCaducar() {},
-    /** ¿Hay algo de antes de entrar que todavía no está en la cuenta? Vale lo que había al cargar. */
-    porSumar: () => porSumar,
-    yaSumado() { porSumar = false; localStorage.removeItem(POR_SUMAR); },
+    /** ¿Hay algo de antes de entrar que nadie ha sumado todavía? Lo puede haber hecho otra pestaña. */
+    porSumar: () => localStorage.getItem(POR_SUMAR) === '1',
+    yaSumado: () => localStorage.removeItem(POR_SUMAR),
+    porSubir, apuntar, yaSubido,
   };
 }());

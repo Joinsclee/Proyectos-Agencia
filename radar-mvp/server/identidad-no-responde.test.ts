@@ -216,7 +216,7 @@ async function portada(contestar: () => Response) {
     setTimeout: (f: () => void, ms: number) => { esperas.push({ f, ms }); },
     favKey: (kind: string, id: string) => `${kind}:${id}`,
     ...Object.fromEntries(['esc', 'ic'].map((f) => [f, String])),
-    ...Object.fromEntries(['paintFavs', 'renderRadarSetup', 'ponerRadarDeLaCuenta', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
+    ...Object.fromEntries(['paintFavs', 'refrescarMiRadar', 'ponerRadarDeLaCuenta', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
       'aplicarVisibilidadDeCuenta', 'updateFavCount'].map((f) => [f, () => {}])),
   });
   const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));

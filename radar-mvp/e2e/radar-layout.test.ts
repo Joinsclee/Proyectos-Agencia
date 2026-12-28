@@ -470,6 +470,7 @@ async function abrirComo(cuenta: Cuenta, width: number) {
   if (cuenta !== 'sin cuenta') {
     await context.addInitScript(() => localStorage.setItem('radar_token', 'sesion-de-mentira'));
   }
+  const cuentaDePrueba = { ok: true, account: { plan: cuenta === 'pro' ? 'pro' : 'free', hitos: ['bienvenida'] } };
   const respuestas: Record<string, unknown> = {
     '/api/config': { comunidadUrl: 'https://comunidad.example/', formacion: { kitUrl: 'https://formacion.example/' } },
     '/api/favorites': {
@@ -477,7 +478,8 @@ async function abrirComo(cuenta: Cuenta, width: number) {
       user: { name: 'Persona de prueba', email: 'persona@example.com' },
       favorites: Array.from({ length: 12 }, (_, n) => ({ kind: 'portal', id: `guardado-${n}` })),
     },
-    '/api/account/sync': { ok: true, account: { plan: cuenta === 'pro' ? 'pro' : 'free', hitos: ['bienvenida'] } },
+    '/api/account': cuentaDePrueba,
+    '/api/account/sync': cuentaDePrueba,
   };
   const page = await context.newPage();
   await page.route('**/api/**', (route) => {

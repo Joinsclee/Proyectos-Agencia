@@ -17,6 +17,7 @@ import {
   RadarAlertInputSchema,
   RadarPreferencesSchema,
   SubscriptionUpdateSchema,
+  cambiarSimulaciones,
   entitledPlanFromMetadata,
   isAdminMetadata,
   maxAlertsForPlan,
@@ -306,7 +307,10 @@ export async function syncAccount(userId: string, input: unknown) {
 
   const account = await updateMetadata(userId, (metadata) => {
     if (parsed.data.preferences) metadata.radar_preferences = parsed.data.preferences;
-    if (parsed.data.simulations) metadata.radar_simulations = parsed.data.simulations;
+    if (parsed.data.simulationChanges) {
+      const guardadas = Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations : [];
+      metadata.radar_simulations = cambiarSimulaciones(guardadas, parsed.data.simulationChanges);
+    }
     if (parsed.data.alertDraft) {
       const plan = entitledPlanFromMetadata(metadata);
       const current = readAlerts(metadata);

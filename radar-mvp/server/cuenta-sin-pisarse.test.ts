@@ -137,6 +137,22 @@ test('un favorito guardado mientras sale un aviso no se pierde', async () => {
   assert.equal(avisos()[0].lastDeliveryStatus, 'sent');
 });
 
+test('dos aparatos guardan cada uno lo suyo a la vez, y la cuenta se queda con lo de los dos', async () => {
+  const simulacion = (id: string) => ({ key: `banco:${id}`, kind: 'banco', id, base: 500 });
+  propios = { ...propios, radar_simulations: [simulacion('1'), simulacion('2')] };
+
+  const respuestas = await Promise.all([
+    pedir('/api/account/sync', { simulationChanges: { 'banco:3': simulacion('3'), 'banco:1': null } }),
+    pedir('/api/account/sync', { simulationChanges: { 'banco:4': simulacion('4') } }),
+    pedir('/api/account/sync', { preferences: { complete: true, city: 'cali', budget: '500', type: [] }, simulationChanges: {} }),
+  ]);
+
+  assert.deepEqual(respuestas.map(({ status }) => status), [200, 200, 200]);
+  const claves = (propios.radar_simulations as Array<{ key: string }>).map(({ key }) => key).sort();
+  assert.deepEqual(claves, ['banco:2', 'banco:3', 'banco:4']);
+  assert.equal((propios.radar_preferences as { city: string }).city, 'cali');
+});
+
 test('lo que la persona cambia en sus avisos mientras salen se respeta', async () => {
   propios.radar_alerts = [aviso('aviso-1'), aviso('aviso-2', { city: 'cali' })];
   mientrasSale = async () => {

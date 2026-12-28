@@ -4,6 +4,7 @@ import {
   AccountSyncSchema,
   RadarAlertInputSchema,
   RadarPreferencesSchema,
+  cambiarSimulaciones,
   commercialPlanFromMetadata,
   entitledPlanFromMetadata,
   isAlertDue,
@@ -69,14 +70,24 @@ test('valida una alerta semanal y rechaza presupuestos inseguros', () => {
   }).success, false);
 });
 
-test('limita el contexto sincronizable desde un dispositivo', () => {
-  const simulations = Array.from({ length: 51 }, (_, index) => ({
-    key: `portal:${index}`,
-    kind: 'portal',
-    id: String(index),
-    base: 100_000_000,
-  }));
-  assert.equal(AccountSyncSchema.safeParse({ simulations }).success, false);
+test('una cuenta guarda 50 simulaciones: las últimas que se tocaron', () => {
+  const simulacion = (id: number, base = 100) => ({ key: `portal:${id}`, kind: 'portal' as const, id: String(id), base });
+  const guardadas = Array.from({ length: 50 }, (_, id) => simulacion(id));
+
+  const quedan = cambiarSimulaciones(guardadas, { 'portal:99': simulacion(99), 'portal:7': simulacion(7, 200), 'portal:0': null });
+
+  assert.equal(quedan.length, 50);
+  assert.deepEqual(quedan.slice(0, 2), [simulacion(99), simulacion(7, 200)]);
+  assert.equal(quedan.filter(({ key }) => key === 'portal:7').length, 1);
+  assert.ok(!quedan.some(({ key }) => key === 'portal:0'));
+  assert.equal(cambiarSimulaciones(quedan, { 'portal:100': simulacion(100) }).length, 50);
+});
+
+test('un navegador no puede subir a la cuenta su lista entera, ni una simulación sin sus datos', () => {
+  const simulacion = { key: 'portal:1', kind: 'portal', id: '1', base: 100 };
+  assert.equal(AccountSyncSchema.safeParse({ simulationChanges: { 'portal:1': simulacion, 'portal:2': null } }).success, true);
+  assert.equal(AccountSyncSchema.safeParse({ simulations: [simulacion] }).success, false);
+  assert.equal(AccountSyncSchema.safeParse({ simulationChanges: { 'portal:1': { ...simulacion, base: 0 } } }).success, false);
 });
 
 test('detecta alertas semanales vencidas sin enviar duplicados', () => {
