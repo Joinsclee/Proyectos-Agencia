@@ -6,7 +6,7 @@ import { consumirCupo, estadoCupo, leerCupo, type ResultadoConsumo } from './cup
 import { metricasOperacion, oportunidadesPorZona } from './queries.js';
 import { guardarParametrosGastos } from './parametros-gastos.js';
 import { consumirCupoReportes, estadoCupoReportes, leerCupoReportes, type ResultadoReporte } from './cupo-reportes.js';
-import { consumirConsulta, estadoConsultas, leerConsultas, type Consultas } from './asistente.js';
+import { consumirConsulta, estadoConsultas, leerConsultas, type Consultas, type ResultadoConsulta } from './asistente.js';
 import { conHito, leerHitos, type Hito } from './bienvenida.js';
 import { enFila } from './fila-por-cuenta.js';
 import { env } from '../lib/env.js';
@@ -143,8 +143,8 @@ export async function gastarFicha(userId: string, id: string): Promise<Resultado
 }
 
 /**
- * Apunta una consulta del asistente y devuelve las que van. Se llama cuando ya ha
- * contestado, así que suma sobre lo que haya en la cuenta en ese momento.
+ * Aparta una consulta del asistente, si queda, y dice si se puede preguntar. Igual que
+ * `gastarFicha`: con la última del mes, dos preguntas a la vez se contestaban las dos.
  *
  * Mismo camino y mismo sitio que el cupo de fichas, pero en su propia clave: son
  * dos límites distintos que se agotan por separado. Quien gastó sus 20 fichas
@@ -152,10 +152,22 @@ export async function gastarFicha(userId: string, id: string): Promise<Resultado
  * fichas; un solo contador para las dos cosas convertiría cada pregunta en una
  * ficha menos, que no es lo que se prometió en ninguno de los dos sitios.
  */
-export async function gastarConsulta(userId: string): Promise<Consultas> {
+export async function gastarConsulta(userId: string): Promise<ResultadoConsulta> {
+  let consumo!: ResultadoConsulta;
+  await updateMetadata(userId, (metadata) => {
+    consumo = consumirConsulta(leerConsultas(metadata), 'free');
+    metadata.assistant_quota = consumo.consultas;
+    return metadata;
+  });
+  return consumo;
+}
+
+/** Devuelve la consulta que se apartó para una pregunta que se quedó sin respuesta. */
+export async function devolverConsulta(userId: string): Promise<Consultas> {
   let consultas!: Consultas;
   await updateMetadata(userId, (metadata) => {
-    ({ consultas } = consumirConsulta(leerConsultas(metadata), 'free'));
+    const { periodo, usadas } = leerConsultas(metadata);
+    consultas = { periodo, usadas: Math.max(0, usadas - 1) };
     metadata.assistant_quota = consultas;
     return metadata;
   });

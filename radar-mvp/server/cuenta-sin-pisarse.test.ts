@@ -29,6 +29,9 @@ let trasLeer: (() => void) | undefined;
 let mientrasSale: (() => Promise<unknown>) | undefined;
 /** Cuántas veces seguidas falla volver a leer la cuenta. */
 let fallosAlLeer = 0;
+/** Lo que contesta el asistente, y cuántas preguntas le han llegado. */
+let respuestaDelAsistente: () => Response;
+let preguntasRecibidas = 0;
 
 const mezclar = (antes: Bolsa, cambios: Bolsa = {}): Bolsa =>
   Object.fromEntries(Object.entries({ ...antes, ...cambios }).filter(([, valor]) => valor !== null));
@@ -68,8 +71,10 @@ const base = createServer(async (req, res) => {
 });
 await new Promise<void>((listo) => { base.listen(0, '127.0.0.1', listo); });
 
+const ASISTENTE = 'https://asistente.ejemplo.test/webhook/radar';
 const fetchReal = globalThis.fetch;
 globalThis.fetch = async (entrada, opciones) => {
+  if (String(entrada) === ASISTENTE) { preguntasRecibidas += 1; return respuestaDelAsistente(); }
   if (!String(entrada).startsWith('https://api.resend.com/')) return fetchReal(entrada, opciones);
   const loQueHaceLaPersona = mientrasSale;
   mientrasSale = undefined;
@@ -80,6 +85,8 @@ globalThis.fetch = async (entrada, opciones) => {
 process.env.SUPABASE_URL = `http://127.0.0.1:${(base.address() as AddressInfo).port}`;
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
 process.env.RESEND_API_KEY = 're_de_mentira';
+process.env.RADAR_ASISTENTE_WEBHOOK = ASISTENTE;
+process.env.RADAR_ASISTENTE_SECRETO = 'secreto-de-prueba-'.repeat(3);
 process.env.VERCEL = '1';
 process.env.ALERTS_FROM_EMAIL = 'radar@ejemplo.test';
 const { runAlertDispatch } = await import('./notifications.js');
@@ -89,11 +96,15 @@ const { otorgarPlan } = await import('../scripts/otorgar-plan.js');
 const { migrarPrivilegios } = await import('../scripts/migrar-privilegios-app-metadata.js');
 const { CUPO_MENSUAL_FREE, periodoDe } = await import('./cupo.js');
 const { CUPO_REPORTES_FREE } = await import('./cupo-reportes.js');
+const { LIMITE_CONSULTAS_FREE } = await import('./asistente.js');
 const { manejarPeticion } = await import('./index.js');
 
 const web = createServer(manejarPeticion);
 await new Promise<void>((listo) => { web.listen(0, '127.0.0.1', listo); });
-const pedir = (ruta: string) => fetchReal(`http://127.0.0.1:${(web.address() as AddressInfo).port}${ruta}`, { headers: { Authorization: 'Bearer la-sesion' } });
+const pedir = (ruta: string, cuerpo?: Bolsa) => fetchReal(`http://127.0.0.1:${(web.address() as AddressInfo).port}${ruta}`, {
+  headers: { Authorization: 'Bearer la-sesion', 'Content-Type': 'application/json' },
+  ...(cuerpo && { method: 'POST', body: JSON.stringify(cuerpo) }),
+});
 
 after(() => {
   globalThis.fetch = fetchReal;
@@ -113,6 +124,8 @@ beforeEach(() => {
   trasLeer = undefined;
   mientrasSale = undefined;
   fallosAlLeer = 0;
+  respuestaDelAsistente = () => Response.json({ output: 'Hay tres casas.' });
+  preguntasRecibidas = 0;
 });
 
 test('un favorito guardado mientras sale un aviso no se pierde', async () => {
@@ -224,6 +237,32 @@ test('dos preguntas a la vez al asistente cuentan como dos', async () => {
   await Promise.all([gastarConsulta(ID), gastarConsulta(ID)]);
 
   assert.equal((delServidor.assistant_quota as { usadas: number }).usadas, 5);
+});
+
+const consultasUsadas = () => (delServidor.assistant_quota as { usadas: number }).usadas;
+
+test('con una sola consulta, de dos preguntas a la vez se contesta una y la otra dice que se acabaron', async () => {
+  delServidor = { assistant_quota: { periodo: periodoDe(), usadas: LIMITE_CONSULTAS_FREE - 1 } };
+
+  const respuestas = await Promise.all(['¿Hay casas en Cali?', '¿Y en Pasto?'].map((pregunta) => pedir('/api/asistente', { pregunta })));
+
+  assert.deepEqual(respuestas.map(({ status }) => status).sort(), [200, 429]);
+  assert.equal(preguntasRecibidas, 1, 'la que no cabe ni se pregunta: cada una cuesta dinero');
+  assert.equal(consultasUsadas(), LIMITE_CONSULTAS_FREE);
+  const rechazo = await respuestas.find(({ status }) => status === 429)!.json();
+  assert.match(rechazo.error, /Se te acabaron/);
+  assert.equal(rechazo.consultas.restantes, 0);
+});
+
+test('una pregunta que el asistente no contesta no gasta consulta', async () => {
+  delServidor = { assistant_quota: { periodo: periodoDe(), usadas: LIMITE_CONSULTAS_FREE - 1 } };
+  respuestaDelAsistente = () => new Response('', { status: 500 });
+
+  const fallida = await pedir('/api/asistente', { pregunta: '¿Hay casas en Cali?' });
+
+  assert.equal(fallida.status, 502);
+  assert.equal((await fallida.json()).consultas.restantes, 1);
+  assert.equal(consultasUsadas(), LIMITE_CONSULTAS_FREE - 1);
 });
 
 test('conceder un plan a mano no deshace lo que la persona guarda entre tanto', async () => {

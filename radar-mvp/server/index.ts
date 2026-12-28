@@ -70,6 +70,7 @@ import {
   updateAdminExpenseParameters,
   listPlans,
   registerPlanInterest,
+  devolverConsulta,
   gastarConsulta,
   gastarFicha,
   gastarReporte,
@@ -747,9 +748,24 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
             }
           }
 
+          // La consulta se aparta ANTES de preguntar y se devuelve si no hay respuesta.
+          // Apuntarla después dejaba pasar dos preguntas a la vez con la última del mes.
           const planAsistente = planDe(user);
           const consultas = user.consultas ?? leerConsultas(null);
-          const decision = consumirConsulta(consultas, planAsistente);
+          let decision = consumirConsulta(consultas, planAsistente);
+          let apartada = false;
+          if (decision.permitido && planAsistente === 'free') {
+            try {
+              // La copia que trae la petición puede ir atrasada: la última palabra es de la cuenta.
+              decision = await gastarConsulta(user.id);
+              user.consultas = decision.consultas;
+              apartada = decision.permitido;
+            } catch (e) {
+              // Si no se pudo escribir, la conversación sigue: perder una consulta
+              // sin cobrar es mejor que negarle la respuesta a quien sí tenía cupo.
+              log.error(`no se pudo registrar la consulta de ${user.id.slice(0, 8)}: ${String(e)}`);
+            }
+          }
           if (!decision.permitido) {
             return sendJSON(res, 429, {
               ok: false,
@@ -757,7 +773,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
               error: decision.motivo === 'agotado'
                 ? `Se te acabaron las ${LIMITE_CONSULTAS_FREE} consultas de este mes.`
                 : 'Crea tu cuenta para hablar con el asistente.',
-              consultas: estadoConsultas(consultas, planAsistente),
+              consultas: estadoConsultas(decision.consultas, planAsistente),
             });
           }
 
@@ -785,25 +801,18 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
               },
             }
             : undefined;
-          // El cupo se descuenta SOLO si el asistente respondió. Cobrar una
-          // consulta que falló por nuestro lado es cobrar por nada, y es
+          // Cobrar una consulta que falló por nuestro lado es cobrar por nada, y es
           // justamente cuando el usuario va a reintentar.
-          let gastadas = decision.consultas;
-          if (r.ok && planAsistente === 'free') {
+          let quedan = r.ok || apartada ? decision.consultas : consultas;
+          if (!r.ok && apartada) {
             try {
-              gastadas = await gastarConsulta(user.id);
-              user.consultas = gastadas;
+              quedan = await devolverConsulta(user.id);
+              user.consultas = quedan;
             } catch (e) {
-              // Si no se pudo escribir, la conversación sigue: perder una consulta
-              // sin cobrar es mejor que negarle la respuesta a quien sí tenía cupo.
-              log.error(`no se pudo registrar la consulta de ${user.id.slice(0, 8)}: ${String(e)}`);
+              log.error(`no se pudo devolver la consulta de ${user.id.slice(0, 8)}: ${String(e)}`);
             }
           }
-          return sendJSON(res, r.ok ? 200 : 502, {
-            ...r,
-            accion,
-            consultas: estadoConsultas(r.ok ? gastadas : consultas, planAsistente),
-          });
+          return sendJSON(res, r.ok ? 200 : 502, { ...r, accion, consultas: estadoConsultas(quedan, planAsistente) });
         }
         if (path.startsWith('/api/account/alerts/') && req.method === 'DELETE') {
           if (rateLimited(res, `alert-write:${user.id}`, { limit: 30, windowMs: 60 * 60 * 1000 })) return;
