@@ -82,6 +82,8 @@ test('ciudades: al filtrar se buscan TODAS sus formas', async () => {
   const catalogo = ['bogota', 'bogota d.c.', 'cali', 'jamundi -'];
   assert.deepEqual(variantesDeCiudad('bogota', catalogo).sort(), ['bogota', 'bogota d.c.']);
   assert.deepEqual(variantesDeCiudad('jamundi', catalogo), ['jamundi -']);
-  // Sin catálogo se filtra por lo pedido: el comportamiento de siempre, nunca peor.
+  // Sin catálogo, o si aún no la trae, por lo pedido y por como la guardan los scrapers.
   assert.deepEqual(variantesDeCiudad('bogota', []), ['bogota']);
+  assert.deepEqual(variantesDeCiudad('Medellín', []), ['Medellín', 'medellin']);
+  assert.deepEqual(variantesDeCiudad('Santa  Marta ', catalogo), ['Santa  Marta ', 'santa marta']);
 });

@@ -4,7 +4,7 @@
  * topes — se devuelven todos los resultados de cada ciudad, paginados.
  */
 import { supabase } from '../lib/supabase.js';
-import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES } from '../lib/types.js';
+import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES, normalizeCity } from '../lib/types.js';
 import { colapsarRepetidos } from './repetidos.js';
 import { rotarSemanal } from '../engine/rotacion.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
@@ -1862,9 +1862,9 @@ export function variantesDeCiudad(ciudad: string, todas: Array<string | null | u
   const variantes = todas
     .filter((c): c is string => Boolean(c) && claveDeCiudad(String(c)) === clave)
     .map((c) => String(c));
-  // Si no se conoce el catálogo todavía, se filtra por lo que pidió el usuario:
-  // es exactamente el comportamiento anterior, nunca peor.
-  return variantes.length ? [...new Set(variantes)] : [ciudad];
+  // Si el catálogo no ha llegado, o aún no la trae, se busca como la escribió la persona y
+  // como la guardan los scrapers: «Medellín» a secas no encontraba ninguna.
+  return [...new Set(variantes.length ? variantes : [ciudad, normalizeCity(ciudad)])];
 }
 
 /**

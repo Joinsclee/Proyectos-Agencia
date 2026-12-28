@@ -429,18 +429,18 @@ test('filtrar por ciudad no espera a que se relea el catálogo de ciudades', asy
 });
 
 for (const buscar of ['queryPortal', 'queryBancos', 'queryRemates', 'queryTodas'] as const) {
-  test(`${buscar}: si el catálogo de ciudades no llega, se busca por el nombre que han escrito`, async (t) => {
+  test(`${buscar}: si el catálogo de ciudades no llega, se busca por el nombre escrito y por como lo guarda la base`, async (t) => {
     t.mock.method(console, 'warn', () => {});
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     const base = simularBase(contado(TOTAL_REAL));
     base.leer = soloListados;
-    const respuesta = (await servidorRecienArrancado())[buscar]({ city: 'cali' });
+    const respuesta = (await servidorRecienArrancado())[buscar]({ city: 'Medellín' });
 
     const segundos = await segundosHastaTerminar(t, respuesta);
 
     assert.ok(segundos <= 3, `tarda ${segundos} segundos en enseñar unas fichas que ya estaban`);
     assert.equal((await respuesta).data.length, PAGINA);
-    assert.deepEqual([...new Set(base.peticiones.filter(esUnListado).map((p) => p.filtros.get('city')))], ['eq.cali']);
+    assert.deepEqual([...new Set(base.peticiones.filter(esUnListado).map((p) => p.filtros.get('city')))], ['in.(Medellín,medellin)']);
   });
 }
 
