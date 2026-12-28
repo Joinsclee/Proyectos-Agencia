@@ -18,6 +18,7 @@ import { after, afterEach, beforeEach, test } from 'node:test';
 const RAIZ = 'https://www.bbva.com.co/content/dam/remates';
 const CASAS = `${RAIZ}/Casas-Inventario-de-Bienes-0403.pdf`;
 const APARTAMENTOS = `${RAIZ}/Apartamentos-Inventario-Bienes-0403.pdf`;
+const OFICINAS = `${RAIZ}/Oficinas-Inventario-Bienes-0403.pdf`;
 
 /** Lo que enlaza la página del banco, las fichas ya guardadas de cada boletín y cuáles se leyeron enteros. */
 let enlaces: string[] = [];
@@ -75,14 +76,20 @@ process.env.FIRECRAWL_API_URL = local;
 process.env.FIRECRAWL_API_KEY = 'fc-de-mentira';
 
 // La revisión automática no tiene poppler: tres programas de mentira hacen de él. Cada
-// boletín trae tres páginas con una ficha, y la segunda de los apartamentos no se deja leer.
+// boletín trae tres páginas con una ficha. La segunda de los apartamentos no se deja leer, y
+// en las oficinas la primera es la tabla resumen y la última escribe el código como se le diga.
 const programas = mkdtempSync(join(tmpdir(), 'radar-poppler-'));
 const programa = (nombre: string, ordenes: string) =>
   writeFileSync(join(programas, nombre), `#!/bin/sh\n${ordenes}\n`, { mode: 0o755 });
 programa('pdfinfo', 'echo "Pages: 3"');
 programa('pdftoppm', 'printf x > "${11}-$7.jpg"');
-programa('pdftotext', `case "$6-$3" in *apartment.pdf-2) exit 1;; *apartment.pdf-*) serie=2;; *) serie=1;; esac
-printf 'Cali – Granada\\nPrecio sugerido: $ 350.000.000.oo No %s\\nÁrea: 80 m2\\n' "$serie$3"`);
+programa('pdftotext', `case "$6" in *apartment.pdf) codigo="No 2$3";; *commercial.pdf) codigo="No 3$3";; *) codigo="No 1$3";; esac
+case "$6-$3" in
+  *apartment.pdf-2) exit 1;;
+  *commercial.pdf-1) printf 'Ciudad  Barrio  Precio sugerido\\nCali  Granada  $ 350.000.000\\n'; exit;;
+  *commercial.pdf-3) codigo=$ULTIMO_CODIGO;;
+esac
+printf 'Cali – Granada\\nPrecio sugerido: $ 350.000.000.oo %s\\nÁrea: 80 m2\\n' "$codigo"`);
 process.env.PATH = `${programas}:${process.env.PATH}`;
 
 const { run } = await import('../bbva/index-v2.js');
@@ -95,6 +102,7 @@ beforeEach(() => {
   guardadas = new Map();
   elBancoEntrega = false;
   queGuarda = Infinity;
+  process.env.ULTIMO_CODIGO = 'No 33';
   // El banco no se toca desde las pruebas.
   globalThis.fetch = async (entrada, opciones) => {
     const destino = String(entrada instanceof Request ? entrada.url : entrada);
@@ -180,6 +188,34 @@ test('un boletín bien leído pero mal guardado tampoco cuenta: si no, no se vol
   assert.equal(resultado.records_inserted, 1);
   assert.deepEqual(apuntados(), []);
   assert.equal(resultado.incompleta, true);
+});
+
+test('una ficha que no se supo leer cuenta como sin leer, y las tablas del principio no', async () => {
+  enlaces = [OFICINAS];
+  elBancoEntrega = true;
+
+  await run();
+  assert.deepEqual(apuntados(), [OFICINAS], 'una tabla con precios no es una ficha perdida');
+
+  process.env.ULTIMO_CODIGO = 'No. 33';
+  const resultado = await run();
+
+  assert.equal(resultado.records_inserted, 1);
+  assert.deepEqual(apuntados(), [], 'apuntarlo sería no volver a bajarlo nunca');
+  assert.equal(resultado.incompleta, true);
+  assert.match(JSON.stringify(cierre.errors), /p3.*No\. 33/, 'con la línea que no se entendió, para poder arreglarlo');
+});
+
+test('de las viviendas que comparten código se guarda una, y las demás quedan anotadas', async () => {
+  enlaces = [OFICINAS];
+  elBancoEntrega = true;
+  process.env.ULTIMO_CODIGO = 'No 32-B';
+
+  const resultado = await run();
+
+  assert.equal(resultado.records_inserted, 1);
+  assert.deepEqual(apuntados(), [OFICINAS], 'bajarlo otra vez daría lo mismo');
+  assert.match(JSON.stringify((cierre.meta as { repetidas?: string[] }).repetidas), /p3.*No 32-B/);
 });
 
 test('un enlace que sale del dominio del banco se ignora', async () => {

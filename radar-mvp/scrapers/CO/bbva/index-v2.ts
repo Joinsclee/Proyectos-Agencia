@@ -249,16 +249,17 @@ async function renovarBoletin(pdfUrl: string): Promise<number> {
 // ────────────────────────────────────────────────────────────
 // Procesar UN PDF de BBVA
 // ────────────────────────────────────────────────────────────
-async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commercial', opts: { maxPages?: number }): Promise<{ inmuebles: Inmueble[]; sinLeer: number; errors: Array<{ message: string }> }> {
+async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commercial', opts: { maxPages?: number }): Promise<{ inmuebles: Inmueble[]; sinLeer: number; repetidas: string[]; errors: Array<{ message: string }> }> {
   const errors: Array<{ message: string }> = [];
   const inmuebles: Inmueble[] = [];
+  const repetidas: string[] = [];
 
   const filename = pdfUrl.split('/').pop();
   const pdfPath = join(WORK_DIR, `${type}.pdf`); // nombre propio: el del banco viene de fuera
   const dl = await downloadPdf(pdfUrl, pdfPath, LANDING_URL);
   if (!dl.ok) {
     errors.push({ message: `download ${filename}: ${dl.error}` });
-    return { inmuebles, sinLeer: 0, errors };
+    return { inmuebles, sinLeer: 0, repetidas, errors };
   }
 
   const totalPages = getPdfPageCount(pdfPath);
@@ -278,9 +279,18 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
       continue;
     }
 
+    const linea = text.match(/^.*Precio sugerido:.*$/im)?.[0].trim();
+    if (!linea) continue; // Portada o tabla resumen.
     const fields = parseBbvaPage(text, type);
-    if (!fields) continue;
-    if (sourceIdsSeen.has(fields.source_id)) continue;
+    if (!fields) {
+      errors.push({ message: `${filename} p${p}: ficha sin entender, «${linea}»` });
+      sinLeer++;
+      continue;
+    }
+    if (sourceIdsSeen.has(fields.source_id)) {
+      repetidas.push(`${filename} p${p}: «${linea}»`);
+      continue;
+    }
     sourceIdsSeen.add(fields.source_id);
 
     let imageUrl = '';
@@ -300,7 +310,7 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
   }
   log.info(`  ${filename}: ${parsed} fichas`);
   if (parsed === 0) errors.push({ message: `${filename}: ninguna ficha reconocida en ${limit} páginas` });
-  return { inmuebles, sinLeer, errors };
+  return { inmuebles, sinLeer, repetidas, errors };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -322,6 +332,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     result.meta!['pdf_count'] = pdfs.length;
 
     const enteros: string[] = [];
+    const repetidas: string[] = [];
     for (const pdf of pdfs) {
       try {
         // Con `--max` se está probando la lectura: ahí sí se descarga siempre.
@@ -335,6 +346,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
         }
         log.info(`▶ Procesando ${pdf.url}`);
         const r = await procesarPdf(pdf.url, pdf.type, opts);
+        repetidas.push(...r.repetidas);
         const up = await upsertInmuebles(r.inmuebles);
         result.records_found += r.inmuebles.length;
         result.records_inserted += up.inserted;
@@ -347,6 +359,9 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     }
     // Es lo que mira `seLeyoEntero` en la próxima carga.
     result.meta!['boletines'] = enteros;
+    // Varias viviendas con el mismo código: solo se guarda la primera. Queda la línea de cada
+    // una para poder distinguirlas, que el boletín no se vuelve a bajar.
+    if (repetidas.length > 0) result.meta!['repetidas'] = repetidas;
     result.incompleta = enteros.length < pdfs.length;
 
     await finishScrapingLog(logId, estadoDeCarga(result), result);
