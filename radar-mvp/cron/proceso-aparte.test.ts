@@ -45,7 +45,10 @@ test('si la tarea falla, llega su motivo', async () => {
 test('una tarea colgada se corta a su plazo, con todo lo que hubiera abierto', async () => {
   const testigo = join(carpeta, 'colgada.json');
 
-  await assert.rejects(correrEnProcesoAparte(TAREA, ['colgada', testigo], 4_000, 200), /plazo/);
+  // Con el equipo cargado puede vencer antes de que la tarea arranque: entonces no se ha probado nada.
+  for (let plazo = 4_000; !existsSync(testigo) && plazo < UN_MINUTO; plazo *= 2) {
+    await assert.rejects(correrEnProcesoAparte(TAREA, ['colgada', testigo], plazo, 200), /plazo/);
+  }
 
   const pids = pidsDe(testigo);
   assert.equal(pids.length, 2);
