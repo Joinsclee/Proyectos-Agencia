@@ -201,6 +201,55 @@ for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
   });
 }
 
+/** Una red que se muere a mitad: no contesta nunca, y solo se sale de ahí si la página deja de esperar. */
+function redMuerta() {
+  let rendirse = () => {};
+  return {
+    window: {},
+    fetch: (_: string, { signal }: RequestInit = {}) => new Promise((_, fallar) => {
+      signal?.addEventListener('abort', () => fallar(signal.reason));
+    }),
+    AbortSignal: {
+      timeout() {
+        const corte = new AbortController();
+        rendirse = () => corte.abort();
+        return corte.signal;
+      },
+    },
+    async pasaElPlazo() { rendirse(); await new Promise((listo) => setImmediate(listo)); },
+  };
+}
+
+test('si la configuración no llega, la página pide la cuenta y abre la ficha del enlace igual', async () => {
+  const red = redMuerta();
+  const hecho: string[] = [];
+  vm.runInNewContext(trozo('async function detectarModoDemo', '// Sin `await` y sin bloquear nada'), {
+    ...red,
+    capaDeEntrada: null,
+    initAuth: () => { hecho.push('la cuenta'); },
+    abrirLoDeEntrada: () => { hecho.push('la ficha'); },
+  });
+
+  await red.pasaElPlazo();
+  assert.deepEqual(hecho, ['la cuenta', 'la ficha']);
+});
+
+test('si la comparación de precios no llega se dice, en vez de quedarse en «Recalculando…»', async () => {
+  const red = redMuerta();
+  const caja = { hidden: true, innerHTML: '', dataset: {} };
+  const boton = { dataset: { comparables: '7' }, classList: { add() {}, remove() {} } };
+  const escucha = "document.addEventListener('click', async (e) => {\n  const boton = e.target.closest?.('[data-comparables]');";
+  vm.runInNewContext(trozo(escucha, '/**\n * Cuánto se aparta del precio medio'), {
+    ...red,
+    $: () => caja,
+    document: { addEventListener: (_: string, pulsar: (e: object) => void) => pulsar({ target: { closest: () => boton } }) },
+  });
+  assert.match(caja.innerHTML, /Recalculando/);
+
+  await red.pasaElPlazo();
+  assert.match(caja.innerHTML, /No se pudo cargar/);
+});
+
 /** La portada al arrancar con una sesión guardada, hasta donde le toca a la cuenta. */
 async function portada(contestar: () => Response) {
   const barra = { innerHTML: '' };

@@ -4870,7 +4870,7 @@ document.addEventListener('click', async (e) => {
   if (caja.dataset.cargado) return;
   caja.innerHTML = '<p class="comp-nota">Recalculando la comparación…</p>';
   try {
-    const d = await fetch(`/api/comparables?id=${encodeURIComponent(id)}`).then((r) => r.json());
+    const d = await fetch(`/api/comparables?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(25000) }).then((r) => r.json());
     if (!d.ok) { caja.innerHTML = `<p class="comp-aviso">${esc(d.error || 'No se pudo cargar')}</p>`; return; }
     pintarComparables(caja, d);
     caja.dataset.cargado = '1';
@@ -5776,7 +5776,8 @@ const capaDeEntrada = historial.arrancar(estadoInicialDeLaUrl.ficha);
  */
 async function detectarModoDemo() {
   try {
-    const r = await fetch('/api/config');
+    // Con plazo: de esto cuelga el arranque, la cuenta y la ficha del enlace.
+    const r = await fetch('/api/config', { signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return;
     window.__radarModoDemo = (await r.json()).modoDemo === true;
   } catch { /* sin config, camino normal */ }
