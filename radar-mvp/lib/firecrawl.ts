@@ -25,6 +25,18 @@ export function requireFirecrawlKey(): string {
 }
 
 /**
+ * El error que dio la página, si dio alguno.
+ *
+ * Firecrawl contesta bien aunque la página no: lo cuenta aparte, en `metadata.statusCode`.
+ * Davivienda devuelve a ratos un 403 con su aviso antifraude, y sin mirar esto era una
+ * sección sin inmuebles: el 2026-12-16 la carga trajo 15 de 30 y quedó como buena.
+ */
+function falloDeLaPagina({ metadata }: Document): string | null {
+  const estado = metadata?.statusCode ?? 200;
+  return estado >= 400 ? `la página contestó HTTP ${estado}` : null;
+}
+
+/**
  * Scrape de una URL con schema JSON estructurado.
  * Firecrawl usa LLM interno para extraer según el schema → más resiliente que regex.
  *
@@ -86,7 +98,7 @@ export async function scrapeMarkdown(opts: {
       markdown: result.markdown ?? null,
       html: result.html ?? null,
       links: result.links ?? [],
-      error: null,
+      error: falloDeLaPagina(result),
     };
   } catch (err) {
     return { markdown: null, html: null, links: [], error: (err as Error).message };
@@ -135,6 +147,9 @@ export async function batchScrapeWithSchema<T = unknown>(opts: {
     return opts.urls.map((url) => {
       const d = byUrl.get(url);
       if (!d) return { url, data: null, error: 'no result for url' };
+      // De una página de error, el lector saca igualmente una ficha: inventada.
+      const fallo = falloDeLaPagina(d);
+      if (fallo) return { url, data: null, error: fallo };
       const data = (d.json as T) ?? null;
       return {
         url,

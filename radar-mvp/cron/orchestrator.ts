@@ -43,6 +43,8 @@ interface PortalSummary {
   found: number;
   inserted: number;
   errors: number;
+  /** Trajo algo, pero no se fía uno de lo que falta: no se dio de baja a nadie. */
+  incompleta?: boolean;
   // Lifecycle: tras un scrape exitoso, marcamos los inmuebles que no se vieron.
   bumped?: number;        // pasaron a times_missed+1
   deactivated?: number;   // alcanzaron threshold y quedaron is_active=false
@@ -96,11 +98,12 @@ export async function runAll(portales: PortalRunner[] = PORTALS): Promise<Portal
         found: r.records_found,
         inserted: r.records_inserted,
         errors: r.errors.length,
+        incompleta: !sePuedenDarBajas(r),
       };
 
       // Lifecycle: solo si se guardó casi todo lo que el portal enseñaba. Si no, lo que
       // falta puede ser culpa nuestra y darlo de baja vaciaría el catálogo.
-      if (sePuedenDarBajas(r)) {
+      if (!item.incompleta) {
         try {
           const lc = await markStaleInmuebles(portal.name, env.DEFAULT_COUNTRY_CODE, runStartISO);
           item.bumped = lc.incremented;

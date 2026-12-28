@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 
-interface PaginaDelListado { estado?: number; titulo?: string; avisos?: string[]; llevaALa?: number }
+interface PaginaDelListado { estado?: number; titulo?: string; avisos?: string[]; llevaALa?: number; reto?: boolean }
 
 /** Lo que contesta el portal a cada página del listado. La que no esté es un 404. */
 let listado: Record<number, PaginaDelListado>;
@@ -24,7 +24,10 @@ let sesionPublicada: 'viva' | 'caducada';
 let fichasHastaCaducar: number;
 /** El aviso que no dice quién demanda, ni con la sesión viva. */
 let avisoSinDemandante: string;
-let guardados: Array<{ source_id: string; plaintiff: string | null }>;
+interface Guardado { source_id: string; plaintiff: string | null; case_number?: string | null; features?: Record<string, unknown> }
+let guardados: Guardado[];
+/** Lo que la base ya sabía de un aviso, de cuando el portal enseñaba sus datos. */
+let yaEstaban: Guardado[];
 let vecesQueDioDeBaja: number;
 let cierres: Array<{ status: string; errors: Array<{ message: string }> }>;
 
@@ -38,6 +41,8 @@ const portal: RequestListener = (req, res) => {
   if (enListado) {
     const pagina = listado[Number(enListado[1] ?? 1)] ?? { estado: 404 };
     if (pagina.llevaALa === 1) { res.writeHead(301, { Location: '/remates-judiciales/' }); res.end(); return; }
+    // Cloudflare contesta 403 y, resuelto el reto, el navegador recarga solo.
+    if (pagina.reto) { pagina.reto = false; html(403, 'Un momento…', '<script>setTimeout(() => location.reload(), 100)</script>'); return; }
     const enlaces = (pagina.avisos ?? []).map((a) => `<a href="/remates-judiciales/${a}/">${a}</a>`);
     html(pagina.estado ?? 200, pagina.titulo ?? 'Remates', enlaces.join(' '));
     return;
@@ -65,7 +70,8 @@ const base: RequestListener = async (req, res) => {
       },
     }];
   }
-  if (pathname.endsWith('/remates')) {
+  if (pathname.endsWith('/remates') && req.method === 'GET') respuesta = yaEstaban;
+  if (pathname.endsWith('/remates') && req.method === 'POST') {
     guardados.push(...cuerpo);
     respuesta = cuerpo;
   }
@@ -111,13 +117,15 @@ beforeEach(() => {
   fichasHastaCaducar = Infinity;
   avisoSinDemandante = 'ninguno';
   guardados = [];
+  yaEstaban = [];
   vecesQueDioDeBaja = 0;
   cierres = [];
 });
 
 test('con la sesión viva guarda los avisos con su demandante y da de baja los que ya no están', async () => {
-  await run({ headless: true });
+  const resultado = await run({ headless: true });
 
+  assert.equal(resultado.incompleta, false);
   assert.deepEqual(
     guardados.map((g) => [g.source_id, g.plaintiff]),
     [['casa-1', 'Banco de Prueba'], ['casa-2', 'Banco de Prueba'], ['lote-3', 'Banco de Prueba']],
@@ -155,12 +163,48 @@ test('si el listado se corta a la mitad guarda lo que vio, pero no da de baja el
   assert.deepEqual(cierres.map((c) => c.status), ['partial']);
 });
 
+test('una página que falla con un aviso destacado dentro también corta el listado', async () => {
+  listado = { 1: { avisos: ['casa-1', 'casa-2'] }, 2: { estado: 503, avisos: ['destacado'] } };
+
+  await run({ headless: true });
+
+  assert.equal(guardados.length, 3);
+  assert.equal(vecesQueDioDeBaja, 0);
+  assert.deepEqual(cierres.map((c) => c.status), ['partial']);
+  assert.match(JSON.stringify(cierres[0]!.errors), /página 2.*HTTP 503/);
+});
+
+test('una página que empieza con un reto de Cloudflare y acaba abriéndose cuenta como leída', async () => {
+  listado = { 1: { avisos: ['casa-1', 'casa-2'] }, 2: { avisos: ['lote-3'], reto: true } };
+
+  await run({ headless: true });
+
+  assert.equal(guardados.length, 3);
+  assert.equal(vecesQueDioDeBaja, 1);
+  assert.deepEqual(cierres.map((c) => c.status), ['success']);
+});
+
+test('si el portal tapa hoy los datos de un aviso que ya conocíamos, no se pierden', async () => {
+  avisoSinDemandante = 'casa-2';
+  const features = { copia_publicacion: 'Texto oficial del aviso', is_bank_plaintiff: true, bank_name: 'Banco Anterior' };
+  yaEstaban = [{ source_id: 'casa-2', plaintiff: 'Banco Anterior S.A.', case_number: '050013103-2024-00491-00', features }];
+
+  await run({ headless: true });
+
+  const casa2 = guardados.find((g) => g.source_id === 'casa-2')!;
+  assert.equal(casa2.plaintiff, 'Banco Anterior S.A.');
+  assert.equal(casa2.case_number, '050013103-2024-00491-00');
+  assert.deepEqual({ ...casa2.features, ...features }, casa2.features);
+  assert.equal(guardados.find((g) => g.source_id === 'casa-1')!.plaintiff, 'Banco de Prueba');
+});
+
 test('si la sesión caduca a mitad, guarda lo que leyó con sus datos y no borra los de nadie', async () => {
   // Una ficha para comprobar la sesión y otra ya de la carga; las dos que quedan llegan tapadas.
   fichasHastaCaducar = 2;
 
-  await run({ headless: true });
+  const resultado = await run({ headless: true });
 
+  assert.equal(resultado.incompleta, true, 'el planificador no puede darla por buena');
   assert.deepEqual(guardados.map((g) => [g.source_id, g.plaintiff]), [['casa-1', 'Banco de Prueba']]);
   assert.equal(vecesQueDioDeBaja, 0);
   assert.deepEqual(cierres.map((c) => c.status), ['partial']);

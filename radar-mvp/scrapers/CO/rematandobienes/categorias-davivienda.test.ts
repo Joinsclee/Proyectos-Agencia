@@ -17,6 +17,11 @@ const APARTAMENTO = '/inmuebles-de-vivienda/apartamentos-000000123456';
 
 /** El listado que se queda sin contestar, y cómo quedó registrada la corrida. */
 let sinRespuesta = '';
+/** El listado, o la ficha, que el banco tapa con su aviso antifraude. Firecrawl lo entrega como si todo fuera bien. */
+let tapado = '';
+/** Cuántas fichas activas hay guardadas de cada listado. */
+let guardadas: Record<string, number> = {};
+let fichasEscritas: Array<{ source_id: string }> = [];
 let cierre: Record<string, unknown> = {};
 
 async function cuerpoDe(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -35,17 +40,28 @@ const servicios = createServer(async (req, res) => {
   };
   if (ruta.endsWith('/v2/scrape')) {
     if (cuerpo.url === `${RAIZ}${sinRespuesta}`) { responder(402, { success: false, error: 'Insufficient credits' }); return; }
+    if (cuerpo.url === `${RAIZ}${tapado}`) {
+      responder(200, { success: true, data: { html: '<h1>Mensaje antifraude</h1>', markdown: '', links: [], metadata: { statusCode: 403 } } });
+      return;
+    }
     const html = cuerpo.url === `${RAIZ}/inmuebles-de-vivienda` ? `<a href="${APARTAMENTO}">Apartamento</a>` : '<p>Sin inmuebles</p>';
     responder(200, { success: true, data: { html, markdown: '', links: [], metadata: {} } });
     return;
   }
   if (ruta.endsWith('/v2/batch/scrape')) { responder(200, { success: true, id: 'lote', url: '' }); return; }
   if (ruta.endsWith('/v2/batch/scrape/lote')) {
-    const ficha = { json: { city: 'Cali', type: 'apartment', price: 350_000_000, area_m2: 80 }, metadata: { sourceURL: `${RAIZ}${APARTAMENTO}` } };
+    const ficha = { json: { city: 'Cali', type: 'apartment', price: 350_000_000, area_m2: 80 }, metadata: { sourceURL: `${RAIZ}${APARTAMENTO}`, statusCode: tapado === APARTAMENTO ? 403 : 200 } };
     responder(200, { success: true, status: 'completed', completed: 1, total: 1, data: [ficha] });
     return;
   }
   if (req.method === 'PATCH') { cierre = cuerpo; responder(204); return; }
+  if (req.method === 'HEAD') {
+    const listado = Object.keys(guardadas).find((l) => req.url!.includes(encodeURIComponent(l)) || decodeURIComponent(req.url!).includes(`.com${l}/`));
+    res.writeHead(200, { 'Content-Range': `*/${listado ? guardadas[listado] : 0}` });
+    res.end();
+    return;
+  }
+  if (ruta.endsWith('/inmuebles')) fichasEscritas.push(...(cuerpo as unknown as typeof fichasEscritas));
   responder(201, ruta.endsWith('/scraping_logs') ? { id: 1 } : [{ id: '1' }]);
 });
 await new Promise<void>((listo) => { servicios.listen(0, '127.0.0.1', listo); });
@@ -57,7 +73,7 @@ process.env.FIRECRAWL_API_URL = local;
 process.env.FIRECRAWL_API_KEY = 'fc-de-mentira';
 const { run } = await import('../davivienda/index.js');
 
-beforeEach(() => { sinRespuesta = ''; cierre = {}; });
+beforeEach(() => { sinRespuesta = ''; tapado = ''; guardadas = {}; fichasEscritas = []; cierre = {}; });
 after(() => {
   servicios.closeAllConnections();
   servicios.close();
@@ -79,4 +95,31 @@ test('con los tres listados leídos, la carga es buena', async () => {
 
   assert.equal(Boolean(resultado.incompleta), false);
   assert.equal(cierre.status, 'success');
+});
+
+test('el aviso antifraude del banco no es una sección sin inmuebles', async () => {
+  tapado = '/inmuebles-comerciales';
+
+  const resultado = await run();
+
+  assert.equal(resultado.incompleta, true);
+  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: .*HTTP 403/);
+});
+
+test('una sección que se queda a cero de golpe no se da por vendida entera', async () => {
+  guardadas = { '/inmuebles-comerciales': 15 };
+
+  const resultado = await run();
+
+  assert.equal(resultado.incompleta, true);
+  assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: .*ning/);
+});
+
+test('una ficha que el banco no deja ver no se guarda con lo que se lea en su aviso', async () => {
+  tapado = APARTAMENTO;
+
+  await run();
+
+  assert.deepEqual(fichasEscritas, []);
+  assert.match(JSON.stringify(cierre.errors), /HTTP 403/);
 });

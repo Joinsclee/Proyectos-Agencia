@@ -148,6 +148,9 @@ async function leerListado(page: Page, numero: number): Promise<PaginaDelListado
   // Si no aparece ninguno, la página vuelve sin avisos y quien la pidió decide.
   await page.locator(ENLACE_A_AVISO).first()
     .waitFor({ state: 'attached', timeout: ESPERA_DEL_RETO_MS }).catch(() => undefined);
+  // El reto empieza en 403 y al recargar da 200: vale lo que contestó la página que quedó.
+  const estado = await page.evaluate(() =>
+    (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStatus) || resp.status();
   const avisos = await page.$$eval(ENLACE_A_AVISO, (els) => {
     const seen = new Set<string>();
     const out: Array<{ url: string; slug: string; title: string }> = [];
@@ -163,7 +166,7 @@ async function leerListado(page: Page, numero: number): Promise<PaginaDelListado
     }
     return out;
   });
-  return { estado: resp.status(), url: resp.url(), respuesta: `HTTP ${resp.status()}, «${await page.title()}»`, avisos };
+  return { estado, url: resp.url(), respuesta: `HTTP ${estado}, «${await page.title()}»`, avisos };
 }
 
 /** Freno por si la paginación no acaba nunca. El portal ronda las 80 páginas. */
@@ -191,6 +194,8 @@ async function listAvisosFromArchive(page: Page): Promise<{ avisos: AvisoEnlazad
     const nuevos = items.filter((it) => !all.has(it.slug));
     if (nuevos.length === 0) { cortes.push(`listado, página ${pageNum} sin avisos nuevos: ${respuesta}`); break; }
     for (const it of nuevos) all.set(it.slug, it);
+    // Una página de error puede traer un aviso destacado en el menú: se guarda, pero no es el listado.
+    if (estado >= 400) cortes.push(`listado, página ${pageNum}: ${respuesta}`);
     if (pageNum % 10 === 0) log.info(`  archive page ${pageNum}: acumulado ${all.size}`);
   }
   if (pageNum > MAX_PAGES) cortes.push(`el listado pasa de ${MAX_PAGES} páginas: puede haber más avisos`);
@@ -442,6 +447,8 @@ interface ResultadoDeRemates {
   records_inserted: number;
   records_inactivated: number;
   errors: Array<{ message: string }>;
+  /** Faltó por leer o guardar una parte: lo que no apareció puede seguir publicado. */
+  incompleta: boolean;
 }
 
 export async function run(opts: Opts = {}): Promise<ResultadoDeRemates> {
@@ -740,8 +747,9 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     // El modo archive SÍ es completo, si llegó al final del listado con la sesión viva y
     // guardó casi todo lo que enseñaba: lo que no se pudo leer no ha salido del portal.
     const incompleta = listadoCortado || caducada;
-    const isFullRun = !!args.useArchive && !args.dept && !args.city && !args.maxAvisos
-                   && sePuedenDarBajas({ records_found: enElListado, records_inserted: savedTotal, incompleta });
+    const records_found = args.useArchive ? enElListado : remates.length;
+    const entera = sePuedenDarBajas({ records_found, records_inserted: savedTotal, incompleta });
+    const isFullRun = !!args.useArchive && !args.dept && !args.city && !args.maxAvisos && entera;
     let inactivated = 0;
     let bumped = 0;
     if (isFullRun) {
@@ -750,7 +758,6 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
       inactivated = r.deactivated;
     }
 
-    const records_found = args.useArchive ? enElListado : remates.length;
     await finishScrapingLog(logId, estadoDeCarga({ records_inserted: savedTotal, errors, incompleta }), {
       records_found,
       records_inserted: savedTotal,
@@ -764,6 +771,7 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
       records_inserted: savedTotal,
       records_inactivated: inactivated,
       errors,
+      incompleta: !entera,
     };
   } finally {
     await browser.close();

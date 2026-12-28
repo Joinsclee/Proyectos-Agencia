@@ -14,8 +14,11 @@
  * Para el POC scrapeamos el listado, vemos qué URLs aparecen, y ajustamos el patrón.
  */
 
+import { z } from 'zod';
+import { fetchConLimite } from '../../../lib/fetch-con-limite.js';
 import { scrapeMarkdown, batchScrapeWithSchema } from '../../../lib/firecrawl.js';
 import {
+  supabase,
   upsertInmuebles,
   startScrapingLog,
   finishScrapingLog,
@@ -194,6 +197,52 @@ function toInmueble(
   };
 }
 
+/** Lo que interesa de un producto en el catálogo público del banco. */
+const ProductosSchema = z.array(z.object({
+  items: z.array(z.object({
+    sellers: z.array(z.object({ commertialOffer: z.object({ Price: z.number(), AvailableQuantity: z.number() }) })),
+  })),
+}));
+const pedirAlCatalogo = fetchConLimite(15_000, 'El catálogo del banco');
+
+/** A cuánto vende hoy el banco un inmueble, o `null` si ya no lo vende. No gasta Firecrawl. */
+async function precioEnElCatalogo(slug: string): Promise<number | null> {
+  const res = await pedirAlCatalogo(`${BASE_URL}/api/catalog_system/pub/products/search/${slug}/p`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const [producto] = ProductosSchema.parse(await res.json());
+  const oferta = producto?.items[0]?.sellers[0]?.commertialOffer;
+  return oferta && oferta.AvailableQuantity > 0 ? oferta.Price : null;
+}
+
+/**
+ * Renueva las fichas que hoy no salen en la portada y el banco sigue vendiendo.
+ *
+ * La portada es un escaparate: 8 o 16 inmuebles que van rotando entre los miles del
+ * catálogo. Darlos de baja por no salir ocultaba fichas vigentes: el 2026-12-27, 9 de las 11
+ * retiradas seguían a la venta. Con otro precio no se renueva, que el nuestro ya sería falso.
+ */
+async function renovarLasQueSiguenALaVenta(enPortada: ReadonlySet<string>): Promise<void> {
+  const { data, error } = await supabase
+    .from('inmuebles')
+    .select('id, source_id, price')
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .eq('is_active', true);
+  if (error) throw new Error(error.message);
+
+  const siguen: string[] = [];
+  for (const ficha of data.filter((f) => !enPortada.has(f.source_id))) {
+    if (await precioEnElCatalogo(ficha.source_id) === Number(ficha.price)) siguen.push(ficha.id);
+  }
+  log.info(`Fuera de la portada y todavía a la venta: ${siguen.length}`);
+  if (siguen.length === 0) return;
+  const renovacion = await supabase
+    .from('inmuebles')
+    .update({ last_seen_at: new Date().toISOString(), times_missed: 0 })
+    .in('id', siguen);
+  if (renovacion.error) throw new Error(renovacion.error.message);
+}
+
 export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingRunResult> {
   const logId = await startScrapingLog(SOURCE, COUNTRY);
   const result: ScrapingRunResult = {
@@ -239,6 +288,14 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       const up = await upsertInmuebles(inmuebles);
       result.records_inserted = up.inserted;
       result.errors.push(...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
+    }
+
+    try {
+      await renovarLasQueSiguenALaVenta(new Set(candidates.map((c) => c.source_id)));
+    } catch (err) {
+      // Sin esa respuesta no se sabe qué ha dejado de venderse: que no se dé de baja nada.
+      result.incompleta = true;
+      result.errors.push({ message: `catálogo del banco: ${(err as Error).message}` });
     }
 
     await finishScrapingLog(logId, estadoDeCarga(result), result);

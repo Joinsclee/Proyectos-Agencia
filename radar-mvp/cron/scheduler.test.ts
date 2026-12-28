@@ -418,6 +418,16 @@ test('si solo falla una parte, el resto cuenta y se dice cuál faltó', () => {
   );
 });
 
+test('una parte que entró a medias cuenta como hecha, pero no se da por buena', () => {
+  assert.deepEqual(valorar([
+    { portal: 'davivienda', status: 'partial', found: 15, inserted: 15, errors: 1, incompleta: true },
+    { portal: 'aval', status: 'ok', found: 199, inserted: 191, errors: 0, incompleta: false },
+  ]), { desenlace: 'parcial', caidas: ['davivienda'] });
+
+  // Remates: la sesión caducó cuando llevaba nueve avisos guardados.
+  assert.equal(valorar({ records_found: 625, records_inserted: 9, errors: [{ message: 'sesión caducada' }], incompleta: true }).desenlace, 'parcial');
+});
+
 test('que la limpieza vaya bien no salva una carga en la que no entró nada', () => {
   const limpieza = { portal: 'limpieza', status: 'ok', found: 900, inserted: 900, errors: 0 };
   const bbva = { portal: 'bbva', status: 'error', found: 0, inserted: 0, errors: 1 };

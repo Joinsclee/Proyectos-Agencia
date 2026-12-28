@@ -12,6 +12,7 @@
 
 import { scrapeMarkdown, batchScrapeWithSchema } from '../../../lib/firecrawl.js';
 import {
+  supabase,
   upsertInmuebles,
   startScrapingLog,
   finishScrapingLog,
@@ -118,6 +119,27 @@ IMPORTANTE:
 // ────────────────────────────────────────────────────────────
 type Candidata = { url: string; source_id: string; es_proyecto_nuevo: boolean };
 
+/** Cuánto se le guarda la duda a una sección que se quedó a cero: tres cargas semanales. */
+const DUDA_MS = 21 * 24 * 60 * 60 * 1000;
+
+/**
+ * ¿Tenía inmuebles esta sección hace poco?
+ *
+ * Que de una semana a otra no quede ninguno suele ser un aviso de mantenimiento, no que se
+ * haya vendido todo. Si sigue a cero pasada la duda, se acepta y sus fichas se dan de baja.
+ */
+async function teniaInmuebles(path: string): Promise<boolean> {
+  const { count, error } = await supabase
+    .from('inmuebles')
+    .select('id', { count: 'exact', head: true })
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .eq('is_active', true)
+    .gte('last_seen_at', new Date(Date.now() - DUDA_MS).toISOString())
+    .like('source_url', `${BASE_URL}${path}/%`);
+  return Boolean(error) || (count ?? 0) > 0;
+}
+
 async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer: string[] }> {
   const detalles = new Map<string, Candidata>();
   const sinLeer: string[] = [];
@@ -140,6 +162,9 @@ async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer:
     const content = html ?? markdown ?? '';
     const matches = [...content.matchAll(DETAIL_URL_PATTERN)];
     log.debug(`${cat.path}: ${matches.length} URLs candidatas`);
+    if (matches.length === 0 && await teniaInmuebles(cat.path)) {
+      sinLeer.push(`listado ${cat.path}: no enseña ningún inmueble y hace poco sí`);
+    }
 
     for (const m of matches) {
       const [fullPath, , sourceId] = m;

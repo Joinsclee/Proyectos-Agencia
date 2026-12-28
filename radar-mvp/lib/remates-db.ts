@@ -21,6 +21,43 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Lo que el portal enseña o tapa con «Ver detalles del remate», según el día y la sesión. */
+const DATOS_TAPABLES = ['case_number', 'court', 'court_email', 'trustee', 'defendant', 'plaintiff'] as const;
+type DatosTapables = Pick<Remate, 'source_id' | 'features' | (typeof DATOS_TAPABLES)[number]>;
+/** Cuántos avisos caben en una consulta: van en la dirección, que tiene un tope. */
+const POR_CONSULTA = 100;
+
+/**
+ * Los mismos avisos, sin perder lo que ya se sabía de los que hoy llegan sin demandante.
+ *
+ * Que el portal lo tape no quiere decir que haya cambiado, y sin él se pierden también el
+ * radicado, la copia del aviso y si quien demanda es un banco.
+ */
+async function sinPerderLoTapado<T extends Remate>(items: T[]): Promise<T[]> {
+  const sinDemandante = items.filter((r) => !r.plaintiff).map((r) => r.source_id);
+  const antes = new Map<string, DatosTapables>();
+  for (let i = 0; i < sinDemandante.length; i += POR_CONSULTA) {
+    const { data, error } = await supabase
+      .from('remates')
+      .select(`source_id, features, ${DATOS_TAPABLES.join(', ')}`)
+      .in('source_id', sinDemandante.slice(i, i + POR_CONSULTA))
+      .not('plaintiff', 'is', null)
+      .returns<DatosTapables[]>();
+    if (error) throw new Error(`no se pudo mirar lo que ya se sabía: ${error.message}`);
+    for (const fila of data) antes.set(fila.source_id, fila);
+  }
+  return items.map((r) => {
+    const conocido = antes.get(r.source_id);
+    if (!conocido) return r;
+    const { copia_publicacion, is_bank_plaintiff, bank_name } = conocido.features;
+    return {
+      ...r,
+      ...Object.fromEntries(DATOS_TAPABLES.map((dato) => [dato, r[dato] ?? conocido[dato]])),
+      features: { ...r.features, copia_publicacion: r.features.copia_publicacion ?? copia_publicacion, is_bank_plaintiff, bank_name },
+    };
+  });
+}
+
 /**
  * Upsert por (country_code, source, source_id). Refresca last_seen_at en cada llamada.
  *
@@ -49,17 +86,18 @@ export async function upsertRemates(items: Remate[]): Promise<UpsertResult> {
   const MAX_RETRIES = 3;
   let lastErr = '';
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const { data, error } = await supabase
-      .from('remates')
-      .upsert(dedup, { onConflict: 'country_code,source,source_id', ignoreDuplicates: false })
-      .select('id');
-
-    if (!error) {
-      log.info(`Upsert OK: ${data?.length ?? dedup.length} filas tocadas`);
-      return { inserted: data?.length ?? dedup.length, updated: 0, errors: [] };
+    try {
+      const { data, error } = await supabase
+        .from('remates')
+        .upsert(await sinPerderLoTapado(dedup), { onConflict: 'country_code,source,source_id', ignoreDuplicates: false })
+        .select('id');
+      if (error) throw new Error(error.message);
+      log.info(`Upsert OK: ${data.length} filas tocadas`);
+      return { inserted: data.length, updated: 0, errors: [] };
+    } catch (error) {
+      lastErr = (error as Error).message;
     }
 
-    lastErr = error.message;
     if (attempt < MAX_RETRIES) {
       const backoff = 2000 * attempt; // 2s, 4s
       log.warn(`upsert intento ${attempt}/${MAX_RETRIES} falló (${lastErr}). Reintentando en ${backoff / 1000}s…`);

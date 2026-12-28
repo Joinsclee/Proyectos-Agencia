@@ -63,9 +63,10 @@ test('un banco que encuentra fichas y no guarda ninguna no da de baja a nadie', 
 });
 
 test('un banco leído a medias tampoco: lo que falta no se sabe si desapareció', async () => {
-  await runAll([banco('davivienda', 30, 23)]);
+  const [resumen] = await runAll([banco('davivienda', 30, 23)]);
 
   assert.deepEqual(conBajas(), []);
+  assert.equal(resumen.incompleta, true, 'y el planificador tiene que enterarse');
 });
 
 test('si faltó por leer un boletín o una categoría, nadie se da de baja aunque el resto se guardara entero', async () => {
@@ -80,6 +81,7 @@ test('un banco leído casi entero sí da de baja lo que ya no publica', async ()
 
   assert.deepEqual(conBajas(), ['aval']);
   assert.equal(resumen.status, 'ok');
+  assert.equal(resumen.incompleta, false);
 });
 
 test('la limpieza va por tandas hasta terminar, para no agotar el tiempo de la base', async () => {

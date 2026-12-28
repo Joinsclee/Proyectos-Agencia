@@ -339,7 +339,8 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
         result.records_found += r.inmuebles.length;
         result.records_inserted += up.inserted;
         result.errors.push(...r.errors, ...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
-        if (up.inserted > 0 && casiTodo(r.inmuebles.length, r.inmuebles.length + r.sinLeer)) enteros.push(pdf.url);
+        // Cuenta lo guardado, no lo leído: apuntarlo es no volver a bajarlo nunca.
+        if (opts.maxPages === undefined && casiTodo(up.inserted, r.inmuebles.length + r.sinLeer)) enteros.push(pdf.url);
       } catch (err) {
         result.errors.push({ message: `${pdf.url}: ${(err as Error).message}` });
       }

@@ -25,6 +25,8 @@ let guardadas = new Map<string, number>();
 let enteros: string[] = [];
 /** ¿Deja el banco descargar sus PDF, o contesta 403 como hace con el servidor? */
 let elBancoEntrega = false;
+/** Cuántas fichas de cada lote llega a guardar la base. */
+let queGuarda = Infinity;
 /** Lo que se pidió fuera de casa y cómo quedó registrada la corrida. */
 let descargas: string[] = [];
 let cierre: Record<string, unknown> = {};
@@ -59,7 +61,7 @@ const servicios = createServer(async (req, res) => {
     responder(201, { id: 1 });
     return;
   }
-  if (req.method === 'POST') { responder(201, (cuerpo as unknown as unknown[]).map((_, i) => ({ id: `${i}` }))); return; }
+  if (req.method === 'POST') { responder(201, (cuerpo as unknown as unknown[]).slice(0, queGuarda).map((_, i) => ({ id: `${i}` }))); return; }
   const boletin = (url.searchParams.get('source_url') ?? '').replace('eq.', '');
   assert.equal(cuerpo.is_active, true, 'renovar una ficha la deja activa');
   responder(200, Array.from({ length: guardadas.get(boletin) ?? 0 }, (_, i) => ({ id: `${i}` })));
@@ -92,6 +94,7 @@ beforeEach(() => {
   enteros = [];
   guardadas = new Map();
   elBancoEntrega = false;
+  queGuarda = Infinity;
   // El banco no se toca desde las pruebas.
   globalThis.fetch = async (entrada, opciones) => {
     const destino = String(entrada instanceof Request ? entrada.url : entrada);
@@ -161,10 +164,22 @@ test('una lectura de prueba, con --max, no cuenta como boletín entero', async (
   enlaces = [CASAS];
   elBancoEntrega = true;
 
-  const resultado = await run({ maxPages: 1 });
+  const resultado = await run({ maxPages: 3 });
+
+  assert.equal(resultado.records_inserted, 3, 'aunque el tope llegue a la última página');
+  assert.deepEqual(apuntados(), []);
+});
+
+test('un boletín bien leído pero mal guardado tampoco cuenta: si no, no se volvería a bajar', async () => {
+  enlaces = [CASAS];
+  elBancoEntrega = true;
+  queGuarda = 1;
+
+  const resultado = await run();
 
   assert.equal(resultado.records_inserted, 1);
   assert.deepEqual(apuntados(), []);
+  assert.equal(resultado.incompleta, true);
 });
 
 test('un enlace que sale del dominio del banco se ignora', async () => {

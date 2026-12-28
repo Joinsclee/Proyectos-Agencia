@@ -279,12 +279,15 @@ function cumplio({ datos }: Parte): boolean {
  * avisos. Con mirar solo si la tarea lanzaba, BBVA y AVAL estuvieron doce días sin traer
  * nada y los remates seis semanas, con el tablero en verde.
  *
+ * Una parte que se sabe a medias —la sesión de remates caducó por el camino, un banco no
+ * enseñó una sección— cuenta como hecha, pero se dice: si no, la fuente parecería fresca.
+ *
  * Los `errors` sueltos no cuentan: una carga sana de FincaRaíz trae cientos de avisos mal
  * formados entre 106.000 buenos, y un aviso siempre encendido es uno que nadie mira.
  */
 export function valorar(resultado: unknown): { desenlace: Desenlace; caidas: string[] } {
   const partes = partesDe(resultado);
-  const caidas = partes.filter((p) => !cumplio(p)).map((p) => p.nombre);
+  const caidas = partes.filter((p) => !cumplio(p) || p.datos.incompleta === true).map((p) => p.nombre);
   // Que la limpieza vaya bien no salva una carga en la que no entró nada.
   const sanas = partes.filter((p) => cumplio(p) && p.nombre !== 'limpieza');
   if (!sanas.length) return { desenlace: 'fallo', caidas };
@@ -311,7 +314,7 @@ async function ejecutar(nombre: string): Promise<void> {
   // volvería a correr hasta que venciera.
   await soltarCerrojoCon(liberarCerrojo, nombre, token, desenlace, detalle, seg);
   if (desenlace === 'ok') log.info(`✅ ${nombre} en ${seg}s`);
-  else if (desenlace === 'parcial') log.error(`⚠ ${nombre} en ${seg}s, pero sin datos de: ${caidas.join(', ')}`);
+  else if (desenlace === 'parcial') log.error(`⚠ ${nombre} en ${seg}s, pero falta algo de: ${caidas.join(', ')} · ${detalle.slice(0, 500)}`);
   else log.error(`✖ ${nombre} en ${seg}s, no cuenta como hecha: ${detalle.slice(0, 500)}`);
 }
 
