@@ -997,7 +997,10 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // El análisis es parte de lo que se vende: el de una ficha de pago solo lo
         // recibe quien ya la tiene abierta, y pedirlo no la abre. Se decide con la
         // fila y no con `kind`, porque las fichas de portal llegan aquí como 'banco'.
-        const filaAnalisis = await getProperty(body.kind, body.id);
+        const filaAnalisis = await getProperty(body.kind, body.id).catch((e: unknown) => {
+          log.error('analyze: no se pudo leer la ficha', e);
+          return null;
+        });
         // Sin fila no se sabe si la ficha está cerrada, y el análisis la vuelve a leer por
         // su cuenta: si solo falló esta lectura, saldría entero.
         if (!filaAnalisis) {

@@ -164,6 +164,7 @@ async function init() {
     location.href = '/login';
     return;
   }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   properties = data.properties || [];
   properties.slice(0, Math.min(2, properties.length)).forEach((property) => selected.add(property.id));

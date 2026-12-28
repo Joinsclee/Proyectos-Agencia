@@ -770,10 +770,19 @@ function esDeBanco(d: Record<string, unknown>): boolean {
   return (BANK_SOURCES as readonly string[]).includes(String(d.source ?? ''));
 }
 
-/** Una sola propiedad por id (para abrir una recomendación en su modal). */
+/** Lo que contesta la base cuando la ficha no está: ninguna fila, o un id que no es un uuid. */
+const NO_ESTA: ReadonlySet<string> = new Set(['PGRST116', '22P02']);
+
+/**
+ * Una sola propiedad por id; `null` si no existe.
+ *
+ * Que no se haya podido leer es otra cosa y se lanza: con la base saturada, la página
+ * decía «ya no está disponible» de fichas que seguían publicadas.
+ */
 export async function getProperty(kind: 'portal' | 'banco' | 'remate', id: string) {
   const table = kind === 'remate' ? 'remates' : 'inmuebles';
   const { data, error } = await supabase.from(table).select('*').eq('id', id).single();
+  if (error && !NO_ESTA.has(error.code)) throw new Error(`getProperty: ${error.message}`);
   if (error) return null;
   return kind === 'remate' ? sanitizeRemateForDisplay(data) : data;
 }

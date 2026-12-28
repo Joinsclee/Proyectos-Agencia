@@ -2770,7 +2770,10 @@ async function loadGuardados() {
   }
   let props = [];
   try {
-    const d = await fetchConSesion('/api/favorites?full=1', { headers: authHeaders() }).then((r) => r.json());
+    const d = await fetchConSesion('/api/favorites?full=1', { headers: authHeaders(), signal: AbortSignal.timeout(25000) }).then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
     props = d.properties || [];
     favSet.clear();
     (d.favorites || []).forEach((f) => favSet.add(favKey(f.kind, f.id)));
@@ -3681,7 +3684,7 @@ function pedirFicha({ kind, id }) {
   // `pedirJSON` y no `fetch`: esta es LA acción del producto, y con el token
   // caducado `/api/property` no da 401 sino 200 con plan anónimo, así que la
   // ficha se abría tapada a quien ya había pagado.
-  return recordarFicha({ kind, id }, pedirJSON(`/api/property?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`)
+  return recordarFicha({ kind, id }, pedirJSON(`/api/property?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(25000) })
     .then((r) => {
       if (!r.ok) throw new Error('El servidor no devolvió la ficha');
       return r;
@@ -4459,7 +4462,8 @@ async function fillMarketLazy(kind, id, disc) {
   if (!box) return;
   const seq = ++gFichaSeq;
   try {
-    const r = await fetch(`/api/market?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`).then((x) => x.json());
+    // El servidor sigue comparando aunque la página se canse: al reintentar ya está hecho.
+    const r = await fetch(`/api/market?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(25000) }).then((x) => x.json());
     const el = $('mkt-lazy'); // pudo cerrarse el modal mientras cargaba
     if (!el || seq !== gFichaSeq) return; // el usuario ya está mirando otra ficha
     if (!r.ok || !r.market) throw new Error('sin mercado'); // → caja de reintento
@@ -4603,7 +4607,7 @@ function applyRentalMarket(market) {
 async function fillRentalMarket(kind, id) {
   const seq = ++gRentalSeq;
   try {
-    const result = await fetch(`/api/rental-market?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`).then((response) => response.json());
+    const result = await fetch(`/api/rental-market?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(25000) }).then((response) => response.json());
     if (seq !== gRentalSeq) return;
     applyRentalMarket(result.rental_market);
   } catch {

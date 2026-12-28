@@ -102,10 +102,20 @@ function readFavs(user: any): FavRef[] {
 }
 const keyOf = (f: { kind: string; id: string }) => `${f.kind}:${f.id}`;
 
-export async function listFavorites(userId: string): Promise<FavRef[]> {
+async function leerFavoritos(userId: string): Promise<FavRef[]> {
   const { data, error } = await supabase.auth.admin.getUserById(userId);
-  if (error) { log.error(`listFavorites ${userId}: ${error.message}`); return []; }
+  if (error) throw new Error(`favoritos: ${error.message}`);
   return readFavs(data.user);
+}
+
+/** Para pintar los corazones: si no se pueden leer salen apagados, y la página abre igual. */
+export async function listFavorites(userId: string): Promise<FavRef[]> {
+  try {
+    return await leerFavoritos(userId);
+  } catch (e) {
+    log.error(`listFavorites ${userId}`, e);
+    return [];
+  }
 }
 
 /** Alterna un favorito (agrega si no está, quita si está). Devuelve el estado nuevo. */
@@ -126,19 +136,32 @@ export async function toggleFavorite(userId: string, kind: FavKind, id: string):
   return { favorited: !exists, favorites: next };
 }
 
+const ES_ID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * Las filas de esas fichas, por id. Falta la que ya no existe; si no se pudieron leer se
+ * lanza, porque callarlo le diría a la persona que sus guardados desaparecieron.
+ */
+async function filasPorId(refs: ReadonlyArray<{ kind: string; id: string }>): Promise<Map<string, any>> {
+  const leer = async (tabla: 'inmuebles' | 'remates', ids: string[]): Promise<any[]> => {
+    if (!ids.length) return [];
+    const { data, error } = await supabase.from(tabla).select('*').in('id', ids);
+    if (error) throw new Error(`fichas de ${tabla}: ${error.message}`);
+    return data;
+  };
+  // Un identificador que no lo es haría fallar la consulta de todos los demás.
+  const validas = refs.filter(({ id }) => ES_ID.test(id));
+  const filas = await Promise.all([
+    leer('inmuebles', validas.filter((r) => r.kind !== 'remate').map((r) => r.id)),
+    leer('remates', validas.filter((r) => r.kind === 'remate').map((r) => r.id)),
+  ]);
+  return new Map(filas.flat().map((fila) => [fila.id, fila]));
+}
+
 /** Trae las filas completas de las propiedades guardadas, en orden de guardado. */
 export async function favoriteProperties(userId: string): Promise<any[]> {
-  const favs = await listFavorites(userId);
-  if (!favs.length) return [];
-  const inmIds = favs.filter((f) => f.kind !== 'remate').map((f) => f.id);
-  const remIds = favs.filter((f) => f.kind === 'remate').map((f) => f.id);
-  const [inm, rem] = await Promise.all([
-    inmIds.length ? supabase.from('inmuebles').select('*').in('id', inmIds) : Promise.resolve({ data: [] as any[] }),
-    remIds.length ? supabase.from('remates').select('*').in('id', remIds) : Promise.resolve({ data: [] as any[] }),
-  ]);
-  const byId = new Map<string, any>();
-  for (const r of (inm.data ?? [])) byId.set(r.id, r);
-  for (const r of (rem.data ?? [])) byId.set(r.id, r);
+  const favs = await leerFavoritos(userId);
+  const byId = await filasPorId(favs);
   // Conserva el orden de guardado (más reciente primero) y adjunta el kind guardado.
   return favs
     .map((f) => { const r = byId.get(f.id); return r ? { ...r, _kind: f.kind, _fav_at: f.at } : null; })
@@ -165,18 +188,9 @@ export async function propiedadesPorReferencia(
   refs: Array<{ kind: string; id: string }>,
 ): Promise<any[]> {
   const limpias = refs
-    .filter((r) => r && typeof r.id === 'string' && /^[0-9a-f-]{36}$/i.test(r.id))
+    .filter((r) => r && typeof r.id === 'string' && ES_ID.test(r.id))
     .slice(0, 50);
-  if (!limpias.length) return [];
-  const inmIds = limpias.filter((r) => r.kind !== 'remate').map((r) => r.id);
-  const remIds = limpias.filter((r) => r.kind === 'remate').map((r) => r.id);
-  const [inm, rem] = await Promise.all([
-    inmIds.length ? supabase.from('inmuebles').select('*').in('id', inmIds) : Promise.resolve({ data: [] as any[] }),
-    remIds.length ? supabase.from('remates').select('*').in('id', remIds) : Promise.resolve({ data: [] as any[] }),
-  ]);
-  const byId = new Map<string, any>();
-  for (const r of (inm.data ?? [])) byId.set(r.id, r);
-  for (const r of (rem.data ?? [])) byId.set(r.id, r);
+  const byId = await filasPorId(limpias);
   // En el orden en que se pidieron: la lista de simulaciones ya viene ordenada
   // por fecha y el servidor no debe reordenarla por su cuenta.
   return limpias
