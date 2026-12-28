@@ -284,7 +284,7 @@ export const MAX_PAGINAS_NAVEGABLES = 40;
  * devueltas. Añadir el identificador como último criterio hace el orden total y
  * por tanto reproducible entre páginas.
  */
-const conDesempate = (qb: any) => qb.order('id', { ascending: true });
+const conDesempate = (qb: any, ascending = true) => qb.order('id', { ascending });
 
 function applyOrderInmuebles(qb: any, order?: string) {
   switch (order) {
@@ -294,7 +294,7 @@ function applyOrderInmuebles(qb: any, order?: string) {
     // índice hacia atrás. Con el `id` hacia delante tenía que juntar antes todas las que
     // cuestan lo mismo, y con los vacíos al final leía y ordenaba el país entero (12 s). No
     // hay vacíos que colocar: el tope de precio ya los deja fuera.
-    case 'precio_desc': return qb.order('price', { ascending: false }).order('id', { ascending: false });
+    case 'precio_desc': return conDesempate(qb.order('price', { ascending: false }), false);
     case 'precio_m2_asc': return conDesempate(qb.order('price_per_m2', { ascending: true, nullsFirst: false }));
     case 'recent': return conDesempate(qb.order('scraped_at', { ascending: false }));
     case 'discount_desc': return conDesempate(qb.order('discount_pct', { ascending: false, nullsFirst: false }));
