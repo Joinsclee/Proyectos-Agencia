@@ -297,6 +297,58 @@ test('varios cambios que no salen se comprueban juntos, una sola vez', async () 
   assert.deepEqual(pedidas.slice(antes), ['/api/favorites', '/api/account']);
 });
 
+test('lo que la cuenta termina de guardar cuando ya se había mirado también acaba viéndose', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const pedidas: string[] = [];
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), (url, opciones) => { pedidas.push(url); return red.contestar(url, opciones); });
+  let elCambio: Parameters<Contestar> | undefined;
+  red.estropear((...peticion) => { elCambio = peticion; throw new TypeError('Failed to fetch'); });
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  red.arreglar();
+  const antes = pedidas.length;
+
+  p.pasan(5_000);
+  await asentar();
+  assert.equal(p.aLaVista().simulaciones, 'banco:9 500', 'el servidor sigue con ello');
+  await alRadar(...elCambio!);
+  for (let vuelta = 0; vuelta < 5; vuelta += 1) {
+    p.pasan(60_000);
+    await asentar();
+  }
+
+  assert.equal(p.aLaVista().simulaciones, 'banco:5 700,banco:9 500');
+  assert.equal(pedidas.slice(antes).filter((url) => url === '/api/account').length, 3, 'y deja de mirar');
+});
+
+test('en Guardados, lo que se quitó sin saberse deja de salir cuando se sabe', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  let listas = 0;
+  const p = await abrir(navegador(sesionDe(beto.id)), async (url, opciones) => {
+    if (url !== '/api/favorites?full=1') return red.contestar(url, opciones);
+    listas += 1;
+    const datos = await (await alRadar(url, opciones)).json();
+    return Response.json({ ...datos, properties: datos.favorites });
+  });
+  await p.verGuardados();
+  assert.equal(p.guardados(), '9');
+
+  red.estropear(TROPIEZOS[SI_SE_GUARDO]!);
+  void p.corazon('banco', '9');
+  await asentar();
+  assert.equal(p.guardados(), '9');
+  red.arreglar();
+  for (let vuelta = 0; vuelta < 3; vuelta += 1) {
+    p.pasan(60_000);
+    await asentar();
+  }
+
+  assert.equal(p.guardados(), 'Sin guardados aún');
+  assert.equal(listas, 2, 'y solo se vuelve a pedir si cambió');
+});
+
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
   const beto = crearCuenta(LO_DE_BETO);
   const nav = navegador(sesionDe(beto.id));

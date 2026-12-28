@@ -363,13 +363,19 @@ let relectura = 0;
 /**
  * Vuelve a mirar cómo quedó la cuenta después de un cambio que no salió, o que no se sabe si salió.
  *
- * No enseguida: el servidor puede estar guardándolo todavía. Y no se vuelve a mandar nada: para cuando
- * llegara, esa persona pudo haberlo cambiado desde otro aparato.
+ * Las tres veces, aunque la primera conteste: el servidor puede terminar de guardarlo un minuto después
+ * de que aquí se dejara de esperar. Y no se vuelve a mandar nada: para cuando llegara, esa persona pudo
+ * haberlo cambiado desde otro aparato.
  */
 function releerLaCuenta(intento = 0, esta = ++relectura) {
   const espera = REINTENTOS_DE_LA_CUENTA[intento];
-  if (espera) setTimeout(() => {
-    if (esta === relectura && auth.token) leerLaCuenta().catch(() => releerLaCuenta(intento + 1, esta));
+  if (espera) setTimeout(async () => {
+    if (esta !== relectura || !auth.token) return;
+    const guardados = () => [...corazones].sort().join();
+    const antes = guardados();
+    await leerLaCuenta().catch(() => {}); // Quedan las otras veces, y ya se dijo que no se sabía.
+    if (state.tab === 'guardados' && guardados() !== antes) void loadGuardados();
+    releerLaCuenta(intento + 1, esta);
   }, espera);
 }
 function contarQueNoSalio(error) {
