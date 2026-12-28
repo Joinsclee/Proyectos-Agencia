@@ -14,6 +14,7 @@ import {
   TAMANOS,
   armarDestacados,
   bloqueCiudades,
+  bloqueDeFuente,
   bloqueFuentes,
   bloqueMes,
   bloqueSemana,
@@ -25,8 +26,11 @@ import {
   huellaDeFicha,
   inicioDeMes,
   nombreMes,
+  repartidasPorDescuento,
   sellarInmueble,
   sellarRemate,
+  unaPorCiudad,
+  type FichaDestacada,
   type FilaInmueble,
   type FilaRemate,
 } from './destacados.js';
@@ -45,6 +49,7 @@ const inmueble = (over: Partial<FilaInmueble> = {}): FilaInmueble => ({
   crece_tier: 'oportunidad_fuerte',
   cascada_nivel: 'barrio',
   is_high: true,
+  image_url: 'https://fotos.radar.example/apartamento.jpg',
   first_seen_at: '2026-07-10T12:00:00Z',
   features: {},
   ...over,
@@ -310,6 +315,176 @@ test('fuentes: los remates se ordenan por riesgo jurídico, no por descuento', (
   ].map(sellarRemate);
   const orden = fichasDe(bloqueFuentes([], [], remates)).map((f) => f.id);
   assert.deepEqual(orden, ['banco-pronto', 'banco-tarde', 'particular-pronto']);
+});
+
+// ─────────────────────────────  que no se repita  ─────────────────────────────
+//
+// Nueve de los diez avisos que abrían la portada decían 54%: la consulta traía los
+// 600 de mayor descuento del país y de ahí se tomaban cuarenta seguidos.
+
+const DE_ENTRADA = 10;
+const REPARTO = { porVuelta: DE_ENTRADA, total: 40 };
+
+/** Lo que dice la tarjeta, que es lo que la gente compara. */
+const pct = (f: FichaDestacada) => Math.round(Number((f as FilaInmueble).discount_pct));
+const ciudadesDe = (fichas: FichaDestacada[]) => fichas.map((f) => f.city);
+const vecesDelMasRepetido = (fichas: FichaDestacada[]) => {
+  const veces = new Map<number, number>();
+  for (const f of fichas) veces.set(pct(f), (veces.get(pct(f)) ?? 0) + 1);
+  return Math.max(...veces.values());
+};
+const vaDeMayorAMenor = (fichas: FichaDestacada[]) =>
+  fichas.every((f, i) => i === 0 || Number(fichas[i - 1].discount_pct) >= Number(f.discount_pct));
+
+/** Avisos de una ciudad; `descuento` dice cuánto rebaja cada uno. */
+const avisosEn = (city: string, cuantos: number, descuento: (i: number) => number, source = 'fincaraiz') =>
+  Array.from({ length: cuantos }, (_, i) => sellarInmueble(inmueble({
+    id: `${city}-${String(i).padStart(3, '0')}`, city, source, price: 100_000_000 + i, discount_pct: descuento(i),
+  })));
+
+/** `n` ciudades de cinco avisos, sin que ninguna cifra aparezca más de dos veces en todo el país. */
+const cincoPorCiudad = (n: number) => Array.from({ length: n }, (_, c) =>
+  avisosEn(`ciudad-${String(c).padStart(2, '0')}`, 5, (i) => 25 + ((c * 5 + i) % 25) * 1.4)).flat();
+
+test('portales: los que se ven de entrada son uno por ciudad, en las ciudades con más avisos', () => {
+  // Las rebajas más altas del país están todas en tres pueblos y en una sola ciudad.
+  const conPocos = ['pasto', 'neiva', 'tunja'].flatMap((c) => avisosEn(c, 2, (i) => 58 + i));
+  const conMuchos = Array.from({ length: 10 }, (_, c) => avisosEn(`grande-${c}`, 30, (i) => 55 - c * 3 + (i % 3))).flat();
+  const primeros = unaPorCiudad([...conPocos, ...conMuchos], 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.deepEqual(ciudadesDe(primeros).sort(), [
+    'grande-0', 'grande-1', 'grande-2', 'grande-3', 'grande-4',
+    'grande-5', 'grande-6', 'grande-7', 'grande-8', 'grande-9',
+  ]);
+});
+
+test('portales: van de mayor a menor descuento', () => {
+  const primeros = unaPorCiudad(cincoPorCiudad(12), 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.equal(primeros.length, DE_ENTRADA);
+  assert.ok(vaDeMayorAMenor(primeros), primeros.map(pct).join(' '));
+});
+
+test('portales: entre los diez primeros, como mucho dos dicen el mismo porcentaje', () => {
+  // Como en la base: casi todo dice 54%, y la tarjeta redondea (53,6 y 54,4 se leen
+  // igual). Solo dos avisos de cada ciudad dicen otra cosa.
+  const casiTodo54 = Array.from({ length: 12 }, (_, c) => avisosEn(`ciudad-${c}`, 20,
+    (i) => (i === 7 ? 26 + c : i === 15 ? 40 + c : i % 2 ? 53.6 : 54.4))).flat();
+  for (let semana = 1; semana <= 53; semana += 1) {
+    const primeros = unaPorCiudad(casiTodo54, semana, REPARTO).slice(0, DE_ENTRADA);
+    assert.equal(primeros.length, DE_ENTRADA);
+    assert.equal(new Set(ciudadesDe(primeros)).size, DE_ENTRADA, `semana ${semana}`);
+    assert.ok(vecesDelMasRepetido(primeros) <= 2, `semana ${semana}: ${primeros.map(pct).join(' ')}`);
+  }
+});
+
+test('portales: cada semana sale otro, y al cabo de cinco semanas han salido los cinco de cada ciudad', () => {
+  const fichas = cincoPorCiudad(10);
+  const enSemana = (s: number) => unaPorCiudad(fichas, s, REPARTO).slice(0, DE_ENTRADA);
+  const vistos = new Map<string, Set<string>>();
+  for (let semana = 20; semana < 25; semana += 1) {
+    const estos = enSemana(semana);
+    const siguientes = new Set(enSemana(semana + 1).map((f) => f.id));
+    assert.ok(estos.every((f) => !siguientes.has(f.id)), `la semana ${semana + 1} repite avisos de la ${semana}`);
+    for (const f of estos) vistos.set(f.city!, (vistos.get(f.city!) ?? new Set()).add(f.id));
+  }
+  assert.equal(vistos.size, 10);
+  for (const [ciudad, ids] of vistos) assert.equal(ids.size, 5, `${ciudad} solo enseñó ${ids.size} de 5`);
+});
+
+test('portales: el turno pasa por todo el tramo, también en una ciudad con cientos de avisos', () => {
+  // Un año tiene 52 semanas y Bogotá, cientos de avisos. Si el turno recorriera la
+  // lista de mayor a menor, los de 25% a 50% no saldrían nunca.
+  const alAzar = (i: number) => 25 + ((i * 7_919) % 350) / 10;
+  const bogota = avisosEn('bogota', 350, alAzar);
+  const delAno = Array.from({ length: 52 }, (_, s) => pct(unaPorCiudad(bogota, s + 1, { porVuelta: 1, total: 1 })[0]));
+  assert.ok(delAno.some((p) => p < 32), `nunca bajó de 32%: ${Math.min(...delAno)}`);
+  assert.ok(delAno.some((p) => p > 53), `nunca pasó de 53%: ${Math.max(...delAno)}`);
+});
+
+test('portales: «Ver más» sigue por ciudades que aún no han salido y no repite ningún aviso', () => {
+  const deCincuenta = unaPorCiudad(cincoPorCiudad(50), 31, REPARTO);
+  assert.equal(deCincuenta.length, 40);
+  assert.equal(new Set(ciudadesDe(deCincuenta)).size, 40, 'con cincuenta ciudades no hace falta repetir ninguna');
+  assert.ok(vaDeMayorAMenor(deCincuenta.slice(10, 20)), 'la segunda vuelta también va de mayor a menor');
+
+  // Con doce ciudades hay que volver a pasar por ellas, pero con otros avisos.
+  const deDoce = unaPorCiudad(cincoPorCiudad(12), 31, REPARTO);
+  assert.equal(new Set(deDoce.map((f) => f.id)).size, 40);
+  assert.ok(ciudadesDe(deDoce.slice(10, 20)).includes('ciudad-10'));
+  assert.ok(ciudadesDe(deDoce.slice(10, 20)).includes('ciudad-11'));
+});
+
+test('portales: una ciudad escrita de dos formas cuenta como una', () => {
+  const fichas = [
+    ...avisosEn('florida blanca', 8, (i) => 26 + i),
+    ...avisosEn('floridablanca', 8, (i) => 40 + i),
+    ...cincoPorCiudad(12),
+  ];
+  const primeros = unaPorCiudad(fichas, 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.equal(ciudadesDe(primeros).filter((c) => /^florida ?blanca$/.test(c!)).length, 1);
+});
+
+test('portales: con pocas ciudades, o si todos dicen lo mismo, salen diez igual', () => {
+  const deCuatro = unaPorCiudad(cincoPorCiudad(4), 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.equal(new Set(deCuatro.map((f) => f.id)).size, DE_ENTRADA);
+  const porCiudad = [0, 1, 2, 3].map((c) => ciudadesDe(deCuatro).filter((x) => x === `ciudad-0${c}`).length);
+  assert.deepEqual(porCiudad, [3, 3, 2, 2], 'se reparten por igual');
+
+  const todos54 = Array.from({ length: 12 }, (_, c) => avisosEn(`ciudad-${c}`, 5, () => 54)).flat();
+  const iguales = unaPorCiudad(todos54, 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.equal(new Set(ciudadesDe(iguales)).size, DE_ENTRADA, 'y de diez ciudades');
+});
+
+test('portales: un aviso sin ciudad no puede ser el de su ciudad', () => {
+  const sinCiudad = [null, '', '  '].map((city, i) => sellarInmueble(inmueble({ id: `x-${i}`, city, price: i + 1 })));
+  assert.deepEqual(unaPorCiudad(sinCiudad, 31, REPARTO), []);
+});
+
+test('bancos: de entrada se ve el tramo entero, uno de cada décima parte', () => {
+  // Cien inmuebles de 59,8% a 20,2%: el puesto de cada uno en la lista es su número.
+  const cien = avisosEn('bogota', 100, (i) => 59.8 - i * 0.4, 'bbva');
+  const puesto = (f: FichaDestacada) => Number(f.id.slice(-3));
+  const vistos = new Set<string>();
+  for (let semana = 1; semana <= 10; semana += 1) {
+    const primeros = repartidasPorDescuento(cien, semana, REPARTO).slice(0, DE_ENTRADA);
+    assert.deepEqual(primeros.map((f) => Math.floor(puesto(f) / 10)), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], `semana ${semana}`);
+    for (const f of primeros) vistos.add(f.id);
+  }
+  assert.equal(vistos.size, 100, 'en diez semanas han pasado los cien');
+});
+
+test('bancos: tampoco repite un porcentaje más de dos veces si hay otros', () => {
+  const treinta = avisosEn('bogota', 30, (i) => (i < 22 ? 54 : 50 - i), 'aval');
+  const primeros = repartidasPorDescuento(treinta, 31, REPARTO).slice(0, DE_ENTRADA);
+  assert.equal(primeros.length, DE_ENTRADA);
+  assert.ok(vecesDelMasRepetido(primeros) <= 2, primeros.map(pct).join(' '));
+});
+
+test('bancos: si hay menos de diez, salen todos', () => {
+  const siete = avisosEn('cali', 7, (i) => 30 + i, 'davivienda');
+  const salen = repartidasPorDescuento(siete, 31, REPARTO);
+  assert.deepEqual(salen.map(pct), [36, 35, 34, 33, 32, 31, 30]);
+  assert.deepEqual(repartidasPorDescuento([], 31, REPARTO), []);
+});
+
+test('portada: a portales no entra nada por debajo de 25% ni sin foto; a bancos, sí', () => {
+  const { bloques } = armarDestacados({
+    portal: [
+      inmueble({ id: 'justo', price: 310_000_000, discount_pct: 25 }),
+      inmueble({ id: 'casi', price: 320_000_000, discount_pct: 24.9 }),
+      inmueble({ id: 'sin-foto', price: 330_000_000, image_url: null }),
+      inmueble({ id: 'foto-vacia', price: 340_000_000, image_url: '' }),
+    ],
+    bancos: [inmueble({ id: 'banco', source: 'bbva', price: 350_000_000, discount_pct: 20, image_url: null })],
+    remates: [],
+  }, { ahora: new Date('2026-07-28T15:00:00Z') });
+  assert.deepEqual(bloques.map((b) => [b.id, fichasDe(b).map((f) => f.id)]), [['portal', ['justo']], ['bancos', ['banco']]]);
+});
+
+test('portada: el bloque de portales dice la regla con la que elige', () => {
+  assert.equal(
+    bloqueDeFuente('portal', cincoPorCiudad(12), 31).criterio,
+    'Una oportunidad por ciudad, todas al menos 25% por debajo de ofertas similares de su zona.',
+  );
 });
 
 // ─────────────────────────────  la portada completa  ─────────────────────────────

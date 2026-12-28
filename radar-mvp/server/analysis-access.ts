@@ -28,3 +28,10 @@ export function puedeForzarAnalisis(
   if (pedido !== true) return false;
   return solicitante?.role === 'admin';
 }
+
+/** Qué se le dice a quien pide el análisis de una ficha que no tiene abierta. */
+export const MENSAJE_ANALISIS_CERRADO: Record<'registro' | 'cupo' | 'suscripcion', string> = {
+  registro: 'Entra con tu cuenta y abre la ficha para ver su análisis.',
+  cupo: 'Abre primero la ficha completa de este inmueble y podrás ver su análisis.',
+  suscripcion: 'Esta ficha es del plan de pago. Actívalo para abrirla y ver su análisis.',
+};

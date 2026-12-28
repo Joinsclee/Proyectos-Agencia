@@ -88,7 +88,11 @@
     .olvide-intro { margin: 0 0 18px; font-size: 0.92rem; line-height: 1.55; color: #5b5560; }
     #form-olvide .olvide { text-align: center; }
     .legal a { color: var(--pp); }
+    .pie { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 0 20px; }
+    .pie a { min-height: 44px; display: inline-flex; align-items: center; color: var(--pp); font-size: 0.84rem; font-weight: 700; text-underline-offset: 3px; }
+    .pie a:hover { color: var(--pp-dark); }
     :where(a, button, input):focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+    .pie a:focus-visible { outline-color: var(--pp); }
 
     @media (max-width: 880px) {
       body { grid-template-columns: 1fr; grid-template-rows: 150px auto; }
@@ -136,7 +140,7 @@
            hay fichas del portal por ENCIMA del precio de su zona. Una promesa que la
            propia app contradice al segundo clic cuesta más de lo que trae. -->
       <h2>Inmuebles por debajo de <span class="g">lo que piden por otros iguales.</span></h2>
-      <p>Bancos, remates judiciales y portales — rastreados y comparados para ti, cada semana.</p>
+      <p>Bancos, remates judiciales y portales, rastreados y comparados para ti cada semana.</p>
     </div>
   </section>
 
@@ -210,10 +214,17 @@
       </form>
 
       <p class="legal" id="legal">Al registrarte aceptas recibir las mejores oportunidades inmobiliarias en tu correo. Tus datos se tratan conforme a la Ley 1581 de 2012 (Habeas Data).</p>
+      <footer class="pie">
+        <a href="/planes">Planes</a>
+        <a href="/terminos">Términos de uso y política de datos</a>
+        <a id="ayuda-pie" hidden>Ayuda</a>
+      </footer>
     </div>
   </section>
 
+  <script src="/nombres.js"></script>
   <script src="/ficha-pendiente.js"></script>
   <script src="/login.js"></script>
+  <script src="/pie.js"></script>
 </body>
 </html>

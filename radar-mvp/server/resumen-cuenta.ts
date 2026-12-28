@@ -16,27 +16,35 @@
  * QUÉ ENTRA: lo que el usuario ya ve en su pantalla de cuenta. Ningún dato nuevo
  * y ninguna métrica inventada aquí.
  */
+import type { RadarAlert, RadarDeliveryRecord, RadarPreferences, SubscriptionStatus } from './commercial.js';
+import { nombreDeCiudad, nombreDeTipos } from './nombres.js';
 import { escaparHtml } from './reporte.js';
 
+/** Lo que se lee de la cuenta, con los nombres y los tipos que tiene en `account.ts`. */
 export interface CuentaResumible {
-  id: string;
   email: string;
-  name?: string | null;
-  plan?: string | null;
-  role?: string | null;
-  subscriptionStatus?: string | null;
-  preferences?: {
-    city?: string | null;
-    budgetMillions?: number | null;
-    propertyType?: string | null;
-  } | null;
-  alerts?: Array<{ city?: string | null; createdAt?: string | null; active?: boolean }> | null;
-  favorites?: Array<{ kind?: string | null; id?: string | null; createdAt?: string | null }> | null;
-  deliveries?: Array<{ sentAt?: string | null; matches?: number | null; status?: string | null }> | null;
+  name?: string;
+  plan: 'free' | 'pro';
+  subscriptionStatus: SubscriptionStatus;
+  preferences: RadarPreferences | null;
+  alerts: RadarAlert[];
+  deliveryHistory: RadarDeliveryRecord[];
 }
 
-const NOMBRE_PLAN: Record<string, string> = {
-  free: 'Gratuito', suscrito: 'Radar Pro', pro: 'Radar Pro', premium: 'Radar Pro',
+// Las mismas palabras de Mi cuenta (`public/cuenta.js`).
+const PLANES: Record<CuentaResumible['plan'], string> = { free: 'Explorador', pro: 'Radar Pro' };
+const SUSCRIPCIONES: Record<SubscriptionStatus, string> = {
+  none: 'Sin suscripción',
+  interested: 'Solicitud recibida',
+  trialing: 'En prueba',
+  active: 'Activa',
+  past_due: 'Pago pendiente',
+  canceled: 'Cancelada',
+};
+const REVISIONES: Record<RadarDeliveryRecord['status'], string> = {
+  sent: 'Enviado',
+  no_matches: 'Sin coincidencias',
+  failed: 'Reintento pendiente',
 };
 
 /** Fecha legible en Colombia, o raya si no hay dato. Sin `Intl`: el ICU del contenedor no es de fiar. */
@@ -55,30 +63,26 @@ const fila = (etiqueta: string, valor: string) =>
 export const nombreArchivoResumen = (id: string): string =>
   `radar-cuenta-${String(id).slice(0, 8)}.html`;
 
-export function construirResumenCuenta(cuenta: CuentaResumible, generadoEn: string): string {
-  const plan = NOMBRE_PLAN[String(cuenta.plan ?? 'free').toLowerCase()] ?? 'Gratuito';
-  const prefs = cuenta.preferences;
-  const alertas = cuenta.alerts ?? [];
-  const guardados = cuenta.favorites ?? [];
-  const envios = cuenta.deliveries ?? [];
+export function construirResumenCuenta(cuenta: CuentaResumible, guardados: number, generadoEn: string): string {
+  const { preferences: prefs, alerts: alertas, deliveryHistory: revisiones } = cuenta;
 
   const seccion = (titulo: string, cuerpo: string) =>
     cuerpo ? `<section><h2>${escaparHtml(titulo)}</h2>${cuerpo}</section>` : '';
 
   const tablaAlertas = alertas.length
     ? `<table><thead><tr><th>Ciudad</th><th>Creada</th><th>Estado</th></tr></thead><tbody>${
-      alertas.map((a) => `<tr><td>${escaparHtml(a.city ?? '—')}</td><td>${
+      alertas.map((a) => `<tr><td>${escaparHtml(nombreDeCiudad(a.city) || '—')}</td><td>${
         escaparHtml(fechaLegible(a.createdAt))}</td><td>${
         a.active === false ? 'En pausa' : 'Activa'}</td></tr>`).join('')
     }</tbody></table>`
     : '<p class="vacio">Todavía no has creado ninguna alerta.</p>';
 
-  const tablaEnvios = envios.length
-    ? `<table><thead><tr><th>Enviado</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>${
-      envios.slice(0, 30).map((e) => `<tr><td>${escaparHtml(fechaLegible(e.sentAt))}</td><td>${
-        escaparHtml(String(e.matches ?? '—'))}</td><td>${escaparHtml(e.status ?? '—')}</td></tr>`).join('')
+  const tablaRevisiones = revisiones.length
+    ? `<table><thead><tr><th>Fecha</th><th>Coincidencias</th><th>Estado</th></tr></thead><tbody>${
+      revisiones.map((r) => `<tr><td>${escaparHtml(fechaLegible(r.attemptedAt))}</td><td>${
+        r.matchCount}</td><td>${REVISIONES[r.status]}</td></tr>`).join('')
     }</tbody></table>`
-    : '<p class="vacio">Aún no se te ha enviado ningún correo de seguimiento.</p>';
+    : '<p class="vacio">Todavía no se ha revisado ninguna alerta.</p>';
 
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
@@ -116,20 +120,20 @@ export function construirResumenCuenta(cuenta: CuentaResumible, generadoEn: stri
   ${seccion('Cuenta', `<table><tbody>
     ${fila('Correo', cuenta.email)}
     ${cuenta.name ? fila('Nombre', cuenta.name) : ''}
-    ${fila('Plan', plan)}
-    ${fila('Estado de la suscripción', cuenta.subscriptionStatus ?? 'sin suscripción activa')}
+    ${fila('Plan', PLANES[cuenta.plan])}
+    ${fila('Estado de la suscripción', SUSCRIPCIONES[cuenta.subscriptionStatus])}
   </tbody></table>`)}
 
   ${prefs ? seccion('Tu Radar personalizado', `<table><tbody>
-    ${fila('Ciudad', prefs.city ?? '—')}
-    ${fila('Presupuesto', prefs.budgetMillions ? `${prefs.budgetMillions} millones` : '—')}
-    ${fila('Tipo de inmueble', prefs.propertyType ?? '—')}
+    ${fila('Ciudad', nombreDeCiudad(prefs.city) || '—')}
+    ${fila('Presupuesto', prefs.budget ? `Hasta $${Number(prefs.budget).toLocaleString('es-CO')} millones` : 'Sin límite')}
+    ${fila('Tipo de inmueble', nombreDeTipos(prefs.type))}
   </tbody></table>`) : ''}
 
   ${seccion('Alertas', tablaAlertas)}
-  ${seccion('Historial de envíos', tablaEnvios)}
-  ${seccion('Inmuebles guardados', guardados.length
-    ? `<p>${guardados.length} inmueble${guardados.length === 1 ? '' : 's'} guardado${guardados.length === 1 ? '' : 's'} en tu cuenta.</p>`
+  ${seccion('Historial de revisiones', tablaRevisiones)}
+  ${seccion('Inmuebles guardados', guardados
+    ? `<p>${guardados} inmueble${guardados === 1 ? '' : 's'} guardado${guardados === 1 ? '' : 's'} en tu cuenta.</p>`
     : '<p class="vacio">Todavía no has guardado ningún inmueble.</p>')}
 
   <footer>

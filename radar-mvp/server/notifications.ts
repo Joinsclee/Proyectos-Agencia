@@ -9,6 +9,7 @@ import {
   type RadarAlert,
   type RadarDeliveryRecord,
 } from './commercial.js';
+import { nombreDeCiudad, nombreDeFuente, nombreDeLugar, nombreDeTipo } from './nombres.js';
 
 export interface AlertMatch {
   id: string;
@@ -134,47 +135,14 @@ function safeHttpUrl(value: unknown): string | null {
   }
 }
 
-function displayCity(value: string | null | undefined): string {
-  const city = String(value ?? '').trim().toLowerCase();
-  const known: Record<string, string> = {
-    bogota: 'Bogotá',
-    medellin: 'Medellín',
-    cali: 'Cali',
-    barranquilla: 'Barranquilla',
-    cartagena: 'Cartagena',
-    bucaramanga: 'Bucaramanga',
-    pereira: 'Pereira',
-    armenia: 'Armenia',
-    manizales: 'Manizales',
-  };
-  if (known[city]) return known[city];
-  return city ? city.charAt(0).toUpperCase() + city.slice(1) : 'Colombia';
-}
+const displayCity = (value: string | null | undefined): string => nombreDeCiudad(value) || 'Colombia';
 
-function propertyTypeLabel(value: string | null | undefined): string {
-  const type = String(value ?? '').trim().toLowerCase();
-  const labels: Record<string, string> = {
-    apartment: 'Apartamento',
-    house: 'Casa',
-    commercial: 'Local comercial',
-    office: 'Oficina',
-    lot: 'Lote',
-    farm: 'Finca',
-    parking: 'Parqueadero',
-  };
-  return labels[type] ?? (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Inmueble');
-}
+/** Fuera de la app, sin la ficha al lado, «Local» a secas no dice de qué. */
+const propertyTypeLabel = (value: string | null | undefined): string =>
+  (value?.trim().toLowerCase() === 'commercial' ? 'Local comercial' : nombreDeTipo(value));
 
-function sourceLabel(value: string): string {
-  const labels: Record<string, string> = {
-    fincaraiz: 'FincaRaíz',
-    bancolombia: 'Bancolombia',
-    davivienda: 'Davivienda',
-    bbva: 'BBVA',
-    aval: 'Grupo Aval',
-  };
-  return labels[value.toLowerCase()] ?? value;
-}
+const sourceLabel = (value: string): string =>
+  (value.toLowerCase() === 'aval' ? 'Grupo Aval' : nombreDeFuente(value));
 
 function moneyLabel(value: number | null): string {
   return value
@@ -321,7 +289,7 @@ export function buildAlertDigestHtml(alert: RadarAlert, matches: AlertMatch[]): 
     // El barrio basta y la dirección se omite a propósito: Gmail detecta las
     // direcciones postales y las convierte en enlaces azules a Maps, así que el
     // clic más visible de la tarjeta se lo llevaba Google en vez del Radar.
-    const zona = match.zone ? displayCity(match.zone) : matchCity;
+    const zona = nombreDeLugar(match.zone) || matchCity;
     const dto = match.discount_pct != null ? Math.round(match.discount_pct) : null;
     const ficha = new URL(`/?tab=${match.source === 'fincaraiz' ? 'portal' : 'bancos'}&city=${encodeURIComponent(String(match.city ?? '').toLowerCase())}`, env.APP_BASE_URL).toString();
     // Cada trozo se escapa por separado y solo DESPUÉS se une con el separador
@@ -484,7 +452,8 @@ export function alertMatchSince(alert: RadarAlert, includeExistingMatches = fals
   return Number.isFinite(Date.parse(since)) ? since : null;
 }
 
-async function alertMatches(alert: RadarAlert, includeExistingMatches = false): Promise<AlertMatch[]> {
+/** Los inmuebles que le tocan a una alerta. Es la consulta que arma el correo. */
+export async function alertMatches(alert: RadarAlert, includeExistingMatches = false): Promise<AlertMatch[]> {
   let query = supabase
     .from('inmuebles')
     .select('id,source,type,city,zone,address,price,discount_pct,area_m2,image_url,source_url')

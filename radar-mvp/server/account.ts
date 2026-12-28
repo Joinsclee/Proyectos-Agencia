@@ -24,6 +24,7 @@ import {
   readSubscriptionAudit,
   subscriptionStatusFromMetadata,
   type RadarAlert,
+  type RadarAlertInput,
   type SubscriptionAuditEvent,
 } from './commercial.js';
 
@@ -194,7 +195,7 @@ export async function registrarReporte(userId: string, cupo: CupoReportes): Prom
  */
 export async function activarPlanDemo(userId: string, dias = 30) {
   if (env.RADAR_DEMO_PLAN !== '1') {
-    return { ok: false as const, error: 'La activación de demostración está desactivada' };
+    return { ok: false as const, error: 'La activación gratuita ya no está disponible. Recarga la página para ver las opciones.' };
   }
   let evento: SubscriptionAuditEvent | null = null;
   const account = await updateMetadata(userId, (metadata) => {
@@ -206,7 +207,7 @@ export async function activarPlanDemo(userId: string, dias = 30) {
       fromStatus: desde,
       toStatus: 'active',
       source: 'admin',
-      note: 'Activación de demostración: acceso completo sin cobro',
+      note: 'Cortesía: acceso completo sin cobro',
     };
     metadata.subscription_status = 'active';
     metadata.plan = 'pro';
@@ -306,23 +307,38 @@ export async function syncAccount(userId: string, input: unknown) {
   return { ok: true as const, account };
 }
 
+/** No es un fallo: la cuenta ya tiene todas las alertas de su plan. */
+class LimiteDeAlertas extends Error {
+  constructor(maximo: number) {
+    super(maximo === 1
+      ? 'Tu plan permite una alerta. Elimina la que tienes para crear otra.'
+      : `Tu plan permite ${maximo} alertas. Elimina una para crear otra.`);
+  }
+}
+
 export async function saveAlert(userId: string, input: unknown) {
   const parsed = RadarAlertInputSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? 'Alerta inválida' };
   }
+  try {
+    return { ok: true as const, account: await guardarAlerta(userId, parsed.data) };
+  } catch (error) {
+    if (error instanceof LimiteDeAlertas) return { ok: false as const, error: error.message };
+    throw error;
+  }
+}
 
-  const account = await updateMetadata(userId, (metadata) => {
+function guardarAlerta(userId: string, alerta: RadarAlertInput) {
+  return updateMetadata(userId, (metadata) => {
     const current = readAlerts(metadata);
-    const plan = entitledPlanFromMetadata(metadata);
-    const existing = parsed.data.id ? current.find((alert) => alert.id === parsed.data.id) : undefined;
-    if (!existing && current.length >= maxAlertsForPlan(plan)) {
-      throw new Error(`Tu plan permite ${maxAlertsForPlan(plan)} alerta${maxAlertsForPlan(plan) === 1 ? '' : 's'}`);
-    }
+    const maximo = maxAlertsForPlan(entitledPlanFromMetadata(metadata));
+    const existing = alerta.id ? current.find((alert) => alert.id === alerta.id) : undefined;
+    if (!existing && current.length >= maximo) throw new LimiteDeAlertas(maximo);
     const now = new Date().toISOString();
     const next: RadarAlert = {
       ...existing,
-      ...parsed.data,
+      ...alerta,
       id: existing?.id ?? randomUUID(),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -330,7 +346,6 @@ export async function saveAlert(userId: string, input: unknown) {
     metadata.radar_alerts = [next, ...current.filter((alert) => alert.id !== next.id)];
     return metadata;
   });
-  return { ok: true as const, account };
 }
 
 export async function deleteAlert(userId: string, alertId: string) {
@@ -610,8 +625,8 @@ export async function applyWompiSubscription(
         providerReference: input.reference,
         providerTransactionId: input.transactionId,
         note: input.status === 'APPROVED'
-          ? 'Pago demo confirmado por Wompi Sandbox'
-          : 'Transacción anulada por Wompi Sandbox',
+          ? 'Pago de prueba confirmado por Wompi'
+          : 'Pago de prueba anulado por Wompi',
       };
       metadata.subscription_audit = [event, ...history].slice(0, 50);
     }

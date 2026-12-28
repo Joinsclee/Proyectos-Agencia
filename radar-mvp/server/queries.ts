@@ -8,6 +8,7 @@ import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES } from '../lib/types.
 import { colapsarRepetidos } from './repetidos.js';
 import { rotarSemanal } from '../engine/rotacion.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
+import { claveDeCiudad } from './nombres.js';
 import { evaluarFrescura, type Frescura, type TrabajoCron } from './frescura.js';
 import {
   MAX_CIUDADES_PANEL,
@@ -27,9 +28,9 @@ import {
 } from './metricas.js';
 import {
   armarDestacados,
-  inicioDeMes,
   DESCUENTO_MAX,
   DESCUENTO_MIN,
+  DESCUENTO_MIN_PORTADA_PORTAL,
   type Destacados,
   type FilaInmueble,
   type FilaRemate,
@@ -152,6 +153,19 @@ function aplicarSoloDesbloqueadas(qb: any, q: ListQuery) {
   return qb.in('id', q.soloDesbloqueadas);
 }
 
+/**
+ * Acota a una ciudad, escrita como esté.
+ *
+ * La misma está de varias formas («bogota» y «bogota d.c.»), y filtrar por igualdad exacta
+ * enseñaba una fracción del inventario sin decirlo. La pedida va siempre entre ellas, y las
+ * de la fuente también aunque sea una sola: el nombre puede venir de otra fuente, y si los
+ * bancos solo tienen «pitalito (huila)», pedir «pitalito» a secas no traía ninguno.
+ */
+function enLaCiudad(qb: any, pedida: string, variantes: string[] = []) {
+  const formas = [...new Set([pedida, ...variantes])];
+  return formas.length > 1 ? qb.in('city', formas) : qb.eq('city', pedida);
+}
+
 function applyInmuebleFilters(qb: any, q: ListQuery) {
   // Tope del sistema: nunca mostrar valores super-elevados (fuera de segmento /
   // errores de carga) que ensucian la percepción y las estadísticas.
@@ -159,13 +173,7 @@ function applyInmuebleFilters(qb: any, q: ListQuery) {
   // Descuentos imposibles (>70% = error de datos) fuera; se conservan los no
   // evaluados (discount_pct null) para no ocultar listados sin veredicto.
   qb = qb.or(`discount_pct.is.null,discount_pct.lte.${MAX_OPP_DISCOUNT}`);
-  // La misma ciudad está escrita de varias formas («bogota» y «bogota d.c.»), así
-  // que filtrar por igualdad exacta enseñaba una fracción del inventario sin
-  // decirlo. Cuando quien llama ya resolvió las variantes, se buscan todas.
-  if (q.city) {
-    const variantes = q._ciudadVariantes;
-    qb = variantes && variantes.length > 1 ? qb.in('city', variantes) : qb.eq('city', q.city);
-  }
+  if (q.city) qb = enLaCiudad(qb, q.city, q._ciudadVariantes);
   if (q.type) qb = qb.eq('type', q.type);
   if (q.priceMin) qb = qb.gte('price', q.priceMin);
   if (q.priceMax) qb = qb.lte('price', Math.min(q.priceMax, MAX_DISPLAY_PRICE));
@@ -538,10 +546,7 @@ export async function queryRemates(q: ListQuery): Promise<ListResult> {
   // Agrupar solo el desplegable no arreglaría nada, porque el filtro seguiría
   // yendo por igualdad exacta y las audiencias de la otra variante quedarían
   // escondidas — que es justo el fallo que se reportó.
-  if (q.city) {
-    const variantes = await ciudadesParaFiltrar(q.city, 'remates');
-    qb = variantes.length > 1 ? qb.in('city', variantes) : qb.eq('city', q.city);
-  }
+  if (q.city) qb = enLaCiudad(qb, q.city, await ciudadesParaFiltrar(q.city, 'remates'));
   if (q.type) qb = qb.eq('property_type', q.type);
   // Por defecto solo audiencias PRÓXIMAS (hoy en adelante): las pasadas no se
   // pueden rematar, no sirven al usuario. `?past=1` las incluye.
@@ -1068,16 +1073,16 @@ const COLS_DESTACADOS_REMATE =
   'id, city, department, property_type, minimum_bid, appraisal_value, minimum_bid_pct, '
   + 'auction_date, auction_mode, cuota_parte, origen_demandante, source, image_url, updated_at';
 
-/** Tamaño de los pools que se piden. Holgados a propósito: los bloques descuentan
- *  lo que ya usó el anterior, así que el último debe seguir teniendo de dónde elegir.
+/** Cuántos avisos de portal se traen: TODOS los que cumplen, y esto es solo el freno.
  *
- *  Se dimensionan contra lo que la portada pinta COMPLETA (≈190 fichas entre los
- *  cuatro bloques), no contra lo que se ve de entrada. El bloque por ciudad es el
- *  que manda: necesita doce fichas de una MISMA ciudad, y en un pool ordenado por
- *  descuento las ciudades llegan muy repartidas. Medido contra la base: hay ~990
- *  fichas del portal que pasan el filtro de portada, así que 600 no es un límite
- *  que recorte la calidad de lo elegido, solo el trabajo de traerlas. */
-const POOL_PORTAL = 600;
+ *  Traer los 600 de mayor descuento era la causa de que nueve de cada diez dijeran
+ *  54%: para enseñar uno por ciudad hay que tenerlas todas delante. Medido contra la
+ *  base el 27/12/2026: cumplen 2.215 en 68 ciudades. */
+const POOL_PORTAL = 9_000;
+/** PostgREST no entrega más filas que estas por respuesta, se pidan las que se pidan. */
+const FILAS_POR_RESPUESTA = 1000;
+/** Páginas que se piden a la vez: las que hoy hacen falta. Una detrás de otra tardaban el triple. */
+const PAGINAS_A_LA_VEZ = 3;
 // Los bancos van holgados porque más de la mitad de sus fichas con buen descuento
 // tienen confianza baja y `esInmuebleDestacable` las descarta: de 144 candidatas
 // medidas en producción quedan 80.
@@ -1110,32 +1115,52 @@ function rearmarInmueble(fila: Record<string, any>): FilaInmueble {
   } as FilaInmueble;
 }
 
-async function traerPoolsDestacados() {
-  const hoy = new Date().toISOString().slice(0, 10);
-  const desdeMes = inicioDeMes().toISOString();
+/** Inmuebles activos con una rebaja creíble, la mayor primero. */
+const inmueblesRebajados = (desde: number) => supabase.from('inmuebles').select(COLS_DESTACADOS)
+  .eq('is_active', true)
+  .gte('discount_pct', desde)
+  .lte('discount_pct', DESCUENTO_MAX)
+  .lte('price', MAX_DISPLAY_PRICE)
+  .order('discount_pct', { ascending: false, nullsFirst: false });
 
-  const inmueblesBase = (fuente: 'portal' | 'bancos') => {
-    let qb = supabase.from('inmuebles').select(COLS_DESTACADOS)
-      .eq('is_active', true)
-      .gte('discount_pct', DESCUENTO_MIN)
-      .lte('discount_pct', DESCUENTO_MAX)
-      .lte('price', MAX_DISPLAY_PRICE);
-    qb = fuente === 'portal'
-      // `is_high` es la garantía del portal: el motor solo la concede con confianza
-      // alta y comparables del propio barrio. Además excluye los proyectos de
-      // preventa sin necesidad de filtrar el JSON, que sobre 108K filas es caro.
-      ? qb.eq('source', 'fincaraiz').eq('is_high', true)
-      : qb.in('source', BANK_SOURCES as unknown as string[]);
-    return qb.order('discount_pct', { ascending: false, nullsFirst: false });
+/**
+ * Todos los avisos de portal que pueden ir a la portada, página a página.
+ *
+ * `is_high` es la garantía del portal: el motor solo la concede con confianza alta y
+ * comparables del propio barrio. Además excluye los proyectos de preventa sin
+ * necesidad de filtrar el JSON, que sobre 108K filas es caro.
+ *
+ * Se desempata por `id` porque la rebaja se repite muchísimo: sin eso la base puede
+ * dar la misma fila en dos páginas y saltarse otra.
+ */
+async function avisosDePortada(): Promise<FilaInmueble[]> {
+  const pagina = async (desde: number): Promise<FilaInmueble[]> => {
+    const { data } = await conReintentoPorTimeout('destacados/portal', () => (
+      inmueblesRebajados(DESCUENTO_MIN_PORTADA_PORTAL)
+        .eq('source', 'fincaraiz').eq('is_high', true).not('image_url', 'is', null)
+        .order('id').range(desde, desde + FILAS_POR_RESPUESTA - 1)
+    ));
+    return ((data ?? []) as Record<string, any>[]).map(rearmarInmueble);
   };
 
-  const [portal, mes, bancos, remates] = await Promise.all([
-    inmueblesBase('portal').limit(POOL_PORTAL),
-    // Consulta aparte para el bloque del mes: lo que entró este mes puede quedar
-    // por debajo del corte de los 220 mejores por descuento y aun así ser lo más
-    // interesante del periodo.
-    inmueblesBase('portal').gte('first_seen_at', desdeMes).limit(POOL_PORTAL / 2),
-    inmueblesBase('bancos').limit(POOL_BANCOS),
+  const filas: FilaInmueble[] = [];
+  const porTanda = PAGINAS_A_LA_VEZ * FILAS_POR_RESPUESTA;
+  for (let desde = 0; desde < POOL_PORTAL; desde += porTanda) {
+    const tanda = (await Promise.all(Array.from(
+      { length: PAGINAS_A_LA_VEZ }, (_, i) => pagina(desde + i * FILAS_POR_RESPUESTA),
+    ))).flat();
+    filas.push(...tanda);
+    if (tanda.length < porTanda) break;
+  }
+  return filas;
+}
+
+async function traerPoolsDestacados() {
+  const hoy = new Date().toISOString().slice(0, 10);
+
+  const [portal, bancos, remates] = await Promise.all([
+    avisosDePortada(),
+    inmueblesRebajados(DESCUENTO_MIN).in('source', BANK_SOURCES as unknown as string[]).limit(POOL_BANCOS),
     // OJO con `minimum_bid_pct`: viene nula en más de la mitad de los avisos y
     // cuando trae número no es la relación postura/avalúo, así que NO se puede
     // filtrar ni ordenar por ella. El descuento real se calcula en `destacados.ts`
@@ -1146,19 +1171,12 @@ async function traerPoolsDestacados() {
       .order('auction_date', { ascending: true, nullsFirst: false }).limit(POOL_REMATES),
   ]);
 
-  for (const r of [portal, mes, bancos, remates]) {
+  for (const r of [bancos, remates]) {
     if (r.error) throw new Error(`destacados: ${r.error.message}`);
   }
 
-  // El pool del mes se une al general y se deduplica: `armarDestacados` filtra por
-  // `first_seen_at`, así que da igual por qué consulta llegó cada ficha.
-  const porId = new Map<string, FilaInmueble>();
-  for (const fila of [...(portal.data ?? []), ...(mes.data ?? [])] as Record<string, any>[]) {
-    porId.set(String(fila.id), rearmarInmueble(fila));
-  }
-
   return {
-    portal: [...porId.values()],
+    portal,
     bancos: ((bancos.data ?? []) as Record<string, any>[]).map(rearmarInmueble),
     remates: ((remates.data ?? []) as Record<string, any>[]).map(sanitizeRemateForDisplay) as FilaRemate[],
   };
@@ -1168,8 +1186,8 @@ async function traerPoolsDestacados() {
  * Destacados de la portada, CACHEADOS.
  *
  * Mismo trato que `stats()` y por el mismo motivo: es la PRIMERA pantalla del
- * producto, se pide en cada visita y por debajo hay cuatro consultas sobre las
- * 108.000 fichas del portal. En frío cuesta ~2,5 s; servido de memoria, milésimas.
+ * producto, se pide en cada visita y por debajo hay cinco lecturas sobre las
+ * 108.000 fichas del portal. En frío cuesta ~2 s; servido de memoria, milésimas.
  * Se refresca por detrás cuando caduca, así que el visitante nunca espera por él —
  * y una selección de diez minutos de antigüedad no engaña a nadie: el motor y los
  * scrapers corren una o dos veces al día.
@@ -1791,24 +1809,9 @@ export function barriosPresentables(
  * Se resuelve SIN tocar el dato, por la misma razón que los barrios: la columna
  * la reescribe el scraper en cada pasada, así que una limpieza habría que
  * repetirla para siempre. Aquí se agrupan las variantes al ofrecerlas y se
- * expanden al filtrar, que es donde importa.
+ * expanden al filtrar, que es donde importa. Qué formas son la misma ciudad lo dice
+ * `claveDeCiudad`, en la tabla común de nombres.
  */
-
-/** Sin tildes, sin puntuación y sin espacios: «Bogotá, D.C.» y «bogota dc» colapsan. */
-export function clavePlanaDeCiudad(nombre: string): string {
-  return nombre
-    .normalize('NFD')
-    // Escapado y no el carácter literal: la clase de marcas combinantes escrita a
-    // mano se corrompe con cualquier herramienta que reescriba el archivo, y el
-    // síntoma es que deja de agrupar sin que nada falle.
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    // \u00abBogot\u00e1 D.C.\u00bb y \u00abBogot\u00e1\u00bb son la misma ciudad: el distrito capital es una
-    // categor\u00eda administrativa, no parte del nombre que alguien busca. Se quita
-    // al final y solo si queda algo, para no convertir un nombre entero en vac\u00edo.
-    .replace(/(distritocapital|dc)$/, '') || nombre.trim().toLowerCase();
-}
 
 /**
  * Agrupa variantes y devuelve un nombre por ciudad real.
@@ -1818,11 +1821,12 @@ export function clavePlanaDeCiudad(nombre: string): string {
  */
 export function ciudadesUnificadas(ciudades: Array<string | null | undefined>): string[] {
   const porClave = new Map<string, string>();
-  for (const c of ciudades) {
+  // Sin repetidos de entrada: llegan miles de filas y son un centenar de nombres.
+  for (const c of new Set(ciudades)) {
     if (!c) continue;
     const nombre = String(c).trim();
     if (!nombre) continue;
-    const clave = clavePlanaDeCiudad(nombre);
+    const clave = claveDeCiudad(nombre);
     if (!clave) continue;
     const actual = porClave.get(clave);
     if (!actual || nombre.length < actual.length) porClave.set(clave, nombre);
@@ -1832,9 +1836,9 @@ export function ciudadesUnificadas(ciudades: Array<string | null | undefined>): 
 
 /** Todas las formas en que esta ciudad aparece escrita en la base. */
 export function variantesDeCiudad(ciudad: string, todas: Array<string | null | undefined>): string[] {
-  const clave = clavePlanaDeCiudad(ciudad);
+  const clave = claveDeCiudad(ciudad);
   const variantes = todas
-    .filter((c): c is string => Boolean(c) && clavePlanaDeCiudad(String(c)) === clave)
+    .filter((c): c is string => Boolean(c) && claveDeCiudad(String(c)) === clave)
     .map((c) => String(c));
   // Si no se conoce el catálogo todavía, se filtra por lo que pidió el usuario:
   // es exactamente el comportamiento anterior, nunca peor.

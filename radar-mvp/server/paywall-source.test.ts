@@ -64,6 +64,13 @@ test('muro: la ficha individual se pide identificándose', async () => {
   );
 });
 
+test('muro: el análisis con IA se pide identificándose', async () => {
+  // El servidor solo lo entrega a quien tiene la ficha abierta. Pedido sin sesión,
+  // a quien ya pagó le contestaría que le falta crear una cuenta.
+  const linea = await lineaDePeticion("'/api/analyze'");
+  assert.match(linea, /fetchConSesion\(/, 'el análisis se pide sin identificarse');
+});
+
 test('muro: /api/property aplica el plan antes de responder', async () => {
   // Se comprueba la cadena, no la expresión exacta: identificar a quien pregunta
   // → derivar su plan → redactar antes de enviar. Cualquier refactor puede

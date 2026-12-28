@@ -23,6 +23,7 @@ import { clasificar, redondearIndice } from '../engine/crece.js';
 import { esPlausible } from '../engine/plausibilidad.js';
 import { rotarSemanal, semanaISO } from '../engine/rotacion.js';
 import { periodoDe } from './cupo.js';
+import { claveDeCiudad } from './nombres.js';
 
 export type FuenteDestacado = 'portal' | 'banco' | 'remate';
 
@@ -41,6 +42,17 @@ export type FuenteDestacado = 'portal' | 'banco' | 'remate';
  */
 export const DESCUENTO_MIN = 20;
 export const DESCUENTO_MAX = 60;
+
+/**
+ * Desde qué rebaja entra un aviso de portal en la portada.
+ *
+ * Es el 25% que ya pide `is_high` en el motor, escrito aquí porque el bloque lo
+ * promete con esas palabras. Bancos sigue en `DESCUENTO_MIN`: hay muchos menos.
+ */
+export const DESCUENTO_MIN_PORTADA_PORTAL = 25;
+
+/** Cuántas fichas de las que se ven juntas pueden decir el mismo porcentaje. */
+export const MAX_MISMO_PORCENTAJE = 2;
 
 /**
  * Cuántas fichas trae cada bloque, y cuántas se pintan antes de pedir "ver todas".
@@ -240,6 +252,12 @@ export function esInmuebleDestacable(fila: FilaInmueble): boolean {
   const confianza = fila.features?.market?.confidence;
   return !(confianza === 'low' || confianza === 'insufficient');
 }
+
+/** ¿Este aviso de portal puede ir a la portada? Lo de todos, más el 25% que promete el bloque y una foto. */
+const esAvisoDePortada = (fila: FilaInmueble): boolean =>
+  esInmuebleDestacable(fila)
+  && (num(fila.discount_pct) ?? 0) >= DESCUENTO_MIN_PORTADA_PORTAL
+  && Boolean(fila.image_url);
 
 /**
  * ¿Este remate puede ir a la portada?
@@ -561,6 +579,120 @@ export function bloqueFuentes(
   };
 }
 
+/** Cuántas fichas se ven de entrada (una vuelta) y cuántas trae el bloque entero. */
+export interface Reparto { porVuelta: number; total: number }
+
+/** Las fichas de un grupo que aún no han salido, empezando por la que toca esta semana. */
+interface Cola { fichas: FichaDestacada[]; salidas: number }
+
+/** Lo que dice la tarjeta: la rebaja sin decimales. */
+const porcentajeEnTarjeta = (ficha: FichaDestacada): number => Math.round(num(ficha.discount_pct) ?? 0);
+
+/**
+ * Una vuelta: hasta `cupo` fichas, de tantos grupos distintos como se pueda.
+ *
+ * Si la ficha que toca repite un porcentaje que ya salió dos veces, se mira la
+ * siguiente de su grupo, y si ninguna sirve, el grupo que sigue. Cuando cumplirlo
+ * dejaría huecos, manda llenar la vuelta: una portada a medias parece rota.
+ */
+function unaVuelta(colas: Cola[], cupo: number): FichaDestacada[] {
+  const vuelta: FichaDestacada[] = [];
+  const conEsePorcentaje = new Map<number, number>();
+  const cabe = (ficha: FichaDestacada) =>
+    (conEsePorcentaje.get(porcentajeEnTarjeta(ficha)) ?? 0) < MAX_MISMO_PORCENTAJE;
+
+  // Primero los grupos que menos han salido: así un grupo solo repite cuando ya
+  // pasaron todos, dentro de la vuelta y de una vuelta a la siguiente.
+  const buscar = (sirve: (ficha: FichaDestacada) => boolean) => {
+    for (const cola of [...colas].sort((a, b) => a.salidas - b.salidas)) {
+      const i = cola.fichas.findIndex(sirve);
+      if (i >= 0) return { cola, i };
+    }
+    return null;
+  };
+
+  while (vuelta.length < cupo) {
+    const turno = buscar(cabe) ?? buscar(() => true);
+    if (!turno) break;
+    const [ficha] = turno.cola.fichas.splice(turno.i, 1);
+    const porcentaje = porcentajeEnTarjeta(ficha);
+    turno.cola.salidas += 1;
+    conEsePorcentaje.set(porcentaje, (conEsePorcentaje.get(porcentaje) ?? 0) + 1);
+    vuelta.push(ficha);
+  }
+  return vuelta.sort(porDescuento);
+}
+
+/**
+ * Reparte por vueltas, una ficha de cada grupo.
+ *
+ * Dentro del grupo, el turno de la semana sigue el `id` y no la rebaja. Un año tiene
+ * 52 semanas y hay ciudades con cientos de avisos: recorriendo la lista de mayor a
+ * menor solo saldrían los de arriba. El `id` es un UUID, así que su orden no tiene
+ * nada que ver con la rebaja y apenas se mueve cuando entran avisos nuevos.
+ */
+function repartirPorVueltas(
+  grupos: FichaDestacada[][],
+  semana: number,
+  { porVuelta, total }: Reparto,
+): FichaDestacada[] {
+  const colas: Cola[] = grupos.map((grupo) => ({
+    fichas: [...rotarSemanal([...grupo].sort((a, b) => String(a.id).localeCompare(String(b.id))), semana)],
+    salidas: 0,
+  }));
+  const elegidas: FichaDestacada[] = [];
+  while (elegidas.length < total) {
+    const vuelta = unaVuelta(colas, Math.min(porVuelta, total - elegidas.length));
+    if (!vuelta.length) break;
+    elegidas.push(...vuelta);
+  }
+  return elegidas;
+}
+
+/**
+ * Portales: una oportunidad por ciudad, empezando por las ciudades con más avisos que
+ * cumplen. Una ciudad solo vuelve a salir cuando ya han pasado todas.
+ */
+export function unaPorCiudad(fichas: FichaDestacada[], semana: number, reparto: Reparto): FichaDestacada[] {
+  const porCiudad = new Map<string, FichaDestacada[]>();
+  for (const ficha of fichas) {
+    const ciudad = claveDeCiudad(ficha.city);
+    if (!ciudad) continue;
+    const lista = porCiudad.get(ciudad) ?? [];
+    lista.push(ficha);
+    porCiudad.set(ciudad, lista);
+  }
+  const ciudades = [...porCiudad.entries()]
+    .sort(([a, deA], [b, deB]) => deB.length - deA.length || a.localeCompare(b))
+    .map(([, deCiudad]) => deCiudad);
+  return repartirPorVueltas(ciudades, semana, reparto);
+}
+
+/**
+ * Bancos: la lista, de mayor a menor rebaja, se parte en tantos tramos como fichas se
+ * ven de entrada y sale una de cada tramo. No se mira la ciudad porque hay pocos.
+ */
+export function repartidasPorDescuento(fichas: FichaDestacada[], semana: number, reparto: Reparto): FichaDestacada[] {
+  const lista = [...fichas].sort(porDescuento);
+  const corte = (i: number) => Math.round((i * lista.length) / reparto.porVuelta);
+  const tramos = Array.from({ length: reparto.porVuelta }, (_, i) => lista.slice(corte(i), corte(i + 1)));
+  return repartirPorVueltas(tramos, semana, reparto);
+}
+
+/** Qué fichas de una fuente salen esta semana. */
+function elegirDeFuente(
+  fuente: FuenteDestacado,
+  pool: FichaDestacada[],
+  semana: number,
+  tamanos: typeof TAMANOS,
+): FichaDestacada[] {
+  const reparto = { porVuelta: tamanos.preview, total: tamanos.porFuenteTop };
+  if (fuente === 'portal') return unaPorCiudad(pool, semana, reparto);
+  if (fuente === 'banco') return repartidasPorDescuento(pool, semana, reparto);
+  const ventana = [...pool].sort(porRemate).slice(0, tamanos.poolSemana);
+  return rotarSemanal(ventana, semana).slice(0, tamanos.porFuenteTop).sort(porRemate);
+}
+
 /**
  * El top de la semana de UNA fuente.
  *
@@ -573,7 +705,8 @@ export function bloqueFuentes(
  *
  * Cada bloque ordena por lo que de verdad discrimina dentro de SU fuente:
  *
- *  · Portal y bancos, por descuento contra el mercado de su propia zona.
+ *  · Portal, una por ciudad, y bancos, una por tramo de rebaja. Las que se ven
+ *    juntas van de mayor a menor descuento contra el mercado de su propia zona.
  *  · Remates, por RIESGO JURÍDICO. La base legal de toda subasta en Colombia es
  *    el 70% del avalúo, así que casi todos los avisos sanos dan el mismo 30% y
  *    ordenarlos por descuento sería ordenar por ruido. Lo que los separa es si el
@@ -590,10 +723,7 @@ export function bloqueDeFuente(
   semana: number = semanaISO(),
   tamanos = TAMANOS,
 ): BloqueDestacados {
-  const esRemate = fuente === 'remate';
-  const orden = esRemate ? porRemate : porDescuento;
-  const ventana = [...pool].sort(orden).slice(0, tamanos.poolSemana);
-  const elegidas = rotarSemanal(ventana, semana).slice(0, tamanos.porFuenteTop).sort(orden);
+  const elegidas = elegirDeFuente(fuente, pool, semana, tamanos);
 
   const META: Record<FuenteDestacado, { id: BloqueDestacados['id']; titulo: string; icono: string; criterio: string }> = {
     portal: {
@@ -607,7 +737,8 @@ export function bloqueDeFuente(
       // Fuera «es mercancía en el mercado abierto: se puede llamar y visitar hoy».
       // Llamar «mercancía» a la casa de alguien es frío para lo que se está
       // vendiendo, y la frase explicaba una obviedad del canal.
-      criterio: 'Avisos en portales con el mayor descuento frente a ofertas similares de su zona.',
+      criterio: `Una oportunidad por ciudad, todas al menos ${DESCUENTO_MIN_PORTADA_PORTAL}% por debajo de `
+        + 'ofertas similares de su zona.',
     },
     banco: {
       id: 'bancos',
@@ -710,7 +841,7 @@ export function armarDestacados(pools: PoolsDestacados, opciones: OpcionesDestac
   const desdeMes = inicioDeMes(ahora).getTime();
   const periodo = periodoDe(ahora);
 
-  const portal = (pools.portal ?? []).filter(esInmuebleDestacable).map(sellarInmueble);
+  const portal = (pools.portal ?? []).filter(esAvisoDePortada).map(sellarInmueble);
   const bancos = (pools.bancos ?? []).filter(esInmuebleDestacable).map(sellarInmueble);
   const remates = (pools.remates ?? []).filter(esRemateDestacable).map(sellarRemate);
   const inmuebles = [...portal, ...bancos];

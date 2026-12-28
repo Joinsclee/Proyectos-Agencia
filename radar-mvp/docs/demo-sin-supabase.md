@@ -89,6 +89,35 @@ del producto. Las de portal van por un CDN externo y sí cargan.
 
 ---
 
+## Mirarlo desde cada cuenta, con datos inventados
+
+La demo de arriba entra como Pro y enseña todo abierto. Para **comprobar** el
+producto hace falta lo contrario: verlo como lo ve quien no tiene cuenta, quien la
+tiene gratis y quien ya gastó sus fichas del mes.
+
+```bash
+RADAR_DEMO_DATOS=1 RADAR_DEMO_QUIEN=elegir npm run serve
+```
+
+Sin entrar se mira sin cuenta. Para lo demás se entra con uno de estos correos y
+cualquier contraseña:
+
+| Correo | Qué ve |
+|---|---|
+| `nueva@radar.example` | cuenta gratis recién creada, con la bienvenida pendiente |
+| `gratis@radar.example` | gratis, con 17 de 20 fichas por abrir y una alerta |
+| `sin-cupo@radar.example` | gratis, sin fichas este mes |
+| `pro@radar.example` | Radar Pro de cortesía |
+| `admin@radar.example` | administración |
+
+Los inmuebles, los remates, las hojas de banco y los pagos salen de
+`server/demo/muestra.ts` y son inventados: aquí nunca se lee ni el volcado ni la
+base. La confirmación de un pago se mira en
+`/pago?reference=RADAR-DEMOAPPROVED000000000000`, y lo mismo con `PENDING`,
+`DECLINED`, `ERROR` y `VOIDED` (siempre `DEMO` + el estado, con ceros hasta 24).
+
+---
+
 ## Los datos
 
 Tres ciudades, acotado a propósito: el panel de comparables necesita ~20 avisos

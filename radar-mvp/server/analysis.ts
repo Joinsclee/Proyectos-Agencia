@@ -187,7 +187,7 @@ export async function rentalOnly(
  * este número sube en el MISMO commit. Sin eso, el arreglo solo alcanza a las
  * fichas que nadie ha visitado todavía.
  */
-const VERSION_ANALISIS = 5;
+export const VERSION_ANALISIS = 5;
 
 /** ¿Este análisis guardado se generó con las reglas de ahora? */
 function analisisVigente(ai: unknown): ai is AiResult {

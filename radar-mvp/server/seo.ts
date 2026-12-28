@@ -15,6 +15,7 @@
  */
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { nombreDeCiudad } from './nombres.js';
 
 const log = createLogger('seo');
 
@@ -68,21 +69,6 @@ export interface CiudadSeo {
   nombre: string;
   n: number;
 }
-
-/** «bogota» → «Bogotá». Solo las que se enlazan; el resto se capitaliza y ya. */
-const TILDES: Record<string, string> = {
-  bogota: 'Bogotá', medellin: 'Medellín', cali: 'Cali', barranquilla: 'Barranquilla',
-  cartagena: 'Cartagena', bucaramanga: 'Bucaramanga', cucuta: 'Cúcuta', pereira: 'Pereira',
-  manizales: 'Manizales', ibague: 'Ibagué', villavicencio: 'Villavicencio', neiva: 'Neiva',
-  armenia: 'Armenia', 'santa marta': 'Santa Marta', monteria: 'Montería', pasto: 'Pasto',
-  popayan: 'Popayán', tunja: 'Tunja', sincelejo: 'Sincelejo', valledupar: 'Valledupar',
-  envigado: 'Envigado', itagui: 'Itagüí', bello: 'Bello', soacha: 'Soacha', chia: 'Chía',
-  girardot: 'Girardot', espinal: 'Espinal', palmira: 'Palmira', dosquebradas: 'Dosquebradas',
-  floridablanca: 'Floridablanca', 'florida blanca': 'Floridablanca',
-};
-
-export const nombreDeCiudad = (slug: string): string =>
-  TILDES[slug] ?? slug.replace(/(^|\s)\p{Ll}/gu, (m) => m.toUpperCase());
 
 /** La URL que abre esa combinación en la app. Relativa: sirve en cualquier dominio. */
 export function urlDeCategoria(cat: CategoriaSeo, ciudad?: string): string {

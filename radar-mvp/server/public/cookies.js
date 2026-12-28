@@ -145,19 +145,37 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   };
 
+  /** El aviso va fijo y el panel encima de todo: enfocarlos no puede mover la página. */
+  function enfocar(e) {
+    if (e) e.focus({ preventScroll: true });
+  }
+
   /* ─────────────────────────────── El banner ─────────────────────────────── */
+
+  var vigia = null;
+
+  /**
+   * El aviso comparte la franja de abajo con la barra de pestañas del celular y con el
+   * botón del asistente. Se mide y se reparte: con alturas escritas a mano, el aviso se
+   * metía bajo la barra y el botón se quedaba flotando a media pantalla.
+   */
+  function acomodar() {
+    var aviso = document.getElementById('cookie-banner');
+    if (!aviso) return;
+    var barra = document.querySelector('.tabs-bar');
+    var sobreBarra = !!barra && getComputedStyle(barra).position === 'fixed';
+    aviso.classList.toggle('sobre-barra', sobreBarra);
+    aviso.style.bottom = sobreBarra ? barra.getBoundingClientRect().height + 'px' : '';
+    // La leen `.asis-btn` y `.asis-panel` en styles.css.
+    document.body.style.setProperty('--alto-aviso', aviso.getBoundingClientRect().height + 'px');
+  }
 
   function cerrar() {
     var n = document.getElementById('cookie-banner');
     if (n) n.remove();
-    document.body.classList.remove('con-banner-cookies');
-    document.removeEventListener('keydown', escapar);
-  }
-
-  function escapar(e) {
-    // Escape equivale a «solo lo necesario»: cerrar sin elegir no puede
-    // interpretarse como un sí.
-    if (e.key === 'Escape') decidir(false);
+    if (vigia) vigia.disconnect();
+    vigia = null;
+    document.body.style.removeProperty('--alto-aviso');
   }
 
   function decidir(aceptarTodo) {
@@ -173,6 +191,7 @@
     var n = document.createElement('div');
     n.id = 'cookie-banner';
     n.className = 'cookie-banner';
+    n.tabIndex = -1;
     n.setAttribute('role', 'dialog');
     n.setAttribute('aria-labelledby', 'cookie-banner-tit');
     n.setAttribute('aria-describedby', 'cookie-banner-txt');
@@ -180,35 +199,81 @@
       + '<div class="cookie-caja">'
       + '<div class="cookie-texto">'
       + '<strong id="cookie-banner-tit">Este sitio guarda cosas en tu navegador</strong>'
-      + '<p id="cookie-banner-txt">Lo necesario para mantener tu sesión y tus filtros. '
+      // En el celular se ve el texto corto; el largo queda para el lector de pantalla.
+      + '<p id="cookie-banner-txt"><span class="cookie-largo">Lo necesario para mantener tu sesión y tus filtros. '
       + 'Aparte de eso, solo el <strong>mapa de Google</strong> de las fichas instala cookies de terceros. '
-      + 'No usamos analítica ni publicidad. '
-      + '<a href="/terminos#cookies">Leer la política</a>.</p>'
+      + 'No usamos analítica ni publicidad.</span>'
+      + '<span class="cookie-corto" aria-hidden="true">Solo el mapa de Google instala cookies.</span> '
+      + '<a href="/terminos#cookies">Leer la política</a></p>'
       + '</div>'
       + '<div class="cookie-botones">'
-      + '<button type="button" class="cookie-btn" data-cookie="config">Configurar</button>'
+      + '<button type="button" class="cookie-btn es-texto" data-cookie="config">Configurar</button>'
       + '<button type="button" class="cookie-btn" data-cookie="no">Solo lo necesario</button>'
-      + '<button type="button" class="cookie-btn cookie-si" data-cookie="si">Aceptar todo</button>'
+      + '<button type="button" class="cookie-btn" data-cookie="si">Aceptar todo</button>'
       + '</div></div>';
+    // Escape equivale a «solo lo necesario»: cerrar sin elegir no puede interpretarse
+    // como un sí. Solo desde el propio aviso: cerrar una ficha no es responder a esto.
+    n.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      decidir(false);
+    });
     document.body.appendChild(n);
-    // Se marca el `body` mientras el banner ocupa la franja inferior. El botón
-    // flotante del Asistente vive ahí abajo con un z-index mucho más alto, así
-    // que sin esto se pinta ENCIMA del banner y tapa justo los botones de
-    // aceptar y rechazar. El CSS lo sube mientras dure.
-    document.body.classList.add('con-banner-cookies');
-    document.addEventListener('keydown', escapar);
-    // El foco va al banner para que quien navegue con teclado no tenga que
-    // recorrer la página entera hasta encontrarlo.
-    var primero = n.querySelector('button');
-    if (primero) primero.focus();
+    acomodar();
+    if (window.ResizeObserver) {
+      vigia = new ResizeObserver(acomodar);
+      vigia.observe(n);
+      var barra = document.querySelector('.tabs-bar');
+      if (barra) vigia.observe(barra);
+    }
   }
 
   /* ──────────────────────────── Panel de detalle ──────────────────────────── */
 
-  function pintarPanel() {
+  var ENFOCABLES = 'input:not([disabled]), button';
+  var quienAbrio = null;
+
+  function cerrarPanel() {
+    var panel = document.getElementById('cookie-panel');
+    if (panel) panel.remove();
+    document.removeEventListener('keydown', teclasDelPanel, true);
+  }
+
+  /** De vuelta a quien abrió el panel. Si fue el aviso, ese botón ya es otro. */
+  function devolverFoco() {
+    var aviso = document.getElementById('cookie-banner');
+    if (quienAbrio && quienAbrio.isConnected) enfocar(quienAbrio);
+    else if (aviso) enfocar(aviso.querySelector('[data-cookie="config"]'));
+  }
+
+  function cancelarPanel() {
+    cerrarPanel();
+    // Si aún no había decidido nada, el banner vuelve: cancelar no es decidir.
+    if (!leer()) pintarBanner();
+    devolverFoco();
+  }
+
+  /**
+   * Va en captura y se queda con la tecla: debajo puede haber una ficha abierta, y con
+   * la misma pulsación se cerraría o cambiaría de foto.
+   */
+  function teclasDelPanel(e) {
+    e.stopPropagation();
+    if (e.key === 'Escape') { cancelarPanel(); return; }
+    if (e.key !== 'Tab') return;
+    var panel = document.getElementById('cookie-panel');
+    var todos = panel.querySelectorAll(ENFOCABLES);
+    var primero = todos[0];
+    var ultimo = todos[todos.length - 1];
+    if (panel.contains(document.activeElement) && document.activeElement !== (e.shiftKey ? primero : ultimo)) return;
+    e.preventDefault();
+    enfocar(e.shiftKey ? ultimo : primero);
+  }
+
+  function pintarPanel(quien) {
     cerrar();
-    var previo = document.getElementById('cookie-panel');
-    if (previo) previo.remove();
+    cerrarPanel();
+    quienAbrio = quien;
 
     var d = leer();
     var filas = CATEGORIAS.map(function (c) {
@@ -234,11 +299,11 @@
       + filas
       + '<div class="cookie-panel-pie">'
       + '<button type="button" class="cookie-btn" data-cookie="cerrar-panel">Cancelar</button>'
-      + '<button type="button" class="cookie-btn cookie-si" data-cookie="guardar">Guardar preferencias</button>'
+      + '<button type="button" class="cookie-btn cookie-guardar" data-cookie="guardar">Guardar preferencias</button>'
       + '</div></div>';
     document.body.appendChild(n);
-    var primero = n.querySelector('input:not([disabled),button');
-    (primero || n.querySelector('button')).focus();
+    document.addEventListener('keydown', teclasDelPanel, true);
+    enfocar(n.querySelector(ENFOCABLES));
   }
 
   function guardarDesdePanel() {
@@ -251,8 +316,9 @@
       elecciones[c.id] = !!(caja && caja.checked);
     });
     guardar(elecciones);
-    panel.remove();
+    cerrarPanel();
     aplicar();
+    devolverFoco();
   }
 
   /* ───────────────────────── Efecto sobre la página ───────────────────────── */
@@ -304,15 +370,12 @@
     var accion = b.dataset.cookie;
     if (accion === 'si') decidir(true);
     else if (accion === 'no') decidir(false);
-    else if (accion === 'config') pintarPanel();
+    else if (accion === 'config') pintarPanel(b);
     else if (accion === 'guardar') guardarDesdePanel();
-    else if (accion === 'cerrar-panel') {
-      document.getElementById('cookie-panel').remove();
-      // Si aún no había decidido nada, el banner vuelve: cancelar no es decidir.
-      if (!leer()) pintarBanner();
-    } else if (accion === 'abrir-preferencias') {
+    else if (accion === 'cerrar-panel') cancelarPanel();
+    else if (accion === 'abrir-preferencias') {
       e.preventDefault();
-      pintarPanel();
+      pintarPanel(b);
     }
   });
 
@@ -331,13 +394,17 @@
 
   window.radarCookies = {
     permitido: permitido,
-    abrirPreferencias: pintarPanel,
+    abrirPreferencias: function () { pintarPanel(document.activeElement); },
     aplicar: aplicar,
   };
 
-  // El banner solo la primera vez. `aplicar` corre siempre, porque las fichas se
-  // pintan después de esto y necesitan que el mapa se destape o no.
-  if (!leer()) pintarBanner();
+  // El banner solo la primera vez, y con el foco: quien navega con teclado no tiene que
+  // recorrer la página entera hasta encontrarlo. `aplicar` corre siempre, porque las
+  // fichas se pintan después de esto y necesitan que el mapa se destape o no.
+  if (!leer()) {
+    pintarBanner();
+    enfocar(document.getElementById('cookie-banner'));
+  }
   aplicar();
   vigilarFichasNuevas();
 }());

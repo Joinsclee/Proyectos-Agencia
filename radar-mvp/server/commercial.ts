@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ciudadParaGuardar } from './ciudades-guardadas.js';
 
 export const PLAN_CATALOG = [
   {
@@ -21,7 +22,7 @@ export const PLAN_CATALOG = [
     billingPeriodDays: 30,
     renewalMode: 'manual',
     sandboxDemo: true,
-    description: 'Demo de 30 días para evaluar primero las oportunidades de mayor señal.',
+    description: 'Para evaluar primero las oportunidades de mayor señal.',
     features: [
       'Fichas de oportunidad completas, sin límite mensual',
       'Datos de contacto y fuente original',
@@ -56,6 +57,8 @@ export type SubscriptionAuditEvent = z.infer<typeof SubscriptionAuditEventSchema
 
 const CitySchema = z.string().trim().toLowerCase().min(2).max(80)
   .regex(/^[a-záéíóúüñ0-9 -]+$/i, 'Ciudad inválida');
+/** La ciudad que entra se guarda escrita como en los inmuebles: «Medellín» → «medellin». */
+const CiudadParaGuardarSchema = z.string().transform(ciudadParaGuardar).pipe(CitySchema);
 const PropertyTypeSchema = z.enum([
   '', 'apartment', 'house', 'commercial', 'lot', 'farm', 'office',
   'warehouse', 'parking', 'building', 'vehicle', 'rights',
@@ -88,7 +91,7 @@ export const PropertyTypesSchema = z.union([PropertyTypeSchema, z.array(Property
   });
 
 export const RadarPreferencesSchema = z.object({
-  city: CitySchema,
+  city: CiudadParaGuardarSchema,
   budget: z.union([z.string(), z.number()]).transform(String)
     .refine((value) => value === '' || (/^\d{1,6}$/.test(value) && Number(value) >= 50), 'Presupuesto inválido'),
   type: PropertyTypesSchema,
@@ -99,7 +102,7 @@ export type RadarPreferences = z.infer<typeof RadarPreferencesSchema>;
 
 export const RadarAlertInputSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),
-  city: CitySchema,
+  city: CiudadParaGuardarSchema,
   budget: z.union([z.string(), z.number()]).transform(String)
     .refine((value) => value === '' || (/^\d{1,6}$/.test(value) && Number(value) >= 50), 'Presupuesto inválido'),
   // Varios tipos, como en las preferencias, y con la misma tolerancia al valor
@@ -110,8 +113,17 @@ export const RadarAlertInputSchema = z.object({
 }).strict();
 
 export type RadarAlertInput = z.infer<typeof RadarAlertInputSchema>;
+/**
+ * Una alerta ya guardada, tal como está.
+ *
+ * La ciudad NO se corrige al leer. El proceso que manda los correos lee con este
+ * mismo esquema: corregirla aquí haría que publicar el arreglo despertara de golpe
+ * las alertas viejas, y ese envío lo tiene que decidir una persona. Para eso está
+ * `scripts/corregir-ciudades-guardadas.ts`.
+ */
 export const RadarAlertSchema = RadarAlertInputSchema.extend({
   id: z.string().trim().min(1).max(80),
+  city: CitySchema,
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   lastCheckedAt: z.string().datetime().optional(),

@@ -1,9 +1,16 @@
 'use strict';
 
-const token = localStorage.getItem('radar_token');
 const reference = new URLSearchParams(location.search).get('reference');
-let attempts = 0;
-let timer = null;
+
+// Wompi suele avisar en segundos, así que al principio se pregunta seguido. Pasados
+// veinte se dice que está tardando y se pregunta más espaciado, pero no se deja de
+// preguntar: es justo cuando la persona sigue mirando la pantalla. A los diez minutos
+// se para, porque una pestaña olvidada no tiene que consultar toda la noche.
+const TARDA_MS = 20_000;
+const HASTA_CUANDO_MS = 10 * 60_000;
+const CADA_CUANTO_MS = { alPrincipio: 2_000, siTarda: 5_000 };
+const abiertaDesde = Date.now();
+const lleva = () => Date.now() - abiertaDesde;
 
 const PAYMENT_ICONS = {
   pending: '<span class="payment-spinner"></span>',
@@ -20,66 +27,121 @@ function formatDate(value) {
   });
 }
 
-function render(kind, title, copy, payment) {
-  const icon = document.getElementById('payment-icon');
-  icon.className = `payment-icon ${kind}`;
-  icon.innerHTML = PAYMENT_ICONS[kind] || PAYMENT_ICONS.pending;
-  document.getElementById('payment-title').textContent = title;
-  document.getElementById('payment-copy').textContent = copy;
-  if (payment) {
-    document.getElementById('payment-details').hidden = false;
-    document.getElementById('payment-reference').textContent = payment.reference;
-    if (payment.validUntil) {
-      document.getElementById('payment-validity-row').hidden = false;
-      document.getElementById('payment-validity').textContent = formatDate(payment.validUntil);
-    }
-  }
+const MI_CUENTA = { texto: 'Ir a mi cuenta', href: '/cuenta' };
+
+/** Lo que se dice en cada caso. Sin botón propio, el principal lleva a Mi cuenta. */
+const PANTALLAS = {
+  espera: {
+    icono: 'pending',
+    titulo: 'Confirmando tu pago',
+    texto: 'Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.',
+  },
+  tarda: {
+    icono: 'pending',
+    titulo: 'Confirmando tu pago',
+    texto: 'Está tardando más de lo normal. Puedes ver el estado en Mi cuenta.',
+  },
+  aprobado: {
+    icono: 'success',
+    titulo: 'Radar Pro quedó activo',
+    texto: 'Ya puedes abrir todas las fichas durante 30 días.',
+    boton: { texto: 'Explorar como Pro', href: '/' },
+  },
+  rechazado: {
+    icono: 'error',
+    titulo: 'El pago no pasó',
+    texto: 'Wompi no lo aprobó y no se cobró nada. Puedes intentarlo otra vez.',
+    boton: { texto: 'Intentar de nuevo', href: '/planes' },
+  },
+  anulado: {
+    icono: 'voided',
+    titulo: 'El pago se anuló',
+    texto: 'El acceso que dependía de ese pago quedó cancelado.',
+  },
+  sinSesion: {
+    icono: 'error',
+    titulo: 'Inicia sesión para consultar el pago',
+    texto: 'Solo puede verlo la cuenta que lo hizo.',
+    boton: { texto: 'Ingresar', href: `/login?next=${encodeURIComponent(location.pathname + location.search)}` },
+  },
+  sinReferencia: {
+    icono: 'error',
+    titulo: 'No sabemos qué pago consultar',
+    texto: 'Vuelve a Planes y empieza de nuevo.',
+    boton: { texto: 'Ver planes', href: '/planes' },
+  },
+  deOtraCuenta: {
+    icono: 'error',
+    titulo: 'No encontramos ese pago en tu cuenta',
+    texto: 'Si lo hiciste con otra, ingresa con ella para verlo. No hace falta pagar de nuevo.',
+  },
+  sinRespuesta: {
+    icono: 'error',
+    titulo: 'No pudimos consultar el pago',
+    texto: 'Puede ser tu conexión. Lo seguimos intentando, y también puedes ver el estado en Mi cuenta.',
+  },
+};
+const SEGUN_WOMPI = { APPROVED: 'aprobado', DECLINED: 'rechazado', ERROR: 'rechazado', VOIDED: 'anulado' };
+
+let enPantalla = '';
+
+/**
+ * Pinta la pantalla entera: se puede ir y volver de un fallo de red. Si ya es la que está,
+ * no la toca: la tarjeta es `aria-live`, y reescribirla en cada pregunta haría que un lector
+ * de pantalla la repitiera, además de reiniciar la ruedita.
+ */
+function mostrar(nombre, pago) {
+  if (nombre === enPantalla) return;
+  enPantalla = nombre;
+  const pantalla = PANTALLAS[nombre];
+  const boton = pantalla.boton || MI_CUENTA;
+  const icono = document.getElementById('payment-icon');
+  icono.className = `payment-icon ${pantalla.icono}`;
+  icono.innerHTML = PAYMENT_ICONS[pantalla.icono];
+  document.getElementById('payment-title').textContent = pantalla.titulo;
+  document.getElementById('payment-copy').textContent = pantalla.texto;
+  const principal = document.getElementById('payment-primary');
+  principal.textContent = boton.texto;
+  principal.href = boton.href;
+  // Dos botones seguidos al mismo sitio hacen dudar de cuál es el bueno.
+  document.getElementById('payment-secondary').hidden = boton.href === '/planes';
+  if (!pago) return;
+  document.getElementById('payment-details').hidden = false;
+  document.getElementById('payment-reference').textContent = pago.reference;
+  document.getElementById('payment-validity-row').hidden = !pago.validUntil;
+  document.getElementById('payment-validity').textContent = pago.validUntil ? formatDate(pago.validUntil) : '';
 }
 
-async function refresh() {
-  attempts += 1;
-  const response = await RadarSesion.fetch(`/api/account/payment?reference=${encodeURIComponent(reference)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await response.json();
-  if (!response.ok || !data.ok) throw new Error(data.error || 'No se pudo consultar el pago');
-  const payment = data.payment;
-  if (payment.status === 'APPROVED') {
-    render('success', 'Radar Pro quedó activo', 'Wompi confirmó el pago demo y tu cuenta ya tiene acceso Pro por 30 días.', payment);
-    document.getElementById('payment-help').textContent = 'Esta es una transacción Sandbox: valida el flujo completo sin mover dinero real.';
-    document.getElementById('payment-primary').textContent = 'Explorar como Pro';
-    document.getElementById('payment-primary').href = '/';
-    return;
-  }
-  if (payment.status === 'DECLINED' || payment.status === 'ERROR') {
-    render('error', 'La prueba no fue aprobada', 'Wompi no aprobó esta transacción demo. Puedes volver a intentarlo con los datos de prueba.', payment);
-    document.getElementById('payment-primary').textContent = 'Intentar de nuevo';
-    document.getElementById('payment-primary').href = '/planes';
-    return;
-  }
-  if (payment.status === 'VOIDED') {
-    render('voided', 'La transacción fue anulada', 'El acceso relacionado con esta prueba fue cancelado de forma segura.', payment);
-    return;
-  }
-  render('pending', 'Confirmando la activación', 'El checkout terminó y estamos esperando el webhook firmado de Wompi.', payment);
-  if (attempts < 10) timer = setTimeout(refresh, 2_000);
-  else document.getElementById('payment-help').textContent = 'La confirmación está tardando más de lo normal. Puedes revisar el estado desde Mi cuenta.';
+function preguntarDeNuevo() {
+  if (lleva() >= HASTA_CUANDO_MS) return;
+  setTimeout(consultar, lleva() < TARDA_MS ? CADA_CUANTO_MS.alPrincipio : CADA_CUANTO_MS.siTarda);
 }
 
-if (!token) {
-  render('error', 'Inicia sesión para consultar el pago', 'La referencia está protegida y solo puede verla la cuenta que inició el checkout.');
-  document.getElementById('payment-primary').textContent = 'Ingresar';
-  document.getElementById('payment-primary').href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-} else if (!reference) {
-  render('error', 'Falta la referencia del pago', 'Vuelve a Planes e inicia una nueva prueba de checkout.');
-  document.getElementById('payment-primary').textContent = 'Ver planes';
-  document.getElementById('payment-primary').href = '/planes';
-} else {
-  refresh().catch((error) => {
-    render('error', 'No pudimos confirmar el estado', error.message || 'Intenta nuevamente desde Mi cuenta.');
-  });
+async function consultar() {
+  let respuesta;
+  let datos;
+  try {
+    respuesta = await RadarSesion.fetch(`/api/account/payment?reference=${encodeURIComponent(reference)}`);
+    datos = await respuesta.json();
+  } catch {
+    mostrar('sinRespuesta');
+    preguntarDeNuevo();
+    return;
+  }
+  if (respuesta.status === 401) return mostrar('sinSesion');
+  // La referencia es de otra cuenta o está mal copiada: preguntar otra vez no la arregla.
+  if (respuesta.status === 400 || respuesta.status === 404) return mostrar('deOtraCuenta');
+  if (!respuesta.ok || !datos.ok) {
+    mostrar('sinRespuesta');
+    preguntarDeNuevo();
+    return;
+  }
+  const final = SEGUN_WOMPI[datos.payment.status];
+  if (final) return mostrar(final, datos.payment);
+  mostrar(lleva() < TARDA_MS ? 'espera' : 'tarda', datos.payment);
+  preguntarDeNuevo();
 }
 
-window.addEventListener('pagehide', () => {
-  if (timer) clearTimeout(timer);
-});
+if (!localStorage.getItem('radar_token')) mostrar('sinSesion');
+else if (!reference) mostrar('sinReferencia');
+else consultar();

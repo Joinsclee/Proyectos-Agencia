@@ -15,44 +15,60 @@ function esc(value) {
   }[character]));
 }
 
+const pesos = (valor) => `$${valor.toLocaleString('es-CO')}`;
+
+/** Radar Pro se regala por ahora. Depende de la misma variable que decide si se cobra. */
+const deCortesia = (plan) => plan.code === 'pro' && demoPlanActivation;
+
 /**
  * Lo que cuesta HOY, no lo que costará.
  *
- * Durante el piloto el plan completo se activa sin cobrar, pero la tarjeta
- * enseñaba «$49.900 COP / 30 días» en letra grande y la gratuidad en letra
- * pequeña. Alguien cauteloso lee el precio, asume que hay que pagar y se va
- * antes de registrarse — justo lo contrario de para qué existe un piloto.
- *
- * Cuando la cortesía se apague, esto vuelve a enseñar el precio solo, sin tocar
- * nada: depende de la misma variable que decide si se cobra.
+ * Con «$49.900» en letra grande y la gratuidad en pequeño, alguien cauteloso asume que
+ * hay que pagar y se va antes de registrarse. Tachar el precio tampoco servía: parecía
+ * una rebaja de algo que nunca se ha cobrado.
  */
 function price(plan) {
   if (plan.priceMonthlyCop === 0) return 'Gratis';
-  if (typeof plan.priceMonthlyCop === 'number') {
-    const period = plan.billingPeriodDays ? ` / ${plan.billingPeriodDays} días` : '/mes';
-    const tarifa = `$${plan.priceMonthlyCop.toLocaleString('es-CO')} <small>COP${period}</small>`;
-    if (plan.code === 'pro' && demoPlanActivation) {
-      return `Gratis <small class="plan-price-tachado">antes ${tarifa}</small>`;
-    }
-    return tarifa;
-  }
-  return 'Próximamente';
+  if (typeof plan.priceMonthlyCop !== 'number') return 'Próximamente';
+  if (deCortesia(plan)) return 'Gratis por ahora';
+  const period = plan.billingPeriodDays ? ` / ${plan.billingPeriodDays} días` : '/mes';
+  return `${pesos(plan.priceMonthlyCop)} <small>COP${period}</small>`;
+}
+
+/** Cuánto cuesta hoy y cuánto costará, en letra normal y con la cifra del catálogo. */
+function loQueCostara(plan) {
+  if (!deCortesia(plan)) return '';
+  return `<p class="plan-cortesia">Hoy Radar Pro cuesta $0, sin tarjeta y sin cobros automáticos. Más adelante costará ${
+    pesos(plan.priceMonthlyCop)} por ${plan.billingPeriodDays} días.</p>`;
+}
+
+/** Durante la cortesía no hay etiqueta: ya lo dice el precio. */
+function etiqueta(plan) {
+  if (plan.code !== 'pro' || deCortesia(plan)) return '';
+  return `<span class="plan-badge">${paymentDemoReady ? 'Pago de prueba' : 'Próximamente'}</span>`;
+}
+
+function condiciones(plan) {
+  if (plan.code !== 'pro' || deCortesia(plan)) return '';
+  return `<p class="plan-terms">${paymentDemoReady
+    ? 'Pago único de prueba · renovación manual · no se almacena información de tarjeta.'
+    : 'Activación manual del piloto · sin cobros automáticos · vigencia de 30 días.'}</p>`;
 }
 
 function render(plans) {
   document.getElementById('plans').innerHTML = plans.map((plan) => {
     const current = account?.plan === plan.code;
     const requested = plan.code === 'pro' && account?.subscriptionStatus === 'interested';
-    // Tres caminos posibles para el plan de pago, en este orden: activación de
-    // demostración (regala el acceso, se controla con RADAR_DEMO_PLAN), checkout
-    // Sandbox de Wompi, o dejar constancia del interés.
+    // Tres caminos posibles para el plan de pago, en este orden: la cortesía (regala
+    // el acceso, se controla con RADAR_DEMO_PLAN), el pago de prueba de Wompi, o
+    // dejar constancia del interés.
     // El tercer camino es el que el cliente quiere para salir: «¿hay plan de
     // pago? Próximamente. Va a salir. Genera expectativa» — y de paso deja los
     // datos de quien lo pide. Se dice así, sin rodeos: «avísame» promete algo
     // concreto que el sistema cumple, «solicitar acceso demo» sonaba a trámite.
     const proAction = demoPlanActivation
       ? 'Obtener acceso completo'
-      : paymentDemoReady ? 'Activar demo por 30 días'
+      : paymentDemoReady ? `Activar Radar Pro por ${plan.billingPeriodDays} días`
         : requested ? 'Te avisaremos' : 'Avísame cuando salga';
     const esFree = plan.code === 'free';
     // El plan gratuito no se "compra": se obtiene creando la cuenta. Sin sesión el
@@ -73,18 +89,13 @@ function render(plans) {
         : paymentDemoReady ? 'data-start-checkout' : !requested ? 'data-request-plan' : ''
       : '';
     return `<article class="plan-card ${plan.code === 'pro' ? 'featured' : ''}">
-      ${plan.code === 'pro' ? `<span class="plan-badge">${
-        paymentDemoReady ? 'Wompi Sandbox' : demoPlanActivation ? 'Piloto Pro' : 'Próximamente'
-      }</span>` : ''}
+      ${etiqueta(plan)}
       <h2>${esc(plan.name)}</h2>
       <div class="plan-price">${price(plan)}</div>
+      ${loQueCostara(plan)}
       <p class="plan-description">${esc(plan.description)}</p>
       <ul class="plan-features">${plan.features.map((feature) => `<li>${esc(feature)}</li>`).join('')}</ul>
-      ${plan.code === 'pro' ? `<p class="plan-terms">${paymentDemoReady
-        ? 'Pago único de prueba · renovación manual · no se almacena información de tarjeta.'
-        : demoPlanActivation
-          ? 'Hoy pagas $0. Se activa al instante, sin tarjeta y sin cobros automáticos al terminar.'
-          : 'Activación manual del piloto · sin cobros automáticos · vigencia de 30 días.'}</p>` : ''}
+      ${condiciones(plan)}
       <a class="portal-button ${plan.code === 'free' ? 'secondary' : ''}" href="${href}"
         ${action}
         ${inerte ? 'aria-disabled="true"' : ''}>${esc(label)}</a>
@@ -130,10 +141,10 @@ async function init() {
   }
   const availability = document.getElementById('payment-availability');
   availability.textContent = demoPlanActivation
-    ? 'Acceso completo de cortesía durante el piloto: se activa al instante, sin cobro ni datos de pago, con vigencia de 30 días.'
+    ? 'Acceso completo de cortesía durante el piloto: se activa al instante, sin cobro ni datos de pago.'
     : paymentDemoReady
-      ? 'Checkout de prueba habilitado con Wompi Sandbox. No mueve dinero real y la renovación es manual.'
-      : 'El piloto Pro se activa manualmente. El checkout externo queda reservado para una etapa posterior.';
+      ? 'Pago de prueba con Wompi: no se mueve dinero y la renovación es manual.'
+      : 'Radar Pro se activa a mano por ahora. El pago en línea llegará más adelante.';
   render(plansData.plans || []);
 }
 
@@ -149,7 +160,7 @@ document.addEventListener('click', async (event) => {
   const message = document.getElementById('message');
   message.className = 'message';
   message.textContent = demoButton ? 'Activando tu acceso completo…'
-    : checkoutButton ? 'Preparando un checkout seguro…' : 'Registrando tu solicitud…';
+    : checkoutButton ? 'Preparando el pago…' : 'Registrando tu solicitud…';
 
   const endpoint = demoButton ? '/api/account/activar-demo'
     : checkoutButton ? '/api/account/checkout' : '/api/account/plan-interest';
@@ -170,7 +181,7 @@ document.addEventListener('click', async (event) => {
   }
   if (checkoutButton) {
     message.className = 'message ok';
-    message.textContent = 'Checkout preparado. Te estamos llevando al entorno de pruebas de Wompi.';
+    message.textContent = 'Te llevamos a Wompi para hacer el pago de prueba…';
     submitCheckout(data.checkout);
     return;
   }
@@ -188,7 +199,7 @@ document.addEventListener('click', async (event) => {
     ? (pendiente
       ? 'Listo: tu acceso completo está activo. Te devolvemos a la ficha que estabas viendo…'
       : 'Listo: tu acceso completo está activo. Ya puedes abrir cualquier ficha sin límite.')
-    : 'Solicitud registrada. Te avisaremos cuando el checkout demo esté habilitado.';
+    : 'Solicitud registrada. Te avisaremos cuando se pueda pagar en línea.';
   if (pendiente) {
     // La espera es para que el mensaje se lea; sin ella el salto parece un fallo.
     setTimeout(() => { location.href = '/'; }, 1_200);

@@ -8,9 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  CATEGORIAS_SEO, metaDeUrl, nombreDeCiudad, robotsTxt, urlDeCategoria,
-} from './seo.js';
+import { CATEGORIAS_SEO, metaDeUrl, robotsTxt, urlDeCategoria } from './seo.js';
 
 const meta = (qs: string) => metaDeUrl(new URLSearchParams(qs));
 
@@ -71,14 +69,14 @@ test('SEO: las URLs de las categorías son las que entiende la app', () => {
 });
 
 test('SEO: los nombres de ciudad se escriben con tilde', () => {
-  // El slug de la base va sin tildes porque así se filtra, pero el texto del
-  // enlace lo lee una persona —y es el texto que Google asocia a la URL—.
-  assert.equal(nombreDeCiudad('bogota'), 'Bogotá');
-  assert.equal(nombreDeCiudad('medellin'), 'Medellín');
-  assert.equal(nombreDeCiudad('cucuta'), 'Cúcuta');
-  // Una ciudad que no está en la tabla no se queda en minúsculas.
-  assert.equal(nombreDeCiudad('sopo'), 'Sopo');
-  assert.equal(nombreDeCiudad('santa marta'), 'Santa Marta');
+  // El slug de la base va sin tildes porque así se filtra, pero el título lo lee
+  // una persona, y es el texto que Google asocia a la URL.
+  for (const [slug, nombre] of [
+    ['bogota', 'Bogotá'], ['medellin', 'Medellín'], ['cucuta', 'Cúcuta'], ['sopo', 'Sopó'], ['santa marta', 'Santa Marta'],
+  ]) {
+    const { title } = meta(`tab=remates&type=house&city=${encodeURIComponent(slug!)}`);
+    assert.ok(title.startsWith(`Casas en remate en ${nombre} |`), title);
+  }
 });
 
 test('SEO: robots.txt no deja fuera el sitio ni deja dentro la API', () => {

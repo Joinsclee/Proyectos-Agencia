@@ -20,6 +20,9 @@ const log = createLogger('supabase');
 /** ¿Estamos enseñando el Radar con un volcado local, sin tocar la base? */
 export const MODO_DEMO = env.RADAR_DEMO_DATOS === '1';
 
+/** ¿La demo deja elegir quién mira, con cuentas inventadas? Ver `server/demo/personas.ts`. */
+export const DEMO_ELIGE_QUIEN = MODO_DEMO && env.RADAR_DEMO_QUIEN === 'elegir';
+
 /**
  * El cliente de la demo se construye UNA vez y se comparte, igual que el real.
  *

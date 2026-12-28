@@ -13,3 +13,6 @@ output
 # Ya está fuera de git; esto evita además que una construcción LOCAL lo meta en
 # la imagen. En producción se trae de Postgres al arrancar.
 scripts/demo/datos
+
+# Capturas, respaldos y documentos de trabajo: git los ignora y el servidor no los usa.
+artifacts

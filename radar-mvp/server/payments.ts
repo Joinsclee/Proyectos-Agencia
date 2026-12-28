@@ -56,7 +56,7 @@ export async function createWompiCheckout(
   user: { id: string; email?: string; user_metadata?: Record<string, unknown> | null },
 ) {
   if (!wompiPaymentDemoReady()) {
-    return { ok: false as const, status: 503, error: 'El checkout demo aún no está configurado' };
+    return { ok: false as const, status: 503, error: 'El pago en línea todavía no está disponible' };
   }
 
   const reference = `${RADAR_PAYMENT_REFERENCE_PREFIX}${randomUUID().replaceAll('-', '').toUpperCase()}`;
@@ -74,7 +74,7 @@ export async function createWompiCheckout(
     .select('id, reference, status, amount_in_cents, currency, transaction_id, payment_method_type, created_at, updated_at, paid_at, valid_until')
     .single();
   if (error || !data) {
-    return { ok: false as const, status: 500, error: 'No se pudo preparar el pago demo' };
+    return { ok: false as const, status: 500, error: 'No se pudo preparar el pago. Inténtalo otra vez.' };
   }
 
   const redirect = new URL('/pago', env.APP_BASE_URL);
@@ -118,7 +118,7 @@ export async function getWompiPayment(userId: string, referenceInput: unknown) {
 
 export async function processWompiEvent(input: unknown, headerChecksum?: string) {
   if (!wompiPaymentDemoReady()) {
-    return { ok: false as const, status: 503, error: 'Wompi Sandbox no está configurado' };
+    return { ok: false as const, status: 503, error: 'Los pagos de prueba de Wompi no están configurados' };
   }
   const verified = verifyWompiEvent(input, env.WOMPI_EVENTS_SECRET!, headerChecksum);
   if (!verified.ok) return { ok: false as const, status: 401, error: verified.error };
@@ -131,7 +131,7 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
     transaction.amount_in_cents !== RADAR_PRO_AMOUNT_IN_CENTS
     || transaction.currency !== WOMPI_CURRENCY
   ) {
-    return { ok: false as const, status: 400, error: 'El evento no corresponde al producto Radar Pro demo' };
+    return { ok: false as const, status: 400, error: 'El evento no corresponde al producto Radar Pro' };
   }
 
   const { data, error } = await supabase.rpc('apply_wompi_payment_event', {

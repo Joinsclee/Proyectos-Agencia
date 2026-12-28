@@ -16,7 +16,7 @@
  * escribe nada. Lo que se guarde en la demo vive en memoria y se pierde al
  * reiniciar, que para enseñar el producto sobra.
  */
-import { MODO_DEMO } from '../../lib/supabase.js';
+import { DEMO_ELIGE_QUIEN, MODO_DEMO } from '../../lib/supabase.js';
 import type { AuthUser } from '../favorites.js';
 
 /** El token que reparte el login de la demo. No es un JWT ni lo finge. */
@@ -52,6 +52,9 @@ function usuarioDemo(): AuthUser {
  */
 export function usuarioDeDemo(_token: string | null): AuthUser | null {
   if (!MODO_DEMO) return null;
+  // Cuando la demo deja elegir quién mira no hay atajo: el token sigue el camino
+  // de una cuenta real y, sin token, se mira sin cuenta.
+  if (DEMO_ELIGE_QUIEN) return null;
   // Ni token hace falta. En la demo NO hay inicio de sesión: quien entra ve la
   // aplicación completa desde el primer clic. Pedir que alguien se registre
   // —aunque la contraseña dé igual— es fricción en mitad de una presentación, y
