@@ -22,7 +22,9 @@ import {
   alertasQueCubre,
   entitledPlanFromMetadata,
   isAdminMetadata,
+  esDePago,
   maxAlertsForPlan,
+  puedeRenovar,
   readAlerts,
   readDeliveryHistory,
   readSubscriptionAudit,
@@ -70,9 +72,10 @@ function publicAccount(user: CuentaCruda) {
       && Number.isFinite(Date.parse(metadata.subscription_valid_until))
       ? metadata.subscription_valid_until
       : null,
-    subscriptionSource: ['wompi_sandbox', 'admin', 'demo'].includes(String(metadata.subscription_source))
-      ? (metadata.subscription_source as 'wompi_sandbox' | 'admin' | 'demo')
+    subscriptionSource: ['wompi', 'wompi_sandbox', 'admin', 'demo'].includes(String(metadata.subscription_source))
+      ? (metadata.subscription_source as 'wompi' | 'wompi_sandbox' | 'admin' | 'demo')
       : null,
+    puedeRenovar: puedeRenovar(metadata),
     role: isAdminMetadata(metadata) ? 'admin' : 'user',
     preferences: RadarPreferencesSchema.safeParse(metadata.radar_preferences).success
       ? metadata.radar_preferences
@@ -120,11 +123,11 @@ async function adminUser(userId: string) {
  * negocio tiene que acordarse de dónde vive cada campo, y un campo de permiso no
  * puede acabar por descuido en la bolsa que el usuario reescribe.
  */
-function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata) {
+function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata | Promise<Metadata>) {
   return enFila(userId, async () => {
     const user = await adminUser(userId);
     const antes = metadatosDeCuenta(user) as Metadata;
-    const despues = updater(structuredClone(antes));
+    const despues = await updater(structuredClone(antes));
     exigirQueQuepa(antes, despues);
     const { userMetadata, appMetadata } = separarMetadatos(antes, despues);
     if (!Object.keys({ ...userMetadata, ...appMetadata }).length) return publicAccount(user);
@@ -227,7 +230,7 @@ export async function gastarReporte(userId: string, id: string): Promise<Resulta
  * Concede el plan de pago sin cobrar, para poder enseñar el producto completo
  * mientras la pasarela no está operativa.
  *
- * Queda marcado con `subscription_source: 'demo'`, distinto de `wompi_sandbox` y
+ * Queda marcado con `subscription_source: 'demo'`, distinto de lo pagado y
  * de `admin`: así una consulta puede separar en cualquier momento quién pagó de
  * quién entró por la puerta abierta, y el evento queda en el historial que el
  * propio usuario ve en `/cuenta`.
@@ -621,80 +624,65 @@ export async function updateAdminSubscription(
   return { ok: true as const, account, event: auditEvent };
 }
 
+/** El último pago aprobado que sigue vigente, con todos los anteriores ya sumados. */
+export interface PagoVigente { reference: string; transactionId: string | null; validUntil: string }
+
+/**
+ * Deja la cuenta como dicen sus pagos.
+ *
+ * `leerVigente` se llama con el turno de la cuenta ya tomado: leído antes, dos pagos seguidos
+ * podían escribirse al revés y ganar el que dura menos.
+ */
 export async function applyWompiSubscription(
   userId: string,
-  input: {
-    status: 'APPROVED' | 'VOIDED';
-    reference: string;
-    transactionId: string;
-    validUntil: string | null;
-    eventAt: string;
-  },
+  evento: { status: 'APPROVED' | 'VOIDED'; reference: string; transactionId: string; eventAt: string; dePrueba: boolean },
+  leerVigente: () => Promise<PagoVigente | null>,
 ) {
-  return updateMetadata(userId, (metadata) => {
-    const history = readSubscriptionAudit(metadata);
-    const existingEvent = history.find((event) =>
-      event.source === 'wompi_sandbox'
-      && event.providerReference === input.reference
-      && event.providerTransactionId === input.transactionId
-      && event.toStatus === (input.status === 'APPROVED' ? 'active' : 'canceled'));
+  return updateMetadata(userId, async (metadata) => {
+    const vigente = await leerVigente();
+    // Sin nada pagado por delante solo se quita lo que se pagó: ni la cortesía ni lo que dio un administrador.
+    if (!vigente && (evento.status === 'APPROVED' || !esDePago(metadata.subscription_source))) return metadata;
 
-    if (input.status === 'VOIDED' && metadata.subscription_payment_reference !== input.reference) {
-      return metadata;
-    }
-    const currentValidUntil = Date.parse(String(metadata.subscription_valid_until ?? ''));
-    const incomingValidUntil = Date.parse(String(input.validUntil ?? ''));
+    const history = readSubscriptionAudit(metadata);
+    const pago = evento.dePrueba ? 'Pago de prueba' : 'Pago';
+    const note = evento.status === 'APPROVED' ? `${pago} confirmado por Wompi`
+      : vigente ? `${pago} anulado por Wompi. Sigue vigente otro` : `${pago} anulado por Wompi`;
+    const anotado = history.some((event) => (
+      event.providerReference === evento.reference && event.providerTransactionId === evento.transactionId && event.note === note
+    ));
+    const toStatus = vigente ? 'active' : 'canceled';
     if (
-      input.status === 'APPROVED'
-      && metadata.subscription_source === 'wompi_sandbox'
-      && metadata.subscription_payment_reference !== input.reference
-      && Number.isFinite(currentValidUntil)
-      && Number.isFinite(incomingValidUntil)
-      && currentValidUntil >= incomingValidUntil
-    ) {
-      return metadata;
-    }
-    if (
-      input.status === 'APPROVED'
-      && metadata.subscription_status === 'active'
-      && metadata.subscription_payment_reference === input.reference
-      && metadata.subscription_transaction_id === input.transactionId
-      && existingEvent
-    ) {
-      return metadata;
-    }
+      anotado && metadata.subscription_status === toStatus
+      && (!vigente || Date.parse(String(metadata.subscription_valid_until)) === Date.parse(vigente.validUntil))
+    ) return metadata;
 
     const fromStatus = subscriptionStatusFromMetadata(metadata);
-    const toStatus = input.status === 'APPROVED' ? 'active' : 'canceled';
     const now = new Date().toISOString();
+    const source = evento.dePrueba ? 'wompi_sandbox' : 'wompi';
     metadata.subscription_status = toStatus;
-    metadata.plan = toStatus === 'active' ? 'pro' : 'free';
+    metadata.plan = vigente ? 'pro' : 'free';
     metadata.subscription_updated_at = now;
-    metadata.subscription_source = 'wompi_sandbox';
-    metadata.subscription_payment_reference = input.reference;
-    metadata.subscription_transaction_id = input.transactionId;
-    if (input.validUntil) metadata.subscription_valid_until = input.validUntil;
-    if (!existingEvent) {
+    metadata.subscription_source = source;
+    if (vigente) {
+      metadata.subscription_payment_reference = vigente.reference;
+      metadata.subscription_transaction_id = vigente.transactionId;
+      metadata.subscription_valid_until = vigente.validUntil;
+    }
+    if (!anotado) {
       const event: SubscriptionAuditEvent = {
         id: randomUUID(),
-        at: input.eventAt,
+        at: evento.eventAt,
         fromStatus,
         toStatus,
-        source: 'wompi_sandbox',
-        providerReference: input.reference,
-        providerTransactionId: input.transactionId,
-        note: input.status === 'APPROVED'
-          ? 'Pago de prueba confirmado por Wompi'
-          : 'Pago de prueba anulado por Wompi',
+        source,
+        providerReference: evento.reference,
+        providerTransactionId: evento.transactionId,
+        note,
       };
       metadata.subscription_audit = [event, ...history].slice(0, 50);
     }
     if (metadata.plan_interest && typeof metadata.plan_interest === 'object') {
-      metadata.plan_interest = {
-        ...metadata.plan_interest,
-        status: toStatus === 'active' ? 'converted' : 'closed',
-        updatedAt: now,
-      };
+      metadata.plan_interest = { ...metadata.plan_interest, status: vigente ? 'converted' : 'closed', updatedAt: now };
     }
     return metadata;
   });

@@ -28,7 +28,7 @@ test('la diferencia se dice con palabras, y lo caro no se llama oportunidad', ()
 // ─────────────────────────────  la confirmación del pago  ─────────────────────────────
 
 const REFERENCIA = 'RADAR-DEMOAPPROVED000000000000';
-const abrirPago = (estado: string | null, opciones: { token?: string | null; direccion?: string; status?: number } = {}) => abrirPagina({
+const abrirPago = (estado: string | null, opciones: { token?: string | null; direccion?: string; status?: number; sandbox?: boolean } = {}) => abrirPagina({
   html: 'pago.html',
   guiones: ['pago.js'],
   token: opciones.token === undefined ? 'una-sesion' : opciones.token,
@@ -37,7 +37,7 @@ const abrirPago = (estado: string | null, opciones: { token?: string | null; dir
     status: opciones.status ?? 200,
     cuerpo: opciones.status
       ? { ok: false, error: 'No autorizado' }
-      : { ok: true, payment: { reference: REFERENCIA, status: estado, validUntil: null } },
+      : { ok: true, payment: { reference: REFERENCIA, status: estado, validUntil: null, sandbox: opciones.sandbox ?? false } },
   }),
 });
 type Pago = Awaited<ReturnType<typeof abrirPago>>;
@@ -59,7 +59,14 @@ test('pago: cada estado de Wompi se dice con su título y su texto', async () =>
 test('pago: antes de contestar el servidor, la página ya dice que está confirmando', async () => {
   const html = textoDe(await leerPublico('pago.html'));
   assert.match(html, /Confirmando tu pago Wompi nos avisa en unos segundos\. Puedes dejar esta página abierta\./);
-  assert.match(html, /Pago de prueba: no se mueve dinero/);
+});
+
+test('pago: solo dice que no se mueve dinero cuando de verdad no se mueve', async () => {
+  // Estaba fijo en la página: con el cobro real encendido se lo habría dicho a quien acababa de pagar.
+  assert.match(textoDe(await leerPublico('pago.html')), /Pago de prueba: no se mueve dinero/);
+  assert.equal((await abrirPago('APPROVED', { sandbox: true })).el('payment-sandbox').hidden, false);
+  assert.equal((await abrirPago('APPROVED')).el('payment-sandbox').hidden, true);
+  assert.equal((await abrirPago(null, { token: null })).el('payment-sandbox').hidden, true);
 });
 
 test('pago: a los veinte segundos avisa de que tarda, y sigue preguntando', async () => {
@@ -158,10 +165,14 @@ test('pago: mientras nada cambia, la pantalla no se vuelve a escribir', async ()
 
 // ─────────────────────────────  los planes  ─────────────────────────────
 
-const abrirPlanes = (config: { demoPlanActivation?: boolean; paymentDemoReady?: boolean }) => abrirPagina({
+interface ConfigDePlanes { demoPlanActivation?: boolean; paymentReady?: boolean; paymentSandbox?: boolean }
+const abrirPlanes = (config: ConfigDePlanes, cuenta?: Record<string, unknown>) => abrirPagina({
   html: 'planes.html',
   guiones: ['planes.js'],
-  responder: (ruta) => ({ cuerpo: ruta === '/api/config' ? config : { plans: PLAN_CATALOG } }),
+  token: cuenta ? 'una-sesion' : null,
+  responder: (ruta) => ({
+    cuerpo: ruta === '/api/config' ? config : ruta === '/api/account' ? { ok: true, account: cuenta } : { plans: PLAN_CATALOG },
+  }),
 });
 const tarjetaPro = (html: string) => html.slice(html.indexOf('plan-card featured'));
 
@@ -176,12 +187,36 @@ test('planes: durante la cortesía dice cuánto cuesta hoy y cuánto costará, s
 
 test('planes: fuera de la cortesía, el precio y una etiqueta que se entiende', async () => {
   for (const [config, etiqueta] of [
-    [{ paymentDemoReady: true }, 'Pago de prueba'], [{}, 'Próximamente'],
+    [{ paymentReady: true, paymentSandbox: true }, 'Pago de prueba'], [{ paymentReady: true, paymentSandbox: false }, ''], [{}, 'Próximamente'],
   ] as const) {
     const pro = tarjetaPro((await abrirPlanes(config)).el('plans').innerHTML);
     assert.equal(textoDe(/<span class="plan-badge">[\s\S]*?<\/span>/.exec(pro)?.[0] ?? ''), etiqueta);
     assert.match(textoDe(pro), /\$49\.900 COP \/ 30 días/);
   }
+});
+
+test('planes: cuando se cobra de verdad, nada en la página habla de pruebas', async () => {
+  const pagina = await abrirPlanes({ paymentReady: true, paymentSandbox: false }, { plan: 'free', subscriptionStatus: 'none' });
+  const todo = `${textoDe(pagina.el('plans').innerHTML)} ${pagina.el('payment-availability').textContent}`;
+  assert.doesNotMatch(todo, /prueba|piloto|próximamente/i);
+  assert.match(tarjetaPro(pagina.el('plans').innerHTML), /data-start-checkout/);
+  assert.match(todo, /sin cobros automáticos/);
+});
+
+test('planes: quien ya es Pro puede renovar en la última semana, y antes no se le ofrece pagar otra vez', async () => {
+  const pro = { plan: 'pro', subscriptionStatus: 'active', subscriptionSource: 'wompi' };
+  const botonDe = async (cuenta: Record<string, unknown>, config: ConfigDePlanes = { paymentReady: true }) =>
+    /<a class="portal-button[\s\S]*?<\/a>/.exec(tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML))?.[0] ?? '';
+
+  const renovar = await botonDe({ ...pro, puedeRenovar: true });
+  assert.equal(textoDe(renovar), 'Renovar por 30 días más');
+  assert.match(renovar, /data-start-checkout/);
+  assert.doesNotMatch(renovar, /aria-disabled/);
+
+  const recienPagado = await botonDe({ ...pro, puedeRenovar: false });
+  assert.equal(textoDe(recienPagado), 'Plan actual');
+  assert.match(recienPagado, /aria-disabled="true"/);
+  assert.equal(textoDe(await botonDe({ ...pro, puedeRenovar: true }, {})), 'Plan actual', 'sin cobro abierto no hay cómo renovar');
 });
 
 // ─────────────────────────────  tu cuenta  ─────────────────────────────

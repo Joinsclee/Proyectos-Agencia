@@ -21,7 +21,6 @@ export const PLAN_CATALOG = [
     priceMonthlyCop: 49_900,
     billingPeriodDays: 30,
     renewalMode: 'manual',
-    sandboxDemo: true,
     description: 'Para evaluar primero las oportunidades de mayor señal.',
     features: [
       'Fichas de oportunidad completas, sin límite mensual',
@@ -46,7 +45,7 @@ export const SubscriptionAuditEventSchema = z.object({
   actorUserId: z.string().uuid().optional(),
   fromStatus: z.enum(['none', 'interested', 'trialing', 'active', 'past_due', 'canceled']),
   toStatus: z.enum(['none', 'trialing', 'active', 'past_due', 'canceled']),
-  source: z.enum(['admin', 'wompi_sandbox']),
+  source: z.enum(['admin', 'wompi', 'wompi_sandbox']),
   note: z.string().trim().max(500).optional(),
   providerReference: z.string().trim().max(100).optional(),
   providerTransactionId: z.string().trim().max(200).optional(),
@@ -211,12 +210,27 @@ export function commercialPlanFromMetadata(metadata: Record<string, unknown> | n
   return value === 'suscrito' || value === 'pro' || value === 'premium' ? 'pro' : 'free';
 }
 
+/** ¿Lo pagó la persona, con dinero real o de prueba? Lo pagado es lo único que caduca. */
+export const esDePago = (origen: unknown): origen is 'wompi' | 'wompi_sandbox' => (
+  origen === 'wompi' || origen === 'wompi_sandbox'
+);
+
+/** Cuántos días antes de que termine se puede pagar el siguiente. */
+export const DIAS_PARA_RENOVAR = 7;
+
+/** ¿Le queda poco a lo que pagó? Antes no se le ofrece: casi siempre sería pagar dos veces sin querer. */
+export function puedeRenovar(metadata: Record<string, unknown> | null | undefined, now = new Date()): boolean {
+  if (!esDePago(metadata?.subscription_source) || subscriptionStatusFromMetadata(metadata, now) !== 'active') return false;
+  const leQueda = Date.parse(String(metadata?.subscription_valid_until ?? '')) - now.getTime();
+  return leQueda <= DIAS_PARA_RENOVAR * 86_400_000;
+}
+
 export function subscriptionStatusFromMetadata(
   metadata: Record<string, unknown> | null | undefined,
   now = new Date(),
 ): SubscriptionStatus {
   const value = String(metadata?.subscription_status ?? '').toLowerCase();
-  if (['trialing', 'active'].includes(value) && metadata?.subscription_source === 'wompi_sandbox') {
+  if (['trialing', 'active'].includes(value) && esDePago(metadata?.subscription_source)) {
     const validUntil = Date.parse(String(metadata.subscription_valid_until ?? ''));
     if (Number.isFinite(validUntil) && validUntil <= now.getTime()) return 'past_due';
   }

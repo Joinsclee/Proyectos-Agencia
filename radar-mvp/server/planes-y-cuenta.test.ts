@@ -149,6 +149,21 @@ test('la cuenta dice qué alertas no salen porque el plan no las cubre', async (
   assert.match(pasto, /Tu plan no la cubre/);
 });
 
+test('mi cuenta: a quien se le acaba lo pagado se le dice, y se le lleva a renovar', async () => {
+  const pagado = { subscriptionSource: 'wompi', subscriptionValidUntil: '2027-01-31T15:00:00Z' };
+  const plan = async (cambios: Record<string, unknown>) => {
+    const p = await abrirCuenta({ '/api/account': () => laCuenta({ ...pagado, ...cambios }) });
+    return ['subscription-status', 'plan-copy', 'plan-link'].map((id) => p.el(id).textContent);
+  };
+
+  assert.deepEqual(await plan({ plan: 'free', subscriptionStatus: 'past_due' }),
+    ['Terminada', 'Se acabaron los 30 días que pagaste. Tus guardados siguen aquí.', 'Renovar Radar Pro']);
+  assert.equal((await plan({ plan: 'pro', subscriptionStatus: 'active', puedeRenovar: true }))[2], 'Renovar Radar Pro');
+  assert.equal((await plan({ plan: 'pro', subscriptionStatus: 'active', puedeRenovar: false }))[2], 'Ver planes');
+  // Un pago pendiente que lleva una persona sigue diciendo lo de siempre.
+  assert.equal((await plan({ plan: 'free', subscriptionStatus: 'past_due', subscriptionSource: 'admin' }))[0], 'Pago pendiente');
+});
+
 for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS)) {
   test(`mi cuenta: si al eliminar una alerta ${cual}, se dice y se puede volver a pulsar`, async () => {
     const p = await abrirCuenta({ '/api/account/alerts/cali': contesta, ...(renovacion ? { '/api/auth/refresh': renovacion } : {}) });

@@ -77,6 +77,16 @@ test('una variable obligatoria vacía SÍ impide arrancar', () => {
   assert.match(r.salida, /incompleta/);
 });
 
+test('las llaves de Wompi pueden ser de prueba o de producción, pero no mezcladas', () => {
+  const llaves = (publica: string, resto: string) => importarEnvCon({
+    WOMPI_PUBLIC_KEY: `pub_${publica}_x`, WOMPI_INTEGRITY_SECRET: `${resto}_integrity_x`, WOMPI_EVENTS_SECRET: `${resto}_events_x`,
+  });
+  assert.equal(llaves('test', 'test').ok, true);
+  assert.equal(llaves('prod', 'prod').ok, true, 'con llaves reales el servidor no arrancaba');
+  // Se cobraría con dinero real y los avisos se rechazarían todos: pagado y sin plan.
+  assert.match(llaves('prod', 'test').salida, /mezclan pruebas y producción/);
+});
+
 test('una variable opcional con valor inválido SÍ impide arrancar', () => {
   // Vacía significa «todavía no»; mal escrita significa que alguien se
   // equivocó, y eso hay que decirlo en el arranque y no en el primer envío.

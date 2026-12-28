@@ -13,7 +13,7 @@ depender de memoria o improvisación.
 | `radar-cron` | Scrapers, motor CRECE y alertas programadas | EasyPanel |
 | Supabase | PostgreSQL, Auth y Storage | Supabase |
 | Resend | Correo transaccional | Resend |
-| Wompi Sandbox | Checkout y eventos de pago de prueba | Wompi |
+| Wompi | Cobro de Radar Pro y avisos de pago, de prueba o reales según las llaves | Wompi |
 | GitHub Actions | Calidad en PR y smoke diario de producción | GitHub |
 
 El trabajo `alertas` de `radar_cron_jobs` debe permanecer deshabilitado hasta que
@@ -193,14 +193,19 @@ npx tsx scripts/migrar-privilegios-app-metadata.ts --aplicar  # escribe
 Es idempotente. Al terminar debe reportar `0 errores`, y una segunda corrida debe
 decir que todas las cuentas ya estaban migradas.
 
-Si el cambio incluye Wompi, antes de desplegar:
+Para encender el cobro con Wompi, primero con llaves de prueba y después con las reales:
 
-1. Aplicar `supabase/migrations/20260725000002_wompi_demo_payments.sql`.
-2. Configurar en `radar` las llaves de prueba `WOMPI_PUBLIC_KEY`,
-   `WOMPI_INTEGRITY_SECRET` y `WOMPI_EVENTS_SECRET`.
-3. Mantener fuera de `radar-cron` las llaves de pago: ese servicio no las usa.
-4. Registrar en Wompi la URL
-   `https://joinsclee-radar.juno8i.easypanel.host/api/payments/wompi/events`.
+1. Aplicar `supabase/migrations/20261228000001_cobrar_con_wompi.sql`. Sin ella, la base
+   rechaza los pagos reales y renovar antes de tiempo pierde los días que quedaban.
+2. En el panel de Wompi, registrar como URL de eventos
+   `https://<dominio de la web>/api/payments/wompi/events`. Wompi tiene una para pruebas y
+   otra para producción: hay que ponerla en las dos.
+3. Configurar en `radar` las tres llaves del mismo entorno: `WOMPI_PUBLIC_KEY`,
+   `WOMPI_INTEGRITY_SECRET` y `WOMPI_EVENTS_SECRET`. Mezcladas, la web no arranca.
+4. Mantener fuera de `radar-cron` las llaves de pago: ese servicio no las usa.
+5. Poner `RADAR_DEMO_PLAN=0`. Mientras valga `1`, Radar Pro se regala y no se cobra.
+6. Con las llaves de prueba, pagar una vez con la tarjeta de prueba de Wompi y comprobar que
+   la cuenta queda en Radar Pro. Con las reales, repetirlo con un pago de verdad y anularlo.
 
 ## 4. Verificación posterior
 
@@ -224,7 +229,8 @@ Resultados esperados:
 - `/ready`: `200`, `ok: true`, estado `ready` y `catalogo: "accesible"`. Los otros dos
   valores, `vacío` y `no responde`, significan que la web abre pero sin fichas.
 - `/api/config`: Supabase público válido, estado del correo y
-  `paymentDemoReady: true` cuando Wompi Sandbox esté habilitado.
+  `paymentReady: true` cuando se puede pagar. `paymentSandbox: true` significa que es con
+  dinero de mentira: con el cobro real encendido tiene que ser `false`.
 - E2E: ningún fallo. Uno está en pausa por decisión del cliente.
 - Sin incremento sostenido de respuestas `500` en los logs.
 
@@ -376,7 +382,6 @@ Secretos a controlar:
   CRECE · webhook» de n8n. El guion reutiliza la credencial que encuentra, no la cambia
 - `WOMPI_INTEGRITY_SECRET`
 - `WOMPI_EVENTS_SECRET`
-- `WOMPI_PRIVATE_KEY` si se habilitan consultas servidor-servidor
 - credenciales de scrapers autenticados
 - claves de proveedores externos
 

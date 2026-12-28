@@ -100,7 +100,7 @@ import {
   createWompiCheckout,
   getWompiPayment,
   processWompiEvent,
-  wompiPaymentDemoReady,
+  estadoDelCobro,
 } from './payments.js';
 
 const log = createLogger('server');
@@ -1369,7 +1369,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // tenerlo. Más aún delante de un cliente.
         // Con las cuentas inventadas la pantalla tiene que verse como en la web.
         modoDemo: MODO_DEMO && !DEMO_ELIGE_QUIEN,
-        paymentDemoReady: wompiPaymentDemoReady(),
+        ...estadoDelCobro(),
         // Sin URL no hay botón. Ver `RADAR_COMUNIDAD_URL` en lib/env.ts.
         comunidadUrl: env.RADAR_COMUNIDAD_URL ?? null,
         // Sin contacto no hay enlace de ayuda. Ver `RADAR_AYUDA_URL` en lib/env.ts.

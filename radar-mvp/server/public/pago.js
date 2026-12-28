@@ -106,6 +106,7 @@ function mostrar(nombre, pago) {
   // Dos botones seguidos al mismo sitio hacen dudar de cuál es el bueno.
   document.getElementById('payment-secondary').hidden = boton.href === '/planes';
   if (!pago) return;
+  document.getElementById('payment-sandbox').hidden = pago.sandbox !== true;
   document.getElementById('payment-details').hidden = false;
   document.getElementById('payment-reference').textContent = pago.reference;
   document.getElementById('payment-validity-row').hidden = !pago.validUntil;

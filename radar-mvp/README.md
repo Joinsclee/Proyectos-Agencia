@@ -38,9 +38,7 @@ cp .env.example .env
 # Editar y completar:
 #   FIRECRAWL_API_KEY=fc-...     (obtener en firecrawl.dev)
 #   SUPABASE_SERVICE_ROLE_KEY=... (Supabase Dashboard → Settings → API)
-#   WOMPI_PUBLIC_KEY=pub_test_...  (solo para el checkout demo Sandbox)
-#   WOMPI_INTEGRITY_SECRET=test_integrity_...
-#   WOMPI_EVENTS_SECRET=test_events_...
+#   WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET y WOMPI_EVENTS_SECRET (para cobrar)
 ```
 
 ## Aplicar schema en Supabase
@@ -55,10 +53,9 @@ La migración histórica sigue aquí por referencia:
 
 Verifica que aparezcan: tabla `inmuebles`, `precios_mercado`, `scraping_logs` + vistas `oportunidades_publicas` y `oportunidades_stats`.
 
-Para la demo comercial, aplica además
-[`supabase/migrations/20260725000002_wompi_demo_payments.sql`](supabase/migrations/20260725000002_wompi_demo_payments.sql).
-El frontend muestra la oferta, pero solo habilita el checkout cuando las tres
-llaves Sandbox están configuradas; nunca usa credenciales de producción.
+Para cobrar con Wompi hacen falta sus tres llaves, todas de prueba o todas de
+producción: ver «encender el cobro» en
+[el runbook](docs/PRODUCTION_RUNBOOK.md#3-despliegue-en-easypanel).
 
 ## Comandos
 

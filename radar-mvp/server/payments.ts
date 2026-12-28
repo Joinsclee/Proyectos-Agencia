@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { env } from '../lib/env.js';
 import { supabase } from '../lib/supabase.js';
-import { applyWompiSubscription } from './account.js';
+import { applyWompiSubscription, getAccount, type PagoVigente } from './account.js';
+import { DIAS_PARA_RENOVAR } from './commercial.js';
 import {
   RADAR_PAYMENT_REFERENCE_PREFIX,
   RADAR_PRO_ACCESS_DAYS,
@@ -10,7 +11,10 @@ import {
   WOMPI_CHECKOUT_URL,
   WOMPI_CURRENCY,
   createWompiCheckoutFields,
+  entornoDeLaLlave,
+  momentoDelEvento,
   verifyWompiEvent,
+  type EntornoDeWompi,
   type WompiPaymentStatus,
 } from './wompi.js';
 
@@ -21,6 +25,7 @@ const PaymentReferenceSchema = z.string()
 type PaymentRow = {
   id: string;
   reference: string;
+  environment: EntornoDeWompi;
   status: WompiPaymentStatus;
   amount_in_cents: number;
   currency: string;
@@ -32,14 +37,26 @@ type PaymentRow = {
   valid_until: string | null;
 };
 
-export function wompiPaymentDemoReady(): boolean {
-  return Boolean(env.WOMPI_PUBLIC_KEY && env.WOMPI_INTEGRITY_SECRET && env.WOMPI_EVENTS_SECRET);
+const COLUMNAS = 'id, reference, environment, status, amount_in_cents, currency, transaction_id, payment_method_type, created_at, updated_at, paid_at, valid_until';
+
+/** Las llaves con las que se cobra. Si falta alguna no se cobra: ni a medias ni de prueba. */
+function llavesDeWompi() {
+  const { WOMPI_PUBLIC_KEY: publicKey, WOMPI_INTEGRITY_SECRET: integritySecret, WOMPI_EVENTS_SECRET: eventsSecret } = env;
+  if (!publicKey || !integritySecret || !eventsSecret) return null;
+  return { publicKey, integritySecret, eventsSecret, entorno: entornoDeLaLlave(publicKey) };
+}
+
+/** Lo que la página de planes necesita saber: si se puede pagar y si es de mentira. */
+export function estadoDelCobro(): { paymentReady: boolean; paymentSandbox: boolean } {
+  const llaves = llavesDeWompi();
+  return { paymentReady: !!llaves, paymentSandbox: llaves?.entorno === 'test' };
 }
 
 function publicPayment(row: PaymentRow) {
   return {
     id: row.id,
     reference: row.reference,
+    sandbox: row.environment === 'test',
     status: row.status,
     amountInCents: row.amount_in_cents,
     currency: row.currency,
@@ -55,8 +72,16 @@ function publicPayment(row: PaymentRow) {
 export async function createWompiCheckout(
   user: { id: string; email?: string; user_metadata?: Record<string, unknown> | null },
 ) {
-  if (!wompiPaymentDemoReady()) {
+  const llaves = llavesDeWompi();
+  if (!llaves) {
     return { ok: false as const, status: 503, error: 'El pago en línea todavía no está disponible' };
+  }
+  const cuenta = await getAccount(user.id);
+  if (cuenta.plan === 'pro' && !cuenta.puedeRenovar) {
+    return {
+      ok: false as const, status: 409,
+      error: `Ya tienes Radar Pro. Podrás renovarlo cuando le queden ${DIAS_PARA_RENOVAR} días.`,
+    };
   }
 
   const reference = `${RADAR_PAYMENT_REFERENCE_PREFIX}${randomUUID().replaceAll('-', '').toUpperCase()}`;
@@ -66,12 +91,12 @@ export async function createWompiCheckout(
       reference,
       user_id: user.id,
       provider: 'wompi',
-      environment: 'test',
+      environment: llaves.entorno,
       amount_in_cents: RADAR_PRO_AMOUNT_IN_CENTS,
       currency: WOMPI_CURRENCY,
       status: 'PENDING',
     })
-    .select('id, reference, status, amount_in_cents, currency, transaction_id, payment_method_type, created_at, updated_at, paid_at, valid_until')
+    .select(COLUMNAS)
     .single();
   if (error || !data) {
     return { ok: false as const, status: 500, error: 'No se pudo preparar el pago. Inténtalo otra vez.' };
@@ -80,8 +105,8 @@ export async function createWompiCheckout(
   const redirect = new URL('/pago', env.APP_BASE_URL);
   redirect.searchParams.set('reference', reference);
   const fields = createWompiCheckoutFields({
-    publicKey: env.WOMPI_PUBLIC_KEY!,
-    integritySecret: env.WOMPI_INTEGRITY_SECRET!,
+    publicKey: llaves.publicKey,
+    integritySecret: llaves.integritySecret,
     reference,
     redirectUrl: redirect.toString(),
     customerEmail: user.email,
@@ -96,7 +121,7 @@ export async function createWompiCheckout(
       fields,
       payment: publicPayment(data as PaymentRow),
       accessDays: RADAR_PRO_ACCESS_DAYS,
-      sandbox: true,
+      sandbox: llaves.entorno === 'test',
     },
   };
 }
@@ -107,7 +132,7 @@ export async function getWompiPayment(userId: string, referenceInput: unknown) {
 
   const { data, error } = await supabase
     .from('radar_payments')
-    .select('id, reference, status, amount_in_cents, currency, transaction_id, payment_method_type, created_at, updated_at, paid_at, valid_until')
+    .select(COLUMNAS)
     .eq('user_id', userId)
     .eq('reference', parsed.data)
     .maybeSingle();
@@ -116,11 +141,26 @@ export async function getWompiPayment(userId: string, referenceInput: unknown) {
   return { ok: true as const, payment: publicPayment(data as PaymentRow) };
 }
 
+/** Si no se puede leer, lanza: Wompi repite el aviso y la cuenta se pone al día entonces. */
+async function pagoVigente(userId: string, entorno: EntornoDeWompi): Promise<PagoVigente | null> {
+  const { data, error } = await supabase
+    .from('radar_payments')
+    .select('reference, transaction_id, valid_until')
+    .eq('user_id', userId)
+    .eq('environment', entorno)
+    .eq('status', 'APPROVED')
+    .gt('valid_until', new Date().toISOString())
+    .order('valid_until', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`pagos vigentes: ${error.message}`);
+  return data && { reference: data.reference, transactionId: data.transaction_id, validUntil: data.valid_until };
+}
+
 export async function processWompiEvent(input: unknown, headerChecksum?: string) {
-  if (!wompiPaymentDemoReady()) {
-    return { ok: false as const, status: 503, error: 'Los pagos de prueba de Wompi no están configurados' };
-  }
-  const verified = verifyWompiEvent(input, env.WOMPI_EVENTS_SECRET!, headerChecksum);
+  const llaves = llavesDeWompi();
+  if (!llaves) return { ok: false as const, status: 503, error: 'El cobro con Wompi no está configurado' };
+  const verified = verifyWompiEvent(input, llaves, headerChecksum);
   if (!verified.ok) return { ok: false as const, status: 401, error: verified.error };
 
   const transaction = verified.event.data.transaction;
@@ -141,7 +181,7 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
     p_payment_method_type: transaction.payment_method_type ?? null,
     p_amount_in_cents: transaction.amount_in_cents,
     p_currency: transaction.currency,
-    p_event_timestamp: verified.event.timestamp,
+    p_event_timestamp: momentoDelEvento(verified.event),
     p_checksum: verified.event.signature.checksum.toLowerCase(),
     p_access_days: RADAR_PRO_ACCESS_DAYS,
   });
@@ -153,13 +193,14 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
   // Se reconcilia incluso en eventos duplicados: si Supabase Auth falló después
   // de persistir el primer webhook, el reintento de Wompi repara el acceso.
   if (row.status === 'APPROVED' || row.status === 'VOIDED') {
-    await applyWompiSubscription(row.user_id, {
-      status: row.status,
-      reference: row.reference,
+    const { user_id: userId, status, reference } = row;
+    await applyWompiSubscription(userId, {
+      status,
+      reference,
       transactionId: row.transaction_id ?? transaction.id,
-      validUntil: row.valid_until,
-      eventAt: row.paid_at ?? new Date(verified.event.timestamp).toISOString(),
-    });
+      eventAt: new Date(momentoDelEvento(verified.event)).toISOString(),
+      dePrueba: llaves.entorno === 'test',
+    }, () => pagoVigente(userId, llaves.entorno));
   }
 
   return {

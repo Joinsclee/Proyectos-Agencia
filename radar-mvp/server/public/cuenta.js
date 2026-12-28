@@ -154,10 +154,14 @@ function renderAccount() {
   document.getElementById('account-plan').textContent = account.plan === 'pro' ? 'Radar Pro' : 'Explorador';
   const plan = comoSeLlamaElPlan(account);
   document.getElementById('plan-title').textContent = plan.titulo;
+  const seAcabo = account.subscriptionStatus === 'past_due' && ['wompi', 'wompi_sandbox'].includes(account.subscriptionSource);
+  document.getElementById('plan-link').textContent = seAcabo || account.puedeRenovar ? 'Renovar Radar Pro' : 'Ver planes';
   const status = document.getElementById('subscription-status');
-  status.textContent = statusLabels[account.subscriptionStatus] || 'Sin suscripción';
+  status.textContent = seAcabo ? 'Terminada' : statusLabels[account.subscriptionStatus] || 'Sin suscripción';
   status.className = `status-chip status-${account.subscriptionStatus || 'none'}`;
-  document.getElementById('plan-copy').textContent = account.subscriptionStatus === 'past_due'
+  document.getElementById('plan-copy').textContent = seAcabo
+    ? 'Se acabaron los 30 días que pagaste. Tus guardados siguen aquí.'
+    : account.subscriptionStatus === 'past_due'
     ? 'El acceso Pro está pausado hasta regularizar el pago con el equipo comercial.'
     : account.subscriptionStatus === 'canceled'
       ? 'La suscripción está cancelada y la cuenta conserva el acceso Explorador.'

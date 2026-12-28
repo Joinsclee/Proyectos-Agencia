@@ -973,22 +973,22 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.getByRole('heading', { name: 'Elige cuánto quieres profundizar' }).waitFor();
       await page.getByText('$49.900', { exact: false }).waitFor();
       // Son tres estados y se ven distintos. Mientras Radar Pro se regala, lo dice el precio
-      // y no hay insignia. Sin cortesía, la insignia dice si se puede hacer el pago de prueba
-      // o si todavía no hay cómo pagar: «Próximamente», por decisión de la reunión del
+      // y no hay insignia. Sin cortesía, la insignia dice si el pago es de prueba (cobrando de
+      // verdad tampoco hay) o si todavía no hay cómo pagar: «Próximamente», por decisión de la reunión del
       // 28-jul, para generar expectativa y quedarse con los datos de quien la pide.
       const insignias = (await page.locator('.plan-badge').allTextContents()).map((texto) => texto.trim());
       if (publicConfig.demoPlanActivation) {
         assert.equal((await page.locator('.plan-card.featured .plan-price').textContent())?.trim(), 'Gratis por ahora');
         assert.deepEqual(insignias, []);
       } else {
-        assert.deepEqual(insignias, [publicConfig.paymentDemoReady ? 'Pago de prueba' : 'Próximamente']);
+        assert.deepEqual(insignias, publicConfig.paymentSandbox ? ['Pago de prueba'] : publicConfig.paymentReady ? [] : ['Próximamente']);
       }
       assert.equal(await page.getByText('sin cobros automáticos', { exact: false }).count() >= 1, true);
       await page.screenshot({ path: `${screenshotsDir}/06-planes-wompi-demo.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/pago?reference=RADAR-ABC123ABC123ABC123ABC123`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'Inicia sesión para consultar el pago' }).waitFor();
-      assert.equal(await page.getByText('Pago de prueba: no se mueve dinero').count(), 1);
+      assert.equal(await page.getByText('Pago de prueba: no se mueve dinero').isVisible(), false, 'sin saber qué pago es, no se dice que sea de prueba');
       await page.screenshot({ path: `${screenshotsDir}/07-pago-demo-signed-out.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/cuenta`, { waitUntil: 'domcontentloaded' });
