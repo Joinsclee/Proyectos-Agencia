@@ -32,6 +32,9 @@
     'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
   ];
 
+  /** Lo que se espera por una renovación: lo mismo que por todo lo demás que pide la página. */
+  const PLAZO_MS = 25_000;
+
   let renovando = null;
 
   const token = () => localStorage.getItem('radar_token');
@@ -111,28 +114,40 @@
     const refresh = localStorage.getItem('radar_refresh');
     if (!refresh) return false;
     if (renovando) return renovando;
-    renovando = (async () => {
-      try {
-        const r = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: refresh }),
-        });
-        const d = r.ok ? await r.json() : null;
-        // De aquí al final no se espera a nada: nadie puede cambiar la sesión por el medio.
-        exigirQueSigaSiendoSuya();
-        // Otra pestaña de la misma persona se adelantó, y la buena es la suya.
-        if (localStorage.getItem('radar_refresh') !== refresh) return true;
-        if (r.status === 401) return false;
-        if (!d) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
-        localStorage.setItem('radar_token', d.token);
-        if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
-        return true;
-      } finally {
-        renovando = null;
-      }
-    })();
+    renovando = conPlazo(canjear(refresh)).finally(() => { renovando = null; });
     return renovando;
+  }
+
+  async function canjear(refresh) {
+    const r = await fetch('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: refresh }),
+    });
+    const d = r.ok ? await r.json() : null;
+    // De aquí al final no se espera a nada: nadie puede cambiar la sesión por el medio.
+    exigirQueSigaSiendoSuya();
+    // Otra pestaña de la misma persona se adelantó, y la buena es la suya.
+    if (localStorage.getItem('radar_refresh') !== refresh) return true;
+    if (r.status === 401) return false;
+    if (!d) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
+    localStorage.setItem('radar_token', d.token);
+    if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
+    return true;
+  }
+
+  /**
+   * Deja de esperar a la renovación, pero no la corta.
+   *
+   * Sin esto, si no contestaba, la búsqueda se quedaba en «Buscando…» y no había nada que pulsar. Y
+   * el token de refresco es de un solo uso: si el servidor ya lo canjeó, la respuesta que llegue
+   * tarde trae la única sesión que vale.
+   */
+  function conPlazo(renovacion) {
+    const plazo = new Promise((_, fallar) => {
+      setTimeout(() => fallar(new Error('La renovación de la sesión no contesta')), PLAZO_MS);
+    });
+    return Promise.race([renovacion, plazo]);
   }
 
   /**

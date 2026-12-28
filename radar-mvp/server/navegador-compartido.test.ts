@@ -65,7 +65,7 @@ function navegador(inicial: Record<string, string>) {
         localStorage, atob, fetch: async (url: string, opciones?: object) => contestar(url, opciones),
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
-        renderAuthBar() {}, showToast() {}, darLaBienvenidaSiHaceFalta() {},
+        renderAuthBar() {}, showToast() {}, darLaBienvenidaSiHaceFalta() {}, setTimeout() {},
       });
       vm.runInContext('window = globalThis; authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` } : {});', contexto);
       vm.runInContext(PAGINAS[donde].guion, contexto);

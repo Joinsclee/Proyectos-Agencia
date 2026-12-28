@@ -76,8 +76,10 @@ const RENOVACIONES = {
 };
 
 /** Pide la cuenta con el token ya caducado. El Radar contesta eso a la renovación. */
-function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar: number) {
+function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar: () => Response | Promise<Response>) {
   const guardado = new Map([['radar_token', 'caducado'], ['radar_refresh', 'refresco']]);
+  /** Lo que la página deja para dentro de un rato. */
+  let relojes: Array<{ vence: () => void; ms: number }> = [];
   const contexto = vm.createContext({
     atob,
     addEventListener() {},
@@ -90,17 +92,30 @@ function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar
       setItem: (k: string, v: string) => { guardado.set(k, v); },
       removeItem: (k: string) => { guardado.delete(k); },
     },
-    fetch: async (url: string) => Response.json({ ok: false }, { status: url === '/api/auth/refresh' ? alRenovar : 401 }),
+    setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
+    fetch: async (url: string) => (url === '/api/auth/refresh' ? alRenovar()
+      : Response.json({}, { status: guardado.get('radar_token') === 'caducado' ? 401 : 200 })),
   });
   vm.runInContext(`window = globalThis;\n${guion}`, contexto);
   const pedirCuenta = vm.runInContext(pedir, contexto) as (url: string) => Promise<Response>;
-  return { pedirCuenta: () => pedirCuenta('/api/account'), guardado: () => Object.fromEntries(guardado) };
+  return {
+    pedirCuenta: () => pedirCuenta('/api/account'),
+    guardado: () => Object.fromEntries(guardado),
+    /** Pasa ese rato entero. */
+    pasan(ms: number) {
+      const vencidos = relojes.filter((reloj) => reloj.ms <= ms);
+      relojes = relojes.filter((reloj) => !vencidos.includes(reloj));
+      vencidos.forEach(({ vence }) => vence());
+    },
+  };
 }
+const queContesta = (status: number) => () => Response.json({ ok: false }, { status });
+const turno = () => new Promise((listo) => setImmediate(listo));
 
 for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
   test(`en ${donde}, si no se pudo renovar por un tropiezo la sesión se conserva`, async () => {
     for (const estado of [429, 500, 503]) {
-      const { pedirCuenta, guardado } = navegador(renovacion, estado);
+      const { pedirCuenta, guardado } = navegador(renovacion, queContesta(estado));
 
       // Como un corte de red: quien pide ya sabe enseñar «no se pudo cargar».
       await assert.rejects(pedirCuenta());
@@ -110,11 +125,33 @@ for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
   });
 
   test(`en ${donde}, una sesión que ya no se puede renovar se cierra`, async () => {
-    const { pedirCuenta, guardado } = navegador(renovacion, 401);
+    const { pedirCuenta, guardado } = navegador(renovacion, queContesta(401));
 
     assert.equal((await pedirCuenta()).status, 401);
 
     assert.deepEqual(guardado(), {});
+  });
+
+  test(`en ${donde}, a una renovación que no contesta se la deja de esperar, y lo que llegue tarde aún vale`, async () => {
+    const contestar: Array<(r: Response) => void> = [];
+    const { pedirCuenta, guardado, pasan } = navegador(renovacion, () => new Promise((llega) => { contestar.push(llega); }));
+    for (const intento of [1, 2]) {
+      const cuenta = pedirCuenta();
+      await turno();
+      assert.equal(contestar.length, intento, 'reintentar no puede quedarse con la que no contestó');
+      pasan(25_000);
+      // La búsqueda se quedaba en «Buscando…». Así falla como sin conexión, y se ofrece reintentar.
+      await assert.rejects(Promise.race([cuenta, turno()]));
+      assert.deepEqual(guardado(), { radar_token: 'caducado', radar_refresh: 'refresco' });
+    }
+
+    // El refresco es de un solo uso: si el servidor ya lo canjeó, perder la respuesta cierra la sesión.
+    contestar[0]!(Response.json({ token: 'nuevo', refreshToken: 'refresco-2' }));
+    await turno();
+    contestar[1]!(queContesta(401)());
+    await turno();
+    assert.deepEqual(guardado(), { radar_token: 'nuevo', radar_refresh: 'refresco-2' });
+    assert.equal((await pedirCuenta()).status, 200);
   });
 }
 
@@ -133,7 +170,7 @@ async function portada(contestar: () => Response) {
     setTimeout: (f: () => void, ms: number) => { esperas.push({ f, ms }); },
     favKey: (kind: string, id: string) => `${kind}:${id}`,
     ...Object.fromEntries(['esc', 'ic'].map((f) => [f, String])),
-    ...Object.fromEntries(['paintFavs', 'renderRadarSetup', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
+    ...Object.fromEntries(['paintFavs', 'renderRadarSetup', 'ponerRadarDeLaCuenta', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
       'aplicarVisibilidadDeCuenta', 'updateFavCount', 'sesionCaducada'].map((f) => [f, () => {}])),
   });
   const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
