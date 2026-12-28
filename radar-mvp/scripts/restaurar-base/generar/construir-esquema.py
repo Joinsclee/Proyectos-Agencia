@@ -67,7 +67,7 @@ def es_propio(linea):
 # A la clave publica no se le concede nada, aunque en el volcado lo tuviera: el
 # navegador nunca habla con la base, y una vista o una funcion abiertas se saltan
 # la seguridad por fila.
-PARA_LA_CLAVE_PUBLICA = re.compile(r'^GRANT .* TO (anon|authenticated);$')
+PARA_LA_CLAVE_PUBLICA = re.compile(r'^GRANT .* TO (PUBLIC|anon|authenticated);$')
 
 fuera = publicos = 0
 if 'ACL' in bloques:

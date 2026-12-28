@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -112,4 +112,24 @@ describe('restaurar la base', { skip: posible ? false : 'sin Postgres en este eq
     comprobarCerrada(proyecto);
     assert.equal(proyecto.sql(`${INMUEBLE} select count(*) from public.oportunidades_publicas;`, 'service_role'), '1');
   });
+});
+
+test('al rehacer el esquema desde otro volcado, la clave pública no recibe nada, tampoco a través de PUBLIC', () => {
+  const carpeta = mkdtempSync(join(tmpdir(), 'radar-generador-'));
+  try {
+    mkdirSync(join(carpeta, 'piezas'));
+    writeFileSync(join(carpeta, 'piezas/public-ddl.sql'), [
+      '-- TABLE · inmuebles', 'CREATE TABLE public.inmuebles (id uuid);',
+      '-- ACL · TABLE inmuebles',
+      ...['PUBLIC', 'anon', 'authenticated', 'service_role'].map((rol) => `GRANT ALL ON TABLE public.inmuebles TO ${rol};`),
+    ].join('\n'));
+
+    const { status, stderr } = spawnSync('python3', [join(RADAR, 'scripts/restaurar-base/generar/construir-esquema.py')], { cwd: carpeta, encoding: 'utf8' });
+
+    assert.equal(status, 0, stderr);
+    const permisos = readFileSync(join(carpeta, '03-esquema-post.sql'), 'utf8').match(/^GRANT .*$/gm);
+    assert.deepEqual(permisos, ['GRANT ALL ON TABLE public.inmuebles TO service_role;']);
+  } finally {
+    rmSync(carpeta, { recursive: true, force: true });
+  }
 });
