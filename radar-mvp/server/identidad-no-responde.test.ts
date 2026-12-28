@@ -176,3 +176,26 @@ test('la cuenta que no carga se vuelve a pedir unas pocas veces, cada vez más e
   assert.deepEqual(esperas, [...esperas].sort((a, b) => a - b));
   assert.equal(pagina.avisos.length, 1, 'se dice una vez, no en cada intento');
 });
+
+/** La página de la cuenta con una sesión guardada, y qué secciones acaba enseñando. */
+async function paginaDeCuenta(contestar: () => Response) {
+  const secciones = new Map<string, { hidden: boolean; addEventListener(): void }>();
+  const seccion = (id: string) => {
+    if (!secciones.has(id)) secciones.set(id, { hidden: true, addEventListener() {} });
+    return secciones.get(id)!;
+  };
+  const guion = await readFile(new URL('./public/cuenta.js', import.meta.url), 'utf8');
+  vm.runInContext(guion, vm.createContext({
+    localStorage: { getItem: () => 'vigente' },
+    document: { getElementById: seccion },
+    RadarSesion: { fetch: async () => contestar() },
+  }));
+  await new Promise((listo) => setImmediate(listo));
+  return ['signed-out', 'load-failed', 'account-content'].filter((id) => !seccion(id).hidden);
+}
+
+test('la página de la cuenta solo pide iniciar sesión cuando la sesión no vale', async () => {
+  assert.deepEqual(await paginaDeCuenta(() => Response.json({ ok: false }, { status: 401 })), ['signed-out']);
+  assert.deepEqual(await paginaDeCuenta(() => Response.json({ ok: false }, { status: 503 })), ['load-failed']);
+  assert.deepEqual(await paginaDeCuenta(() => { throw new TypeError('sin conexión'); }), ['load-failed']);
+});

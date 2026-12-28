@@ -202,6 +202,7 @@ async function init() {
     document.getElementById('signed-out').hidden = false;
     return;
   }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   account = data.account;
   const config = await configResponse.json();
@@ -287,6 +288,9 @@ document.getElementById('logout').addEventListener('click', () => {
   location.href = '/';
 });
 
+document.getElementById('retry').addEventListener('click', () => location.reload());
+
+// Un fallo del servicio o de la red no quiere decir que haya que volver a entrar.
 init().catch(() => {
-  document.getElementById('signed-out').hidden = false;
+  document.getElementById('load-failed').hidden = false;
 });
