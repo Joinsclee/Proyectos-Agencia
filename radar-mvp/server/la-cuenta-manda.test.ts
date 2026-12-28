@@ -336,6 +336,25 @@ test('dos respuestas que se cruzan dejan lo último, en la página y en el naveg
   }
 });
 
+test('dos respuestas que se cruzan dejan lo último también con el navegador lleno, que no guarda la copia', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(nav, red.contestar);
+  nav.llenar();
+  red.estropear(contestar);
+
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  p.borrarSimulacion('banco:9');
+  await asentar();
+  await pendientes[1]!.soltar();
+  await pendientes[0]!.soltar();
+
+  assert.deepEqual(p.aLaVista(), beto.tiene());
+});
+
 test('una lectura que llega tarde no vuelve a enseñar lo que se borró en otra pestaña', async () => {
   const beto = crearCuenta(LO_DE_BETO);
   const nav = navegador(sesionDe(beto.id));
