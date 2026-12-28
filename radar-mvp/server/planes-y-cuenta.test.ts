@@ -156,6 +156,27 @@ for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS))
   });
 }
 
+test('mi cuenta: si dos respuestas se cruzan queda lo último, y el Radar lo sabe', async () => {
+  const alerta = (id: string) => ({ ...CUENTA.alerts[0], id, city: id });
+  const alSegundo = (n: number, alerts: object[]) => laCuenta({ updatedAt: `2026-12-28T10:00:0${n}.000Z`, alerts });
+  const soltar: Record<string, () => void> = {};
+  const enMano = (id: string, respuesta: Respuesta): Contestar => () => new Promise((listo) => { soltar[id] = () => listo(respuesta); });
+  const p = await abrirCuenta({
+    '/api/account': () => alSegundo(1, [alerta('cali'), alerta('pasto')]),
+    '/api/account/alerts/cali': enMano('cali', alSegundo(2, [alerta('pasto')])),
+    '/api/account/alerts/pasto': enMano('pasto', alSegundo(3, [])),
+  });
+  await p.pulsar('alerts-list', '[data-delete-alert="cali"]');
+  await p.pulsar('alerts-list', '[data-delete-alert="pasto"]');
+
+  for (const id of ['pasto', 'cali']) {
+    soltar[id]!();
+    await p.asentar();
+    assert.match(p.el('alerts-list').innerHTML, /Aún no tienes alertas/, `al contestar lo de ${id}`);
+  }
+  assert.deepEqual(JSON.parse(p.guardado.get('radar_cuenta_v1')!).alerts, [], 'si no, al volver sin red saldría «Alerta activa»');
+});
+
 test('mi cuenta: si al crear una alerta se pierde la respuesta, no se dice que no se creó', async () => {
   for (const contesta of [FALLOS['no hay conexión']!.contesta, averia]) {
     const p = await abrirCuenta({ '/api/account/alerts': contesta });

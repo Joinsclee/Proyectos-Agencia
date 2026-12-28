@@ -326,11 +326,17 @@ async function initAuth(intento = 0) {
   refrescarMiRadar();
   ponerRadarDeLaCuenta();
 }
+/** Las listas de guardados que se han pedido, y la última que se puso. */
+let listasDeGuardados = 0;
+let listaPuesta = 0;
 /** Los guardados de la cuenta. Los corazones que se tocaron mientras llegaba la lista van encima. */
 async function pedirGuardados(url) {
   const antes = confirmados.length;
+  const esta = ++listasDeGuardados;
   const datos = await pedirALaCuenta(url);
   if (!datos) return null;
+  if (esta < listaPuesta) return datos; // Se pidió antes que la que ya está puesta.
+  listaPuesta = esta;
   corazones = new Set((datos.favorites || []).map((f) => favKey(f.kind, f.id)));
   confirmados.slice(antes).forEach(([clave, dentro]) => marcar(corazones, clave, dentro));
   pintarCorazones();
@@ -364,12 +370,10 @@ function contarQueNoSalio(error) {
   showToast(error.paraLaPersona || SIN_CONFIRMAR);
   releerLaCuenta();
 }
-/** Pone lo que acaba de contestar la cuenta. Dos respuestas se pueden cruzar: vale la última que escribió. */
+/** Pone lo que acaba de contestar la cuenta, o lo que ya se sepa si es más nuevo. */
 function ponerLoDeLaCuenta(account) {
-  if (Date.parse(auth.account?.updatedAt) > Date.parse(account.updatedAt)) return;
-  auth.account = account;
-  RadarSesion.recordarCuenta(account);
-  ponerLoGuardado(account);
+  ponerLoGuardado(RadarSesion.recordarCuenta(account) ?? account);
+  if (!(Date.parse(auth.account?.updatedAt) > Date.parse(account.updatedAt))) auth.account = account;
   // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
   // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
   ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(key)));

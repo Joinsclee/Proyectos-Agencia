@@ -204,6 +204,11 @@ async function leerConfiguracion() {
   }
 }
 
+/** De lo guardado vale lo más nuevo que se sepa: dos respuestas se pueden cruzar. */
+function ponerCuenta(nueva) {
+  account = { ...nueva, ...RadarSesion.recordarCuenta(nueva) };
+}
+
 async function init() {
   if (!token) {
     document.getElementById('signed-out').hidden = false;
@@ -220,7 +225,7 @@ async function init() {
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
-  account = data.account;
+  ponerCuenta(data.account);
   const deliveryNote = document.getElementById('delivery-note');
   deliveryNote.hidden = !config;
   // Tres estados reales, no dos: el proveedor de correo puede estar listo y el
@@ -271,7 +276,7 @@ document.getElementById('alert-form').addEventListener('submit', async (event) =
       avisar('error', data.error || 'No se pudo crear la alerta.');
       return;
     }
-    account = data.account;
+    ponerCuenta(data.account);
     avisar('ok', 'Alerta guardada en tu cuenta.');
     renderAlerts();
   } catch {
@@ -296,7 +301,7 @@ document.getElementById('alerts-list').addEventListener('click', async (event) =
       avisar('error', data.error || 'No se pudo eliminar la alerta.');
       return;
     }
-    account = data.account;
+    ponerCuenta(data.account);
     avisar('ok', 'Alerta eliminada.');
     renderAlerts();
   } catch {

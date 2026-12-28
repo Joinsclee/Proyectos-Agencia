@@ -115,7 +115,7 @@ const ASINCRONAS = [
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
   'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'favKey',
-  'corazones', 'deCamino', 'confirmados', 'marcar', 'comoLista',
+  'corazones', 'deCamino', 'confirmados', 'marcar', 'comoLista', 'listasDeGuardados', 'listaPuesta',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [

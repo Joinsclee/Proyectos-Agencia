@@ -34,6 +34,7 @@ const PAGINAS = {
       trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
       escucha("$('radar-setup').addEventListener('click'"),
       trozo('window.__recalcGastos', '// ── Análisis preliminar automático'),
+      trozo('async function loadGuardados', 'function renderPager'),
       trozo('const importeEditable', 'const cap = '),
       trozo('function gastosSection', 'function fmtDate'),
     ].join('\n'),
@@ -101,6 +102,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
       const [barra, miRadar, ventana] = [caja(), caja(), caja()];
+      /** Donde salen los guardados, o lo que se dice si no hay. */
+      const listado = { grid: { innerHTML: '' }, pager: { innerHTML: '' }, empty: { innerHTML: '', style: {} } };
       /** Las calculadoras de las fichas abiertas. */
       const calculadoras: object[] = [];
       const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
@@ -111,11 +114,12 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           get innerHTML() { return miRadar.innerHTML; },
           set innerHTML(html: string) { miRadar.innerHTML = html; pintadas += 1; },
         },
+        ...listado,
         'modal-content': ventana,
         modal: { contains: () => false },
         'modal-close': { focus: () => { alTeclado += 1; } },
       };
-      const estado = { tab: 'portal' };
+      const estado = { tab: 'portal', loadSeq: 0 };
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
@@ -138,10 +142,13 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         ic: () => '', esc: String, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
         renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }), renderRentalYield: () => '',
         showToast: (texto: string) => { avisos.push(texto); },
+        emptyState: (_: string, titulo: string) => titulo,
+        renderCards: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
         aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
           'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'aplicarVisibilidadDeCuenta',
+          'setResultText', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'botonReintentar',
         ].map((f) => [f, () => {}])),
       });
       vm.runInContext('window = globalThis; class Element {}', contexto);
@@ -207,6 +214,13 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         corazon: (kind: string, id: string): Promise<void> => (
           correr('window.__toggleFav')({ stopPropagation() {}, preventDefault() {} }, kind, id)
         ),
+        /** Entra en Guardados. */
+        verGuardados() {
+          estado.tab = 'guardados';
+          return correr('loadGuardados()') as Promise<void>;
+        },
+        /** Lo que se lee en Guardados. */
+        guardados: () => `${listado.grid.innerHTML} ${listado.empty.innerHTML}`.trim(),
         calculadora,
         /** La administración con la que se abre la ficha de un banco cuyo anuncio dice esta. */
         administracion: (id: string, admin: number) => /data-admin[^>]*value="([^"]*)"/.exec(

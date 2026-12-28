@@ -289,6 +289,34 @@ test('dos respuestas que se cruzan dejan lo último, en la página y en el naveg
   }
 });
 
+test('una lectura que llega tarde no vuelve a enseñar lo que se borró en otra pestaña', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  const otra = await abrir(nav);
+  const { contestar, pendientes } = retenida();
+  const p = nav.abrir('la aplicación', contestar);
+  void p.cargar();
+  await asentar();
+  await pendientes[0]!.soltar();
+  assert.deepEqual(pendientes.map(({ url }) => url), ['/api/favorites', '/api/account']);
+
+  otra.borrarSimulacion('banco:9');
+  await asentar();
+  await pendientes[1]!.soltar();
+
+  assert.equal(p.aLaVista().simulaciones, '');
+});
+
+test('la copia del navegador no manda sobre la cuenta ni aunque diga ser más nueva', async () => {
+  // Pasa si la base se recupera de una copia de seguridad.
+  const beto = crearCuenta(LO_DE_BETO);
+  const copia = { de: beto.id, updatedAt: '2027-06-01T00:00:00.000Z', preferences: miRadar('cali'), simulations: [], alerts: [] };
+  const nav = navegador({ ...sesionDe(beto.id), radar_cuenta_v1: JSON.stringify(copia) });
+
+  assert.deepEqual((await abrir(nav)).aLaVista(), beto.tiene());
+  assert.equal(nav.abrir('la aplicación').aLaVista().ciudad, 'bogota', 'y tampoco la próxima vez');
+});
+
 test('la alerta que se borró en otro aparato no vuelve por cambiar Mi Radar, y la que está en pausa sigue en pausa', async () => {
   for (const [desdeElTelefono, queda] of [[[], null], [[alerta('bogota', false)], 'medellin en pausa']] as const) {
     const beto = crearCuenta(LO_DE_BETO);
@@ -637,6 +665,24 @@ test('un corazón que se toca mientras llega la lista se queda como se tocó', a
     assert.equal(p.aLaVista().corazones, 'banco:5,banco:9', `llega antes ${loPrimero}`);
     assert.equal(beto.tiene().corazones, 'banco:5,banco:9');
   }
+});
+
+test('una lista de guardados que se pidió antes no pisa a otra más nueva', async () => {
+  const beto = crearCuenta({ ...LO_DE_BETO, favorites: [] });
+  const { contestar, pendientes } = retenida();
+  const p = navegador(sesionDe(beto.id)).abrir('la aplicación', contestar);
+  void p.cargar();
+  await asentar();
+  beto.cambiarDesdeElTelefono(() => ({ favorites: LO_DE_BETO.favorites }));
+  void p.verGuardados();
+  await asentar();
+  assert.deepEqual(pendientes.map(({ url }) => url), ['/api/favorites', '/api/favorites?full=1']);
+
+  await pendientes[1]!.soltar();
+  assert.equal(p.aLaVista().corazones, 'banco:9');
+  await pendientes[0]!.soltar();
+
+  assert.equal(p.aLaVista().corazones, 'banco:9');
 });
 
 test('si se arrepiente antes de que conteste, queda lo último que quiso', async () => {

@@ -85,6 +85,10 @@
     if (dueno) olvidar(LO_PERSONAL);
     guardarCuenta({ de: persona });
   }
+  /** La copia que había al cargar. Contra lo que conteste la cuenta no cuenta, aunque diga ser más nueva. */
+  const alCargar = leerCuenta()?.updatedAt;
+  /** Lo más nuevo que se ha sabido de la cuenta desde entonces. */
+  let sabida = null;
 
   // Alguien entró o salió desde otra pestaña, o el navegador devolvió esta página tal como
   // estaba al pulsar «atrás»: lo que enseña ya no es de quien está delante.
@@ -122,11 +126,20 @@
     olvidar(LO_PERSONAL.filter((clave) => !seQueda.includes(clave)));
   }
 
-  /** Apunta lo que acaba de contestar la cuenta. Otra pestaña puede tener una respuesta más nueva. */
+  const masNueva = (una, otra) => (Date.parse(otra?.updatedAt) > Date.parse(una.updatedAt) ? otra : una);
+  /**
+   * Apunta lo que acaba de contestar la cuenta, y devuelve lo que hay que enseñar.
+   *
+   * Dos respuestas se pueden cruzar, también con las de otra pestaña: vale la última que escribió. Con
+   * la que llegó la última, lo que se acababa de borrar volvía a la vista.
+   */
   function recordarCuenta({ updatedAt, preferences, simulations, alerts }) {
-    if (!persona || !sigueSiendoSuya()) return;
-    if (Date.parse(leerCuenta()?.updatedAt) > Date.parse(updatedAt)) return;
-    guardarCuenta({ de: persona, updatedAt, preferences, simulations, alerts });
+    if (!persona || !sigueSiendoSuya()) return null;
+    const apuntada = leerCuenta();
+    const deOtraPestana = apuntada?.updatedAt === alCargar ? null : apuntada;
+    sabida = masNueva(masNueva({ de: persona, updatedAt, preferences, simulations, alerts }, sabida), deOtraPestana);
+    guardarCuenta(sabida);
+    return sabida;
   }
 
   /**
