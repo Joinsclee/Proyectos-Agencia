@@ -584,7 +584,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
         await waitForResults(page);
       } else {
         // Vacío no es roto: la pantalla tiene que decirlo, no quedarse cargando.
-        await page.locator('#empty').getByText('Sin resultados').waitFor({ timeout: 30_000 });
+        await page.locator('#empty').getByText('Ahora no hay remates con audiencia próxima').waitFor({ timeout: 30_000 });
         const aviso = 'no hay ningún remate vigente publicado; revisar el scraper de remates';
         t.diagnostic(aviso);
         await avisar(aviso);
@@ -824,23 +824,23 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.goto(`${baseUrl}/planes`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'Elige cuánto quieres profundizar' }).waitFor();
       await page.getByText('$49.900', { exact: false }).waitFor();
-      // La insignia depende de qué puerta está abierta, y son tres estados
-      // distintos que el cliente ve de forma distinta: «Wompi Sandbox» con la
-      // pasarela de prueba conectada, «Piloto Pro» cuando el modo demostración
-      // regala el acceso, y «Próximamente» cuando no hay ninguna de las dos —que
-      // es el estado con el que se sale, por decisión de la reunión del 28-jul:
-      // generar expectativa y quedarse con los datos de quien la pide.
-      const insignia = (await page.locator('.plan-badge').first().textContent())?.trim();
-      assert.ok(
-        ['Wompi Sandbox', 'Piloto Pro', 'Próximamente'].includes(insignia ?? ''),
-        `insignia inesperada en el plan de pago: ${insignia}`,
-      );
+      // Son tres estados y se ven distintos. Mientras Radar Pro se regala, lo dice el precio
+      // y no hay insignia. Sin cortesía, la insignia dice si se puede hacer el pago de prueba
+      // o si todavía no hay cómo pagar: «Próximamente», por decisión de la reunión del
+      // 28-jul, para generar expectativa y quedarse con los datos de quien la pide.
+      const insignias = (await page.locator('.plan-badge').allTextContents()).map((texto) => texto.trim());
+      if (publicConfig.demoPlanActivation) {
+        assert.equal((await page.locator('.plan-card.featured .plan-price').textContent())?.trim(), 'Gratis por ahora');
+        assert.deepEqual(insignias, []);
+      } else {
+        assert.deepEqual(insignias, [publicConfig.paymentDemoReady ? 'Pago de prueba' : 'Próximamente']);
+      }
       assert.equal(await page.getByText('sin cobros automáticos', { exact: false }).count() >= 1, true);
       await page.screenshot({ path: `${screenshotsDir}/06-planes-wompi-demo.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/pago?reference=RADAR-ABC123ABC123ABC123ABC123`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'Inicia sesión para consultar el pago' }).waitFor();
-      assert.equal(await page.getByText('Wompi Sandbox · entorno de prueba').count(), 1);
+      assert.equal(await page.getByText('Pago de prueba: no se mueve dinero').count(), 1);
       await page.screenshot({ path: `${screenshotsDir}/07-pago-demo-signed-out.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/cuenta`, { waitUntil: 'domcontentloaded' });

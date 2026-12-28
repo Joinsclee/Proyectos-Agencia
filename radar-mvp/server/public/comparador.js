@@ -9,40 +9,83 @@ function esc(value) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[character]));
 }
+const SIN_DATO = 'Sin dato';
+
+// Los mismos trazos que usa el listado para banco, portal y remate.
+const TRAZOS = {
+  banco: '<path d="M3 21h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 3 8 5H4l8-5Z"/>',
+  portal: '<path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h3.5v-5.5h5V21H18a1 1 0 0 0 1-1v-9.5"/>',
+  remate: '<path d="M12 3v18"/><path d="M7 21h10"/><path d="M3.5 7h3c2 0 4-1 5.5-1.8C13.5 6 15.5 7 17.5 7h3"/><path d="m5 8-3 6.5c1.8 1.3 4.2 1.3 6 0L5 8Z"/><path d="m19 8-3 6.5c1.8 1.3 4.2 1.3 6 0L19 8Z"/>',
+};
+const dibujo = (kind) => `<span class="compare-thumb compare-thumb-dibujo" aria-hidden="true"><svg viewBox="0 0 24 24">${
+  TRAZOS[kind] || TRAZOS.portal}</svg></span>`;
+
 /**
- * La foto de la ficha, o el marcador de posición.
+ * La dirección de la foto si es de fiar, o `null`.
  *
- * Duplica `safeMediaUrl` de `app.js` a propósito: el comparador es una página
- * aparte que no carga `app.js`, e importarlo entero por una función traería toda
- * la aplicación a una pantalla que solo pinta una tabla. Lo que no se puede es
- * saltarse el saneado —una `image_url` viene de un scraper, y sin comprobar el
- * protocolo un `javascript:` acabaría dentro de un atributo `src`—.
- *
- * Devuelve el marcador también cuando la ficha está bloqueada y llega sin imagen:
- * la tabla debe verse igual de completa aunque falte el dato.
+ * Duplica el saneado de `app.js` a propósito: esta página no carga la aplicación. Lo
+ * que no se puede es saltárselo, porque una `image_url` viene de fuera y un
+ * `javascript:` acabaría dentro de un atributo `src`.
  */
-function safeMediaUrl(url) {
+function fotoDe(property) {
+  // BBVA y Aval no publican fotos: su imagen es la hoja del inmueble. El listado
+  // tampoco la enseña en la tarjeta.
+  if (!property.image_url || ['bbva', 'aval'].includes(property.source)) return null;
   try {
-    const parsed = new URL(String(url ?? ''), location.origin);
-    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '/img/ph/unknown.jpg';
+    const parsed = new URL(String(property.image_url), location.origin);
+    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
   } catch {
-    return '/img/ph/unknown.jpg';
+    return null;
   }
 }
-function money(value) {
-  return Number(value) > 0 ? `$${Number(value).toLocaleString('es-CO')}` : 'Sin dato';
+
+/**
+ * La miniatura de la columna, o un dibujo si no hay foto.
+ *
+ * Las imágenes genéricas de `/img/ph` no sirven aquí: todas llevan un cartel de
+ * «REMATE DE…», que en un aviso o en un inmueble de banco sería falso.
+ */
+function miniatura(property) {
+  const foto = fotoDe(property);
+  if (!foto) return dibujo(property._kind);
+  return `<img class="compare-thumb" src="${esc(foto)}" data-dibujo="${esc(property._kind)}" alt="" loading="lazy" width="60" height="60">`;
 }
+
+/** Un número con su formato. El portal rellena con cero lo que no sabe. */
+function siHay(valor, formato) {
+  const numero = Number(valor);
+  return numero > 0 ? formato(numero) : SIN_DATO;
+}
+const money = (valor) => siHay(valor, (n) => `$${n.toLocaleString('es-CO')}`);
+
+/** Tipos sin alcobas: los mismos que la ficha (`MODULOS_POR_TIPO` en `app.js`), y los vehículos. */
+const SIN_ALCOBAS = ['lot', 'parking', 'rights', 'commercial', 'office', 'warehouse', 'vehicle'];
+const tipoDe = (property) => property.type || property.property_type;
+
+/**
+ * El precio medio de la zona para un inmueble de este tamaño, o `null`.
+ *
+ * No se guarda en ninguna columna: sale del precio y de la diferencia que calculó el
+ * motor. Va redondeado a cien mil porque es una media, no una tasación.
+ */
+function referenciaDeMercado(property) {
+  const descuento = property.discount_pct;
+  if (descuento == null || descuento >= 100) return null;
+  return Math.round(Number(property.price) / (1 - descuento / 100) / 100_000) * 100_000;
+}
+
 function valueOf(property, field) {
   const features = property.features || {};
+  const esRemate = property._kind === 'remate';
   const values = {
-    source: property._kind === 'remate' ? 'Remate judicial' : property.source,
-    price: money(property._kind === 'remate' ? property.minimum_bid : property.price),
-    market: money(property._kind === 'remate' ? property.appraisal_value : property.market_price_estimate),
-    discount: property.discount_pct != null ? `${Math.round(property.discount_pct)}%` : 'Sin dato',
-    area: property.area_m2 ? `${property.area_m2} m²` : 'Sin dato',
-    rooms: features.bedrooms ?? property.bedrooms ?? 'Sin dato',
-    city: property.city || 'Sin dato',
-    address: property.address || (property._bloqueada ? 'Disponible en Radar Pro' : 'Sin dato'),
+    source: esRemate ? 'Remate judicial' : RadarNombres.fuente(property.source) || SIN_DATO,
+    price: money(esRemate ? property.minimum_bid : property.price),
+    market: money(esRemate ? property.appraisal_value : referenciaDeMercado(property)),
+    difference: property.discount_pct != null ? RadarNombres.diferencia(-property.discount_pct) : SIN_DATO,
+    area: siHay(property.area_m2, (n) => `${n.toLocaleString('es-CO')} m²`),
+    rooms: SIN_ALCOBAS.includes(tipoDe(property)) ? 'No aplica' : siHay(features.bedrooms ?? property.bedrooms, String),
+    city: RadarNombres.ciudad(property.city) || SIN_DATO,
+    address: property.address || (property._bloqueada ? 'Disponible en Radar Pro' : SIN_DATO),
   };
   return values[field];
 }
@@ -57,8 +100,8 @@ function renderPicker() {
     const price = property._kind === 'remate' ? property.minimum_bid : property.price;
     return `<label class="compare-option ${selected.has(property.id) ? 'selected' : ''}">
       <input type="checkbox" value="${esc(property.id)}" ${selected.has(property.id) ? 'checked' : ''}>
-      <span><strong>${esc(property.type || property.property_type || 'Inmueble')} · ${esc(property.city || 'Sin ciudad')}</strong>
-      <small>${esc(money(price))} · ${esc(property.source || 'remate')}</small></span>
+      <span><strong>${esc(RadarNombres.tipo(tipoDe(property)))} · ${esc(RadarNombres.ciudad(property.city) || 'Sin ciudad')}</strong>
+      <small>${esc(money(price))} · ${esc(valueOf(property, 'source'))}</small></span>
     </label>`;
   }).join('');
 }
@@ -72,13 +115,13 @@ function renderComparison() {
   }
   const fields = [
     ['Fuente', 'source'], ['Precio o postura', 'price'], ['Referencia de mercado / avalúo', 'market'],
-    ['Descuento', 'discount'], ['Área', 'area'], ['Habitaciones', 'rooms'], ['Ciudad', 'city'], ['Ubicación', 'address'],
+    ['Diferencia', 'difference'], ['Área', 'area'], ['Habitaciones', 'rooms'], ['Ciudad', 'city'], ['Ubicación', 'address'],
   ];
   // La miniatura en la cabecera de cada columna. Sin ella, comparar tres fichas es
   // leer tres columnas de texto y tener que recordar cuál era cuál: la foto es lo
   // que permite reconocer «el del patio» de un vistazo.
   root.innerHTML = `<table class="compare-table"><thead><tr><th>Criterio</th>${chosen.map((property) =>
-    `<th><img class="compare-thumb" src="${esc(safeMediaUrl(property.image_url))}" alt="" loading="lazy" width="60" height="60">${esc(property.type || property.property_type || 'Inmueble')}<small>${esc(property.city || '')}</small></th>`).join('')}</tr></thead>
+    `<th>${miniatura(property)}${esc(RadarNombres.tipo(tipoDe(property)))}<small>${esc(RadarNombres.ciudad(property.city))}</small></th>`).join('')}</tr></thead>
     <tbody>${fields.map(([label, field]) => `<tr><th>${label}</th>${chosen.map((property) =>
       `<td>${esc(valueOf(property, field))}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="compare-disclaimer">Comparación orientativa. Verifica documentos, estado jurídico, costos y disponibilidad antes de tomar una decisión.</p>`;
@@ -98,9 +141,17 @@ document.getElementById('compare-picker').addEventListener('change', (event) => 
   else selected.delete(event.target.value);
   message.className = 'message';
   message.textContent = selected.size < 2 ? 'Selecciona una oportunidad más para abrir la comparación.' : '';
-  renderPicker();
+  // Solo la clase: rehacer la lista le quitaría el foco a quien la recorre con teclado.
+  event.target.closest('.compare-option').classList.toggle('selected', event.target.checked);
   renderComparison();
 });
+
+// Un portal borra sus fotos cuando retira el aviso. El fallo de una imagen no sube por
+// la página, así que se escucha en la bajada (`true`).
+document.getElementById('comparison').addEventListener('error', (event) => {
+  const foto = event.target;
+  if (foto.matches?.('img.compare-thumb')) foto.outerHTML = dibujo(foto.dataset.dibujo);
+}, true);
 
 async function init() {
   if (!token) {

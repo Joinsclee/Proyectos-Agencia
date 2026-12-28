@@ -18,6 +18,7 @@ import { BANK_SOURCES } from '../lib/types.js';
 import { haversineKm } from '../engine/stats.js';
 import { esPlausible } from '../engine/plausibilidad.js';
 import { normCity } from '../engine/zone-comps.js';
+import { esHojaDeBanco } from './acceso.js';
 
 export type RecKind = 'portal' | 'banco' | 'remate';
 
@@ -32,7 +33,8 @@ export interface Rec {
   discount_pct: number | null;
   metric_label: string;       // 'bajo mercado' | 'bajo avalúo'
   source: string | null;
-  source_url: string | null;
+  // Sin el enlace a la fuente, a propósito: entre las sugeridas hay fichas de pago y
+  // esta lista sale en fichas que cualquiera puede abrir. Para verla se abre la suya.
   image: string | null;
   same_type: boolean;
   same_zone: boolean;         // mismo barrio (geo ≤ 2km o nombre de zona) que la analizada
@@ -51,15 +53,15 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 // Filtrar evita recomendar "99% bajo mercado" y perder credibilidad.
 const REC_MAX_DISCOUNT = 60;
 
-/** Primera imagen utilizable de un inmueble (features.images[] o columna). */
-function inmuebleImage(row: any): string | null {
-  const imgs = row.features?.images;
-  if (Array.isArray(imgs) && imgs.length) {
-    const f = imgs[0];
-    if (typeof f === 'string') return f;
-    if (f && typeof f === 'object') return f.image ?? f.url ?? null;
-  }
-  return row.image_url ?? null;
+/**
+ * Primera imagen que se puede enseñar de un inmueble (features.images[] o columna).
+ * La hoja del banco no cuenta: es contenido de la ficha, y esto es una sugerencia.
+ */
+export function imagenDeSugerencia(row: any): string | null {
+  const galeria = Array.isArray(row.features?.images) ? row.features.images : [];
+  return [...galeria, row.image_url]
+    .map((imagen: any) => (imagen && typeof imagen === 'object' ? imagen.image ?? imagen.url : imagen))
+    .find((url) => typeof url === 'string' && url !== '' && !esHojaDeBanco(url)) ?? null;
 }
 
 const SAME_ZONE_KM = 2; // radio para considerar "mismo barrio" por geo
@@ -92,7 +94,7 @@ export async function recommendInZone(opts: {
   // ciertos: recomendar una «oficina de 5 m²» junto a la ficha que el usuario está
   // leyendo la convierte en una sugerencia del Radar, no en un aviso más del
   // catálogo. Ver `engine/plausibilidad.ts`.
-  const inmCols = 'id, type, city, zone, price, area_m2, discount_pct, source, source_url, image_url, features';
+  const inmCols = 'id, type, city, zone, price, area_m2, discount_pct, source, image_url, features';
 
   const [bancos, portal, remates] = await Promise.all([
     supabase.from('inmuebles').select(inmCols)
@@ -105,7 +107,7 @@ export async function recommendInZone(opts: {
       .eq('is_opportunity', true).lte('discount_pct', REC_MAX_DISCOUNT)
       .order('discount_pct', { ascending: false, nullsFirst: false }).limit(POOL_INM),
     supabase.from('remates')
-      .select('id, property_type, city, department, minimum_bid, appraisal_value, minimum_bid_pct, source, source_url, image_url, features')
+      .select('id, property_type, city, department, minimum_bid, appraisal_value, minimum_bid_pct, source, image_url, features')
       .eq('is_active', true).eq('city', city).gte('auction_date', todayISO())
       .not('appraisal_value', 'is', null).not('minimum_bid', 'is', null)
       .order('minimum_bid_pct', { ascending: true, nullsFirst: false }).limit(POOL_REM),
@@ -133,7 +135,7 @@ export async function recommendInZone(opts: {
         kind, id: r.id, type: r.type, city: r.city, zone,
         price: num(r.price), reference: num(r.features?.market?.market_ppm2),
         discount_pct: Math.round(d * 10) / 10, metric_label: 'bajo mercado',
-        source: r.source, source_url: r.source_url, image: inmuebleImage(r),
+        source: r.source, image: imagenDeSugerencia(r),
         same_type: !!type && r.type === type,
         same_zone: sameZone(zone, num(r.features?.lat), num(r.features?.lng)),
         beats_current: d >= minDisc,
@@ -158,7 +160,7 @@ export async function recommendInZone(opts: {
     recs.push({
       kind: 'remate', id: r.id, type: r.property_type, city: r.city, zone: r.department ?? null,
       price: bid, reference: av, discount_pct: Math.round(d * 10) / 10, metric_label: 'bajo avalúo',
-      source: r.source, source_url: r.source_url, image: r.image_url ?? null,
+      source: r.source, image: r.image_url ?? null,
       same_type: !!type && r.property_type === type, same_zone: false, beats_current: d >= minDisc,
     });
   }

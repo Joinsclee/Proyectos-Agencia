@@ -16,6 +16,7 @@
  * el usuario no ha pagado no debe salir del servidor.
  */
 import { clasificar, type CreceTier } from '../engine/crece.js';
+import { estadoCupo, leerCupo, yaDesbloqueada, type Cupo } from './cupo.js';
 import { accesoRemate, origenDemandante, requiereSuscripcionRemate } from '../engine/remates-legal.js';
 
 export type Plan = 'anonimo' | 'free' | 'suscrito';
@@ -119,6 +120,50 @@ export function accesoRemateFicha(
   return { completa: true, motivo: null, avisoRiesgo: a === 'gratis_con_aviso' };
 }
 
+/**
+ * El acceso de este usuario a una ficha, SIN gastar nada.
+ *
+ * Lo usan el reporte y el análisis con IA. Pedirlos no es abrir la ficha: si
+ * restaran del cupo, quien pide un análisis perdería una de sus fichas del mes sin
+ * haberla visto. Por eso no abren nada, solo contestan a quien ya la tiene abierta.
+ */
+export function accesoSinGastar(
+  usuario: { plan?: string | null; cupo?: Cupo } | null | undefined,
+  kind: 'portal' | 'banco' | 'remate',
+  id: string,
+  fila: Record<string, any>,
+): Acceso {
+  const plan = planDe(usuario);
+  const cupo = usuario?.cupo ?? leerCupo(null);
+  const estado = { desbloqueada: yaDesbloqueada(cupo, id), restantes: estadoCupo(cupo, plan).restantes };
+  return kind === 'remate'
+    ? accesoRemateFicha(fila, plan, estado)
+    : accesoInmueble(fila.crece_tier, plan, estado);
+}
+
+/** El almacén de las hojas. Lo único público que hay en él son las imágenes genéricas. */
+const HOJA_DE_BANCO = /\/inmuebles-pdf\/(?!placeholders\/)/i;
+
+/**
+ * ¿Esta imagen es la hoja de un banco?
+ *
+ * BBVA y Aval no publican fotos: publican una hoja por inmueble con la dirección, la
+ * matrícula y el teléfono de quien vende, y el Radar la guarda como imagen de la
+ * ficha. Entregarla en una ficha cerrada deja leer en la imagen todo lo que
+ * `redactar()` quita de los campos.
+ *
+ * Se reconoce por la carpeta y no por una lista de bancos: el día que otro publique
+ * hojas, la suya nace protegida sin que nadie tenga que acordarse.
+ */
+export function esHojaDeBanco(url: unknown): boolean {
+  return typeof url === 'string' && HOJA_DE_BANCO.test(url);
+}
+
+/** Lo mismo para un elemento de la galería, que puede venir como texto o como objeto. */
+const traeHoja = (imagen: unknown): boolean => (imagen && typeof imagen === 'object'
+  ? Object.values(imagen).some((valor) => esHojaDeBanco(valor))
+  : esHojaDeBanco(imagen));
+
 /** Cuántas fotos se entregan en una ficha bloqueada (la spec dice 3). */
 const FOTOS_BLOQUEADA = 3;
 
@@ -151,9 +196,12 @@ const CAMPOS_REMATE_RESERVADOS = [
  * fuente seguían viajando por dentro de `features` mientras las columnas
  * `address` y `source_url` se anulaban por fuera. Un campo nuevo que se llame como
  * lo que oculta queda cubierto desde el día uno.
+ *
+ * `evidencia` está por `cuota_parte_evidencia`: es el trozo del aviso del juzgado que
+ * explica el porcentaje, y trae el nombre y la cédula de la persona demandada.
  */
 const CLAVE_FEATURE_RESERVADA =
-  /url|address|direccion|ubicacion|link|contacto|phone|telefono|tel$|email|correo|_raw$|^code$|matricula|catastral|owner|propietario/i;
+  /url|address|direccion|ubicacion|link|contacto|phone|telefono|tel$|email|correo|_raw$|^code$|matricula|catastral|owner|propietario|evidencia|^title$|^ai_/i;
 
 /** …salvo las fotos, que la ficha bloqueada sí enseña (recortadas). */
 const CLAVE_FEATURE_PERMITIDA = new Set(['image_url', 'images', 'photos', 'thumbnail']);
@@ -169,9 +217,13 @@ const CLAVE_FEATURE_PERMITIDA = new Set(['image_url', 'images', 'photos', 'thumb
 export function redactar<T extends Record<string, any>>(row: T, acceso: Acceso): T {
   if (acceso.completa) return { ...row, _acceso: acceso };
   const f = { ...((row.features ?? {}) as Record<string, any>) };
-  // Fotos: solo las primeras, sin el resto de la galería.
-  if (Array.isArray(f.images)) f.images = f.images.slice(0, FOTOS_BLOQUEADA);
-  if (Array.isArray(f.photos)) f.photos = f.photos.slice(0, FOTOS_BLOQUEADA);
+  const hojaReservada = [row.image_url, f.image_url, f.thumbnail, f.images, f.photos].flat().some(traeHoja);
+  // Fotos: solo las primeras, sin el resto de la galería. La hoja del banco se quita
+  // ANTES de contar: al revés, una hoja entre las tres primeras dejaría dos fotos.
+  if (Array.isArray(f.images)) f.images = f.images.filter((i) => !traeHoja(i)).slice(0, FOTOS_BLOQUEADA);
+  if (Array.isArray(f.photos)) f.photos = f.photos.filter((i) => !traeHoja(i)).slice(0, FOTOS_BLOQUEADA);
+  if (traeHoja(f.image_url)) delete f.image_url;
+  if (traeHoja(f.thumbnail)) delete f.thumbnail;
   delete f.description;
   delete f.lat; delete f.lng;          // sin ubicación exacta
   delete f.copia_publicacion;          // el aviso íntegro es contenido de pago
@@ -198,6 +250,9 @@ export function redactar<T extends Record<string, any>>(row: T, acceso: Acceso):
     // y en los bancos el código del boletín. Anular `source_url` y dejar este
     // sería cerrar la puerta y dejar la llave puesta. El cliente no lo usa.
     source_id: null,
+    ...(traeHoja(row.image_url) ? { image_url: null } : {}),
+    // Para que la ficha pueda decir que hay una hoja en vez de enseñar un hueco.
+    ...(hojaReservada ? { _hoja_reservada: true } : {}),
     ...reservados,
     _acceso: acceso,
     _bloqueada: true,

@@ -29,6 +29,9 @@ function nuevoCliente(): SupabaseClient {
   });
 }
 
+/** ¿La demo deja elegir quién mira, con cuentas inventadas? Ver `server/demo/personas.ts`. */
+export const DEMO_ELIGE_QUIEN = MODO_DEMO && env.RADAR_DEMO_QUIEN === 'elegir';
+
 /**
  * El cliente de la demo se construye UNA vez y se comparte, igual que el real.
  *

@@ -53,7 +53,7 @@
           <p>Recibe un resumen cuando haya oportunidades que coincidan con tu ciudad, presupuesto y tipo de inmueble.</p>
           <div class="status-note" id="delivery-note" hidden></div>
           <form class="form-grid" id="alert-form">
-            <div class="field"><label for="alert-city">Ciudad</label><input id="alert-city" name="city" required minlength="2" maxlength="80"></div>
+            <div class="field"><label for="alert-city">Ciudad</label><select id="alert-city" name="city" required><option value="">Cargando ciudades…</option></select></div>
             <div class="field"><label for="alert-budget">Presupuesto máximo (millones)</label><input id="alert-budget" name="budget" inputmode="numeric" placeholder="500"></div>
             <div class="field"><label for="alert-type">Tipo</label>
               <select id="alert-type" name="type">
@@ -114,7 +114,14 @@
       </aside>
     </section>
   </main>
+  <footer class="pie">
+    <a href="/planes">Planes</a>
+    <a href="/terminos">Términos de uso y política de datos</a>
+    <a id="ayuda-pie" hidden>Ayuda</a>
+  </footer>
+  <script src="/nombres.js"></script>
   <script src="/sesion.js"></script>
   <script src="/cuenta.js"></script>
+  <script src="/pie.js"></script>
 </body>
 </html>

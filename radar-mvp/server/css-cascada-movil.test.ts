@@ -116,7 +116,7 @@ function finDe(css: string, abre: number): number {
   return css.length;
 }
 
-const HOJAS = ['server/public/styles.css', 'server/public/portal.css', 'server/public/legal.css'];
+const HOJAS = ['server/public/styles.css', 'server/public/portal.css', 'server/public/legal.css', 'server/public/cookies.css'];
 
 test('ninguna regla de @media queda anulada por su propia regla base escrita más abajo', async () => {
   const anuladas: string[] = [];

@@ -64,6 +64,8 @@ const FILTROS: ListQuery[] = [
   { city: 'medellin', type: 'building' }, { city: 'medellin', zone: 'barrio 7' }, { city: 'medellin', areaMin: 330 },
   { city: 'medellin', priceMin: 200_000_000, priceMax: 300_000_000 }, { city: 'envigado', opp: '1' }, { opp: 'high' },
   { tier: 'mercado' }, { city: 'envigado', tier: 'mercado' },
+  // Escrita como en otra fuente: la web pide a la vez todas las formas de la ciudad.
+  { city: 'Medellín' }, { city: 'Medellín', type: 'building' },
 ];
 const ORDENES = ['precio_asc', 'precio_desc', 'precio_m2_asc', 'discount_desc', 'recent'];
 const BUSQUEDAS: ListQuery[] = [
@@ -113,7 +115,7 @@ function pesadas(peticiones: URL[], tope: number): string[] {
 
 const paginaLlena = (peticion: URL): unknown[] => Array.from(
   { length: Number(peticion.searchParams.get('limit')) || 1 },
-  (_, i) => ({ id: `ficha-${i}`, price: 1, city: 'cali', type: 'house' }),
+  (_, i) => ({ id: `ficha-${i}`, price: 1, city: 'medellin', type: 'house' }),
 );
 const lasDeVerdad = (peticion: URL): unknown[] => JSON.parse(
   base.sql(`select coalesce(json_agg(t), '[]') from (${comoSql(peticion)}) t;`),
@@ -134,6 +136,7 @@ describe('lo que lee la base para contestar a la web', { skip: posible ? false :
     const listados = pedido.filter((p) => p.searchParams.get('select') === '*');
 
     assert.equal(listados.length, BUSQUEDAS.length);
+    assert.ok(listados.some((p) => p.searchParams.get('city') === 'in.(Medellín,medellin)'), 'nadie ha pedido una ciudad con dos formas');
     assert.deepEqual(pesadas(listados, TOPE_POR_BUSQUEDA), []);
   });
 

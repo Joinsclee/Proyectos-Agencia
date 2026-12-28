@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 // lado y `await import` por otro se cargaban dos instancias del módulo y el
 // relleno de las tablas no se veía desde la otra.
 import { filasCargadas as filasDemoCargadas } from './demo/cliente-falso.js';
-import { MODO_DEMO } from '../lib/supabase.js';
+import { DEMO_ELIGE_QUIEN, MODO_DEMO } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import {
   queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, getProperty, remateBankFacets,
@@ -31,8 +31,8 @@ import { fichasDe } from './destacados.js';
 import { IdentidadNoDisponible, registerUser, loginUser, refreshSession } from './auth.js';
 import { solicitarRecuperacion, restablecerPassword, correoDeRecuperacionDisponible } from './recuperar-password.js';
 import { analyzeProperty, marketOnly, rentalOnly } from './analysis.js';
-import { puedeForzarAnalisis } from './analysis-access.js';
-import { consumirCupo, estadoCupo, leerCupo, yaDesbloqueada } from './cupo.js';
+import { MENSAJE_ANALISIS_CERRADO, puedeForzarAnalisis } from './analysis-access.js';
+import { consumirCupo, estadoCupo, leerCupo } from './cupo.js';
 import { estadoCupoReportes, leerCupoReportes } from './cupo-reportes.js';
 import {
   MENSAJE_RECHAZO,
@@ -44,8 +44,9 @@ import {
   type ComparablesReporte,
 } from './reporte.js';
 import { construirResumenCuenta, nombreArchivoResumen } from './resumen-cuenta.js';
+import { nombreDelAmbito } from './nombres.js';
 import { warmCityPools } from '../engine/zone-comps.js';
-import { planDe, redactarLista, redactarMixta, redactar, resumenBloqueo, accesoInmueble, accesoRemateFicha } from './acceso.js';
+import { planDe, redactarLista, redactarMixta, redactar, resumenBloqueo, accesoInmueble, accesoRemateFicha, accesoSinGastar } from './acceso.js';
 import {
   consumirConsulta, estadoConsultas, leerConsultas, puedeAdjuntar, validarAdjunto, LIMITE_CONSULTAS_FREE,
 } from './asistente.js';
@@ -332,7 +333,7 @@ async function evidenciaParaReporte(
   const v = mercado?.verdict ?? null;
   const alcance = v?.radius_used_km != null
     ? `${v.radius_used_km} km a la redonda`
-    : m?.scope_label ?? null;
+    : nombreDelAmbito(m) || null;
 
   const comparables: ComparablesReporte | null = v && v.market_ppm2 != null
     ? {
@@ -353,7 +354,7 @@ async function evidenciaParaReporte(
         medianaPpm2: m.median_ppm2,
         medianaTotal: m.median_total,
         confianza: m.confidence,
-        alcance: m.scope_label,
+        alcance: nombreDelAmbito(m),
         criterios: m.criteria ?? [],
         // El resumen de zona SÍ se abre a todos los tipos cuando no encuentra
         // suficientes del pedido, y el reporte tiene que decirlo donde se lee.
@@ -373,7 +374,7 @@ async function evidenciaParaReporte(
         canonPorM2: r.median_rent_per_m2,
         n: r.n,
         confianza: r.confidence,
-        alcance: r.scope_label,
+        alcance: nombreDelAmbito(r),
       }
       : null,
   };
@@ -842,12 +843,12 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // cuenta. La ruta JSON de arriba sigue viva para portabilidad de datos;
         // lo que cambia es qu\u00E9 se le ofrece al usuario por delante.
         if (path === '/api/account/resumen' && req.method === 'GET') {
-          const cuenta = await getAccount(user.id);
+          const [cuenta, guardados] = await Promise.all([getAccount(user.id), listFavorites(user.id)]);
           return sendTextDownload(
             res,
             nombreArchivoResumen(user.id),
             'text/html; charset=utf-8',
-            construirResumenCuenta(cuenta as any, new Date().toISOString()),
+            construirResumenCuenta(cuenta, guardados.length, new Date().toISOString()),
           );
         }
         return sendJSON(res, 405, { ok: false, error: 'Método o ruta de cuenta no permitido' });
@@ -992,12 +993,30 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         if ((body.kind !== 'banco' && body.kind !== 'remate') || !body.id) {
           return sendJSON(res, 400, { ok: false, error: 'kind (banco|remate) e id requeridos' });
         }
-        // Consultar es gratis y anónimo; forzar el recálculo cuesta dinero y
-        // reescribe el análisis guardado, así que solo lo hace un administrador.
-        // Para el resto el flag se ignora y se devuelve la caché.
-        const forzar = body.refresh === true
-          ? puedeForzarAnalisis(true, await getUserFromToken(bearer(req)))
-          : false;
+        const quienAnaliza = await getUserFromToken(bearer(req));
+        // El análisis es parte de lo que se vende: el de una ficha de pago solo lo
+        // recibe quien ya la tiene abierta, y pedirlo no la abre. Se decide con la
+        // fila y no con `kind`, porque las fichas de portal llegan aquí como 'banco'.
+        const filaAnalisis = await getProperty(body.kind, body.id);
+        // Sin fila no se sabe si la ficha está cerrada, y el análisis la vuelve a leer por
+        // su cuenta: si solo falló esta lectura, saldría entero.
+        if (!filaAnalisis) {
+          return sendJSON(res, 404, { ok: false, error: 'No pudimos leer este inmueble. Inténtalo de nuevo en un momento.' });
+        }
+        const accesoAnalisis = accesoSinGastar(quienAnaliza, body.kind, body.id, filaAnalisis);
+        if (!accesoAnalisis.completa) {
+          const requiere = accesoAnalisis.requiere ?? 'suscripcion';
+          // 401 cuando falta identificarse: es la señal con la que el navegador
+          // renueva una sesión caducada. Con 403, a quien ya pagó y dejó la pestaña
+          // abierta una hora se le diría que cree una cuenta.
+          return sendJSON(res, requiere === 'registro' ? 401 : 403, {
+            ok: false, requiere, error: MENSAJE_ANALISIS_CERRADO[requiere],
+          });
+        }
+        // Consultar no cuesta; forzar el recálculo sí, y reescribe el análisis
+        // guardado, así que solo lo hace un administrador. Para el resto el flag se
+        // ignora y se devuelve la caché.
+        const forzar = puedeForzarAnalisis(body.refresh, quienAnaliza);
         const result = await analyzeProperty(body.kind, body.id, forzar);
         const status = result.ok ? 200 : result.needs_key ? 503 : 400;
         return sendJSON(res, status, result);
@@ -1052,14 +1071,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // puede consumir en silencio el cupo del otro contador. Si la ficha no
         // está abierta para este usuario, `decidirReporte` lo rechaza y le dice
         // que la abra primero.
-        const cupoFichas = usuario.cupo ?? leerCupo(null);
-        const estadoFichas = {
-          desbloqueada: yaDesbloqueada(cupoFichas, id),
-          restantes: estadoCupo(cupoFichas, plan).restantes,
-        };
-        const acceso = kind === 'remate'
-          ? accesoRemateFicha(fila as any, plan, estadoFichas)
-          : accesoInmueble((fila as any).crece_tier, plan, estadoFichas);
+        const acceso = accesoSinGastar(usuario, kind, id, fila);
 
         // ¿La ficha es contenido de pago, o el Radar se la enseña a cualquiera?
         // Se calcula con el plan gratuito y SIN cupo, que es la pregunta correcta:
@@ -1333,10 +1345,13 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // servidor— así que con la API restringida fallan hagamos lo que hagamos
         // aquí, y un botón que devuelve un error al pulsarlo es peor que no
         // tenerlo. Más aún delante de un cliente.
-        modoDemo: MODO_DEMO,
+        // Con las cuentas inventadas la pantalla tiene que verse como en la web.
+        modoDemo: MODO_DEMO && !DEMO_ELIGE_QUIEN,
         paymentDemoReady: wompiPaymentDemoReady(),
         // Sin URL no hay botón. Ver `RADAR_COMUNIDAD_URL` en lib/env.ts.
         comunidadUrl: env.RADAR_COMUNIDAD_URL ?? null,
+        // Sin contacto no hay enlace de ayuda. Ver `RADAR_AYUDA_URL` en lib/env.ts.
+        ayudaUrl: env.RADAR_AYUDA_URL ?? null,
         // Los destinos de «Aprende con Andrés Giraldo». Sin ninguno, sin botón.
         formacion: {
           kitUrl: env.RADAR_FORMACION_KIT_URL ?? null,
@@ -1457,6 +1472,16 @@ let estadoDemo: { origen: string; filas: number; error?: string } = { origen: 'a
 async function prepararDemo(): Promise<void> {
   if (env.RADAR_DEMO_DATOS !== '1') return;
   const { rellenarTablas, filasCargadas } = await import('./demo/cliente-falso.js');
+
+  // Con cuentas inventadas, datos inventados. Ni disco ni base: quien elige la
+  // cuenta puede entrar como administrador, y eso no se hace sobre datos reales.
+  if (DEMO_ELIGE_QUIEN) {
+    const { tablasDeMuestra } = await import('./demo/muestra.js');
+    rellenarTablas(tablasDeMuestra());
+    estadoDemo = { origen: 'muestra', filas: filasCargadas() };
+    log.info(`Modo demo con cuentas inventadas: ${estadoDemo.filas} filas de muestra.`);
+    return;
+  }
 
   // Primero el disco: en local evita una ida a la base en cada reinicio y
   // permite trabajar sin credenciales. En el contenedor no suele haber nada,

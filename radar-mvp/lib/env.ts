@@ -65,6 +65,14 @@ const EnvSchema = z.object({
    * arrancar en vez de fingir que corrió.
    */
   RADAR_DEMO_DATOS: z.enum(['0', '1']).default('0'),
+  /**
+   * Quién mira en el modo demo. Sin `RADAR_DEMO_DATOS=1` no hace nada.
+   *
+   * 'pro' es la demo de siempre: se entra sin cuenta y todo está abierto.
+   * 'elegir' sirve para COMPROBAR el Radar desde cada sitio —sin cuenta, gratis,
+   * sin fichas, Pro— con cuentas y datos inventados. Nunca lee la base.
+   */
+  RADAR_DEMO_QUIEN: z.enum(['pro', 'elegir']).default('pro'),
 
   // ── Comunidad ──
   //
@@ -74,6 +82,15 @@ const EnvSchema = z.object({
   // Microsoft. Cambiar de plataforma —o abrir la comunidad más adelante— es
   // poner esta variable, sin desplegar código.
   RADAR_COMUNIDAD_URL: z.string().url().optional(),
+
+  // ── Ayuda ──
+  //
+  // A quién escribirle si algo falla: `https://wa.me/57…` o `mailto:…`. Sale en el pie de
+  // todas las páginas y en la confirmación de pago; sin ella no se enseña nada en su lugar.
+  // Solo esas dos formas, porque acaba en el `href` de un enlace.
+  RADAR_AYUDA_URL: z.string().url()
+    .refine((url) => /^(https|mailto):/i.test(url), 'Tiene que empezar por https:// o por mailto:')
+    .optional(),
 
   // ── Formación: «Aprende con Andrés Giraldo» ──
   //

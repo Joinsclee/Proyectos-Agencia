@@ -14,9 +14,13 @@ const texto = (valor: string): string => `'${valor.replaceAll("'", "''")}'`;
 /** `features->>is_project` se escribe `features->>'is_project'`. */
 const columna = (ruta: string): string => ruta.replace(/(->>?)(\w+)/g, (_, flecha, clave) => `${flecha}'${clave}'`);
 
+/** `(cali,"cali, valle")` */
+const separados = (valores: string): string[] => [...valores.slice(1, -1).matchAll(/"([^"]*)"|[^,]+/g)].map((v) => v[1] ?? v[0]);
+
 function condicion(ruta: string, operacion: string): string {
   const [operador, valor] = [operacion.slice(0, operacion.indexOf('.')), operacion.slice(operacion.indexOf('.') + 1)];
   if (operador === 'is' && valor === 'null') return `${columna(ruta)} is null`;
+  if (operador === 'in') return `${columna(ruta)} = any(array[${separados(valor).map(texto).join(', ')}])`;
   if (!(operador in COMPARADORES)) throw new Error(`filtro sin traducir: ${ruta}=${operacion}`);
   return `${columna(ruta)} ${COMPARADORES[operador]} ${texto(valor)}`;
 }

@@ -13,10 +13,6 @@ function esc(value) {
   }[character]));
 }
 
-function typeLabel(value) {
-  return ({ apartment: 'Apartamento', house: 'Casa', lot: 'Lote', commercial: 'Local', office: 'Oficina' }[value] || 'Cualquier tipo');
-}
-
 function formatDate(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -35,6 +31,41 @@ function alertOperationalCopy(alert) {
   return 'Aún no se ha procesado';
 }
 
+/**
+ * Pinta la lista de ciudades sin perder la que ya estuviera elegida.
+ *
+ * `ciudades` llega después que la cuenta. Mientras tanto se ofrecen las que la
+ * persona ya tiene en sus preferencias o en sus alertas.
+ */
+function pintarCiudades(ciudades) {
+  const lista = document.getElementById('alert-city');
+  const clave = RadarNombres.clave(lista.value || account.preferences?.city);
+  const propias = [account.preferences?.city, ...account.alerts.map((alert) => alert.city)];
+  const opciones = RadarNombres.opciones(ciudades ?? [], propias);
+  lista.innerHTML = `<option value="">${ciudades ? 'Elige una ciudad' : 'Cargando ciudades…'}</option>`
+    + opciones.map(({ valor, nombre }) => `<option value="${esc(valor)}">${esc(nombre)}</option>`).join('');
+  lista.value = opciones.find(({ valor }) => RadarNombres.clave(valor) === clave)?.valor ?? '';
+}
+
+function avisar(tipo, texto) {
+  const message = document.getElementById('alert-message');
+  message.className = `message ${tipo}`;
+  message.textContent = texto;
+}
+
+/** Las ciudades donde hoy hay algo publicado, en cualquiera de las tres secciones. */
+async function cargarCiudades() {
+  try {
+    const response = await RadarSesion.fetch('/api/facets?source=todas');
+    const { cities } = await response.json();
+    if (!response.ok || !cities?.length) throw new Error('sin ciudades');
+    pintarCiudades(cities);
+  } catch {
+    pintarCiudades([]);
+    avisar('error', 'No pudimos cargar la lista de ciudades. Recarga la página para verlas todas.');
+  }
+}
+
 function renderAlerts() {
   const root = document.getElementById('alerts-list');
   if (!account.alerts.length) {
@@ -42,7 +73,7 @@ function renderAlerts() {
     return;
   }
   root.innerHTML = account.alerts.map((alert) => `<article class="alert-item">
-    <div><strong>${esc(typeLabel(alert.type))} en ${esc(alert.city)}</strong>
+    <div><strong>${esc(RadarNombres.tipos(alert.type))} en ${esc(RadarNombres.ciudad(alert.city))}</strong>
       <span>${alert.budget ? `Hasta $${Number(alert.budget).toLocaleString('es-CO')} millones · ` : ''}Resumen semanal · ${alert.active ? 'Activa' : 'Pausada'}</span>
       <small class="operational-copy">${esc(alertOperationalCopy(alert))}</small>
     </div>
@@ -90,6 +121,22 @@ function renderSubscriptionHistory() {
     <span>${esc(formatDate(latest.at))}${latest.note ? ` · ${esc(latest.note)}` : ''}</span>`;
 }
 
+/**
+ * El nombre del plan y hasta cuándo dura.
+ *
+ * La cortesía guarda una fecha, pero ningún proceso la hace cumplir: enseñarla sería
+ * anunciar un corte que no va a pasar.
+ */
+function comoSeLlamaElPlan(cuenta) {
+  if (cuenta.plan !== 'pro') return { titulo: 'Explorador', vigencia: '' };
+  if (cuenta.subscriptionSource === 'demo') return { titulo: 'Radar Pro, gratis por ahora', vigencia: '' };
+  return {
+    titulo: 'Radar Pro',
+    vigencia: cuenta.subscriptionValidUntil
+      ? `Activo hasta el ${formatDate(cuenta.subscriptionValidUntil)} · renovación manual` : '',
+  };
+}
+
 function renderAccount() {
   const statusLabels = {
     none: 'Sin suscripción',
@@ -102,7 +149,8 @@ function renderAccount() {
   document.getElementById('account-name').textContent = account.name || 'Mi cuenta';
   document.getElementById('account-email').textContent = account.email;
   document.getElementById('account-plan').textContent = account.plan === 'pro' ? 'Radar Pro' : 'Explorador';
-  document.getElementById('plan-title').textContent = account.plan === 'pro' ? 'Radar Pro' : 'Explorador';
+  const plan = comoSeLlamaElPlan(account);
+  document.getElementById('plan-title').textContent = plan.titulo;
   const status = document.getElementById('subscription-status');
   status.textContent = statusLabels[account.subscriptionStatus] || 'Sin suscripción';
   status.className = `status-chip status-${account.subscriptionStatus || 'none'}`;
@@ -114,14 +162,12 @@ function renderAccount() {
     ? 'Tienes acceso a fichas completas y hasta cinco alertas.'
     : 'Puedes explorar el mercado y mantener una alerta semanal.';
   const validity = document.getElementById('plan-validity');
-  validity.hidden = !account.subscriptionValidUntil;
-  validity.textContent = account.subscriptionValidUntil
-    ? `Vigencia demo hasta ${formatDate(account.subscriptionValidUntil)} · renovación manual`
-    : '';
+  validity.hidden = !plan.vigencia;
+  validity.textContent = plan.vigencia;
   document.getElementById('admin-link-card').hidden = account.role !== 'admin';
   const preferences = account.preferences;
+  pintarCiudades(null);
   if (preferences) {
-    document.getElementById('alert-city').value = preferences.city || '';
     document.getElementById('alert-budget').value = preferences.budget || '';
     document.getElementById('alert-type').value = preferences.type || '';
   }
@@ -185,6 +231,7 @@ async function init() {
     await downloadAccountExport('/api/account/export.csv', `radar-seguimiento-${account.id.slice(0, 8)}.csv`);
   });
   renderAccount();
+  await cargarCiudades();
 }
 
 document.getElementById('alert-form').addEventListener('submit', async (event) => {
@@ -198,23 +245,25 @@ document.getElementById('alert-form').addEventListener('submit', async (event) =
     frequency: 'weekly',
     active: true,
   };
-  const response = await RadarSesion.fetch('/api/account/alerts', {
-    method: 'POST',
-    headers: authHeaders(true),
-    body: JSON.stringify(payload),
-  });
-  const data = await response.json();
-  const message = document.getElementById('alert-message');
-  button.disabled = false;
-  if (!response.ok || !data.ok) {
-    message.className = 'message error';
-    message.textContent = data.error || 'No se pudo crear la alerta.';
-    return;
+  try {
+    const response = await RadarSesion.fetch('/api/account/alerts', {
+      method: 'POST',
+      headers: authHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      avisar('error', data.error || 'No se pudo crear la alerta.');
+      return;
+    }
+    account = data.account;
+    avisar('ok', 'Alerta guardada en tu cuenta.');
+    renderAlerts();
+  } catch {
+    avisar('error', 'No se pudo crear la alerta. Revisa tu conexión e inténtalo otra vez.');
+  } finally {
+    button.disabled = false;
   }
-  account = data.account;
-  message.className = 'message ok';
-  message.textContent = 'Alerta guardada en tu cuenta.';
-  renderAlerts();
 });
 
 document.getElementById('alerts-list').addEventListener('click', async (event) => {

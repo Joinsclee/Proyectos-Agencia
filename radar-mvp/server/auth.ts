@@ -4,7 +4,7 @@
  * parcial → registrar email → suscripción). Login valida contra Supabase Auth.
  */
 import { z } from 'zod';
-import { supabase, clienteDeSesion, MODO_DEMO } from '../lib/supabase.js';
+import { supabase, clienteDeSesion, DEMO_ELIGE_QUIEN, MODO_DEMO } from '../lib/supabase.js';
 import { loginDeDemo } from './demo/sesion.js';
 import { createLogger } from '../lib/logger.js';
 
@@ -108,7 +108,7 @@ export async function loginUser(input: unknown): Promise<AuthResult> {
   // Modo demo: cualquier correo entra como Pro y Supabase Auth no se toca.
   // Va aquí, DESPUÉS de validar el formulario, para que la demo también
   // enseñe los mensajes de «correo inválido» como los enseña el producto.
-  if (MODO_DEMO) return loginDeDemo(email);
+  if (MODO_DEMO && !DEMO_ELIGE_QUIEN) return loginDeDemo(email);
 
   // Con un cliente propio: signInWithPassword deja la sesión fijada en el cliente.
   const { data, error } = await clienteDeSesion().auth.signInWithPassword({ email, password });

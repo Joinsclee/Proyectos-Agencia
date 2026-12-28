@@ -22,6 +22,7 @@
  */
 import { clasePorTier, desviacionTexto } from '../engine/crece.js';
 import type { Plan, Acceso } from './acceso.js';
+import { nombreDeCiudad, nombreDeFuente, nombreDeInmueble, nombreDeLugar, nombreDeTipo } from './nombres.js';
 import {
   consumirCupoReportes,
   type CupoReportes,
@@ -260,19 +261,11 @@ const texto = (valor: unknown): string | null => {
   return t ? t : null;
 };
 
-const TIPOS: Record<string, string> = {
-  apartment: 'Apartamento', house: 'Casa', commercial: 'Local', lot: 'Lote', farm: 'Finca',
-  office: 'Oficina', warehouse: 'Bodega', parking: 'Parqueadero', building: 'Edificio',
-  vehicle: 'Vehículo', rights: 'Derechos',
-};
-const FUENTES: Record<string, string> = {
-  davivienda: 'Davivienda', bancolombia: 'Bancolombia', bbva: 'BBVA', aval: 'Grupo Aval',
-  fincaraiz: 'FincaRaíz', rematandobienes: 'Rama Judicial de Colombia',
-};
+/** En un documento que se enseña a un tercero, la entidad va con su nombre entero. */
+const ENTIDAD: Record<string, string> = { aval: 'Grupo Aval', rematandobienes: 'Rama Judicial de Colombia' };
 
 const capitalizar = (t: string): string => (t ? t.charAt(0).toUpperCase() + t.slice(1) : '');
-const tipoLegible = (t: unknown): string => TIPOS[String(t ?? '')] ?? (t ? capitalizar(String(t)) : 'Inmueble');
-const fuenteLegible = (s: unknown): string => FUENTES[String(s ?? '')] ?? (capitalizar(String(s ?? '')) || '—');
+const fuenteLegible = (s: string | null): string => ENTIDAD[s ?? ''] ?? (nombreDeFuente(s) || '—');
 
 /**
  * Qué características tiene sentido imprimir según QUÉ es el inmueble.
@@ -331,6 +324,7 @@ export function datosDeInmueble(args: {
   const f = (fila.features ?? {}) as Record<string, any>;
   const esRemate = kind === 'remate';
   const tipo = esRemate ? fila.property_type : fila.type;
+  const ciudad = nombreDeCiudad(texto(fila.city));
 
   const caracteristicas: Array<{ etiqueta: string; valor: string }> = [];
   const anotar = (etiqueta: string, valor: string | number | null | undefined) => {
@@ -338,7 +332,7 @@ export function datosDeInmueble(args: {
       caracteristicas.push({ etiqueta, valor: String(valor) });
     }
   };
-  anotar('Tipo', tipoLegible(tipo));
+  anotar('Tipo', nombreDeTipo(tipo));
   const area = numero(fila.area_m2) ?? numero(f.area_m2) ?? numero(f.area);
   anotar('Área', area != null ? `${area} m²` : null);
   // El reporte es la misma ficha en papel, así que hereda la misma regla: no se
@@ -376,11 +370,11 @@ export function datosDeInmueble(args: {
   return {
     kind,
     id: String(fila.id ?? ''),
-    titulo: `${tipoLegible(tipo)} en ${capitalizar(String(fila.city ?? ''))}`,
-    ciudad: capitalizar(String(fila.city ?? '')),
+    titulo: nombreDeInmueble(tipo, ciudad),
+    ciudad,
     zona: texto(fila.zone) ?? texto(f.neighborhood),
-    departamento: texto(fila.department) ? capitalizar(String(fila.department)) : null,
-    fuente: fuenteLegible(fila.source),
+    departamento: nombreDeLugar(texto(fila.department)) || null,
+    fuente: fuenteLegible(texto(fila.source)),
     precio: numero(fila.price),
     precioPorM2: numero(fila.price_per_m2),
     descuentoPct: esRemate ? descuentoRemate : numero(fila.discount_pct),
