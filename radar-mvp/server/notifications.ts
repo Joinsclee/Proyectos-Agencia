@@ -6,10 +6,14 @@ import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { enFila } from './fila-por-cuenta.js';
 import {
+  alertasQueCubre,
+  entitledPlanFromMetadata,
+  huellaDeAlerta,
   isAlertDue,
   readAlerts,
   MAX_REVISIONES,
   readDeliveryHistory,
+  tiposDeAlerta,
   type RadarAlert,
   type RadarDeliveryRecord,
 } from './commercial.js';
@@ -152,31 +156,6 @@ function moneyLabel(value: number | null): string {
   return value
     ? `$${Math.round(value).toLocaleString('es-CO')}`
     : 'Precio por confirmar';
-}
-
-/** Los tipos de una alerta, venga como lista o como el valor único de antes. */
-function tiposDeAlerta(alert: { type?: unknown }): string[] {
-  if (Array.isArray(alert.type)) return alert.type.filter((t): t is string => typeof t === 'string' && t !== '');
-  return typeof alert.type === 'string' && alert.type !== '' ? [alert.type] : [];
-}
-
-/**
- * Dos alertas que piden lo mismo son una alerta.
- *
- * Ciudad, tipos y presupuesto: si coinciden, el correo que saldría de una es el
- * que saldría de la otra. La idempotencia de envío no protege de esto —su clave
- * lleva el `alert.id`, así que dos identificadores distintos son dos correos—,
- * y no es hipotético: al revisar antes de encender el despacho, dos de las tres
- * cuentas con alertas tenían la suya duplicada. Una habría recibido el mismo
- * correo dos veces; la otra, dos correos con 1 y con 7 inmuebles, que es peor
- * porque parecen desmentirse.
- */
-export function huellaDeAlerta(alert: RadarAlert): string {
-  return [
-    String(alert.city ?? '').trim().toLowerCase(),
-    tiposDeAlerta(alert).slice().sort().join('+'),
-    String(alert.budget ?? ''),
-  ].join('|');
 }
 
 /**
@@ -641,11 +620,13 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
       // agrupa: ahí se prueba UNA alerta concreta por su id, y saltársela porque
       // tiene una hermana sería contestar sobre otra cosa.
       const mando = canary ? null : principalesDeAlertas(alerts);
+      const cubiertas = alertasQueCubre(entitledPlanFromMetadata(user.user_metadata), alerts);
       // Lo que le pasó a cada principal, para copiárselo a sus gemelas después.
       const resultados = new Map<string, { attemptedAt: string; matchCount: number; enviada: boolean }>();
       for (const alert of alerts) {
         if (canary && alert.id !== canary.alertId) continue;
         if (mando && mando.get(alert.id) !== alert.id) continue;
+        if (mando && !cubiertas.has(alert.id)) continue;
         if (canary) {
           targetAlertFound = true;
           targetAlertActive = alert.active;

@@ -243,6 +243,42 @@ export function maxAlertsForPlan(plan: CommercialPlan): number {
   return plan === 'pro' ? 5 : 1;
 }
 
+/** Los tipos de una alerta, venga como lista o como el valor único de antes. */
+export function tiposDeAlerta(alert: { type?: unknown }): string[] {
+  if (Array.isArray(alert.type)) return alert.type.filter((t): t is string => typeof t === 'string' && t !== '');
+  return typeof alert.type === 'string' && alert.type !== '' ? [alert.type] : [];
+}
+
+/**
+ * Dos alertas que piden lo mismo son una alerta.
+ *
+ * Ciudad, tipos y presupuesto: si coinciden, el correo que saldría de una es el
+ * que saldría de la otra. La idempotencia de envío no protege de esto —su clave
+ * lleva el `alert.id`, así que dos identificadores distintos son dos correos—,
+ * y no es hipotético: al revisar antes de encender el despacho, dos de las tres
+ * cuentas con alertas tenían la suya duplicada. Una habría recibido el mismo
+ * correo dos veces; la otra, dos correos con 1 y con 7 inmuebles, que es peor
+ * porque parecen desmentirse.
+ */
+export function huellaDeAlerta(alert: RadarAlert): string {
+  return [
+    String(alert.city ?? '').trim().toLowerCase(),
+    tiposDeAlerta(alert).slice().sort().join('+'),
+    String(alert.budget ?? ''),
+  ].join('|');
+}
+
+/**
+ * Las alertas activas que salen con ese plan: las que se tocaron más tarde, que van primero en la cuenta.
+ *
+ * Quien deja el plan de pago conserva las suyas. Las que ya no le cubre esperan intactas, por si vuelve.
+ */
+export function alertasQueCubre(plan: CommercialPlan, alerts: RadarAlert[]): Set<string> {
+  const activas = alerts.filter(({ active }) => active);
+  const busquedas = [...new Set(activas.map(huellaDeAlerta))].slice(0, maxAlertsForPlan(plan));
+  return new Set(activas.filter((alert) => busquedas.includes(huellaDeAlerta(alert))).map(({ id }) => id));
+}
+
 export function readAlerts(metadata: Record<string, unknown> | null | undefined): RadarAlert[] {
   if (!Array.isArray(metadata?.radar_alerts)) return [];
   return metadata.radar_alerts

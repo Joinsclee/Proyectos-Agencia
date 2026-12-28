@@ -139,6 +139,16 @@ const abrirCuenta = async (cambios: Red) => {
   return { ...await abrir('cuenta.html', ['nombres.js', 'cuenta.js'], red, { radar_refresh: 'refresco' }), red };
 };
 
+test('la cuenta dice qué alertas no salen porque el plan no las cubre', async () => {
+  const dos = ['cali', 'pasto'].map((id) => ({ ...CUENTA.alerts[0], id, city: id }));
+  const p = await abrirCuenta({ '/api/account': () => laCuenta({ alerts: dos, alertasSinCubrir: [dos[1].id] }) });
+
+  const [cali, pasto] = p.el('alerts-list').innerHTML.split('</article>').map(textoDe);
+  assert.match(cali, /Cali .*Activa/);
+  assert.match(pasto, /Pasto .*En espera/);
+  assert.match(pasto, /Tu plan no la cubre/);
+});
+
 for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS)) {
   test(`mi cuenta: si al eliminar una alerta ${cual}, se dice y se puede volver a pulsar`, async () => {
     const p = await abrirCuenta({ '/api/account/alerts/cali': contesta, ...(renovacion ? { '/api/auth/refresh': renovacion } : {}) });

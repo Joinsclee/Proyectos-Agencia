@@ -73,10 +73,12 @@ function renderAlerts() {
     root.innerHTML = '<div class="empty-state">Aún no tienes alertas activas.</div>';
     return;
   }
+  const enEspera = (alert) => account.alertasSinCubrir?.includes(alert.id);
+  const estado = (alert) => (enEspera(alert) ? 'En espera' : alert.active ? 'Activa' : 'Pausada');
   root.innerHTML = account.alerts.map((alert) => `<article class="alert-item">
     <div><strong>${esc(RadarNombres.tipos(alert.type))} en ${esc(RadarNombres.ciudad(alert.city))}</strong>
-      <span>${alert.budget ? `Hasta $${Number(alert.budget).toLocaleString('es-CO')} millones · ` : ''}Resumen semanal · ${alert.active ? 'Activa' : 'Pausada'}</span>
-      <small class="operational-copy">${esc(alertOperationalCopy(alert))}</small>
+      <span>${alert.budget ? `Hasta $${Number(alert.budget).toLocaleString('es-CO')} millones · ` : ''}Resumen semanal · ${estado(alert)}</span>
+      <small class="operational-copy">${esc(enEspera(alert) ? 'Tu plan no la cubre: no te llegará hasta que vuelvas a Radar Pro o elimines otra.' : alertOperationalCopy(alert))}</small>
     </div>
     <button class="danger-link" type="button" data-delete-alert="${encodeURIComponent(alert.id)}">Eliminar</button>
   </article>`).join('');

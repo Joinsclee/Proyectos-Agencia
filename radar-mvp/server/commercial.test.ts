@@ -8,6 +8,8 @@ import {
   commercialPlanFromMetadata,
   entitledPlanFromMetadata,
   isAlertDue,
+  alertasQueCubre,
+  huellaDeAlerta,
   maxAlertsForPlan,
   readAlerts,
   readDeliveryHistory,
@@ -15,7 +17,7 @@ import {
   subscriptionStatusFromMetadata,
   type RadarAlert,
 } from './commercial.js';
-import { huellaDeAlerta, principalesDeAlertas } from './notifications.js';
+import { principalesDeAlertas } from './notifications.js';
 
 test('normaliza planes históricos al catálogo comercial', () => {
   assert.equal(commercialPlanFromMetadata(undefined), 'free');
@@ -270,4 +272,20 @@ test('dos alertas gemelas mandan un solo correo, y gana la de ventana más antig
   const apagada = alerta({ id: 'apagada', active: false });
   const m2 = principalesDeAlertas([apagada, gemelas[0]]);
   assert.equal(m2.get('nueva'), 'nueva');
+});
+
+test('el plan cubre las primeras búsquedas activas; las iguales cuentan una vez y las pausadas no cuentan', () => {
+  const alerta = (extra: Partial<RadarAlert> & { id: string }): RadarAlert => ({
+    city: 'armenia', budget: '200', type: [], active: true, frequency: 'weekly',
+    createdAt: '2026-07-29T22:47:22.265Z', updatedAt: '2026-07-29T22:47:22.265Z', ...extra,
+  });
+  const alertas = [
+    alerta({ id: 'pausada', city: 'cali', active: false }),
+    alerta({ id: 'primera', city: 'pasto' }),
+    alerta({ id: 'gemela', city: 'pasto' }),
+    alerta({ id: 'segunda', city: 'neiva' }),
+  ];
+
+  assert.deepEqual([...alertasQueCubre('free', alertas)], ['primera', 'gemela']);
+  assert.deepEqual([...alertasQueCubre('pro', alertas)], ['primera', 'gemela', 'segunda']);
 });

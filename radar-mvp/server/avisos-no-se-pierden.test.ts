@@ -123,6 +123,24 @@ test('dos avisos iguales quedan revisados hasta la misma hora, y sale un solo co
   assert.deepEqual(revisadosHasta(), [LAS_NUEVE, LAS_NUEVE]);
 });
 
+test('quien baja al plan gratuito recibe la alerta que cubre su plan, y las demás esperan sin perderse', async () => {
+  const otra = (id: string, city: string) => ({ ...avisoRevisado(id, '2026-12-16T10:05:00.000Z'), city });
+  const tres = [otra('aviso-1', 'cali'), otra('aviso-2', 'bogota'), otra('aviso-3', 'pasto')];
+  const conPlan = (plan: object) => ({ ...conAvisos(...tres), user_metadata: { radar_alerts: tres, ...plan } });
+
+  persona = conPlan({ subscription_status: 'canceled', plan: 'pro' });
+  await runAlertDispatch(new Date('2026-12-23T10:05:00.000Z'));
+
+  assert.equal(correos.length, 1);
+  assert.deepEqual(revisadosHasta(), [LAS_NUEVE, '2026-12-16T10:05:00.000Z', '2026-12-16T10:05:00.000Z']);
+
+  correos = [];
+  persona = conPlan({ subscription_status: 'active' });
+  await runAlertDispatch(new Date('2026-12-23T10:05:00.000Z'));
+
+  assert.equal(correos.length, 3, 'con el plan de pago salen todas');
+});
+
 test('si el motor no ha vuelto a pasar, la revisión no retrocede ni repite', async () => {
   const yaRevisado = '2026-12-23T09:45:00.000Z';
   persona = conAvisos(avisoRevisado('aviso-1', yaRevisado));

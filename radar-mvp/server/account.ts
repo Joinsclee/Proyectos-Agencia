@@ -19,6 +19,7 @@ import {
   RadarPreferencesSchema,
   SubscriptionUpdateSchema,
   cambiarSimulaciones,
+  alertasQueCubre,
   entitledPlanFromMetadata,
   isAdminMetadata,
   maxAlertsForPlan,
@@ -55,6 +56,8 @@ const listaDe = <T>(valor: unknown): T[] => (Array.isArray(valor) ? valor : []);
 function publicAccount(user: CuentaCruda) {
   const metadata = metadatosDeCuenta(user) as Metadata;
   const plan = entitledPlanFromMetadata(metadata);
+  const alerts = readAlerts(metadata);
+  const cubiertas = alertasQueCubre(plan, alerts);
   return {
     id: user.id,
     // Con esto la página reconoce una respuesta que se cruzó con otra más nueva.
@@ -79,7 +82,8 @@ function publicAccount(user: CuentaCruda) {
     // marcado como visto y se quedaba sin bienvenida. Ver `server/bienvenida.ts`.
     hitos: leerHitos(metadata),
     simulations: listaDe<Simulation>(metadata.radar_simulations),
-    alerts: readAlerts(metadata),
+    alerts,
+    alertasSinCubrir: alerts.filter(({ id, active }) => active && !cubiertas.has(id)).map(({ id }) => id),
     deliveryHistory: readDeliveryHistory(metadata),
     subscriptionHistory: readSubscriptionAudit(metadata)
       .slice(0, 20)
