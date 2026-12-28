@@ -46,7 +46,7 @@ export const sesionDe = (persona: string, vuelta = 1): Sesion => (
 );
 
 export type Contestar = (
-  url: string, opciones?: { method?: string; headers?: Record<string, string>; body?: string },
+  url: string, opciones?: { method?: string; headers?: Record<string, string>; body?: string; keepalive?: boolean },
 ) => Response | Promise<Response>;
 
 /** «Mi Radar», como se guarda. */
@@ -93,6 +93,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       let relojes: Array<{ vence: () => void; ms: number }> = [];
       /** Lo que hay abierto encima del listado. */
       let capa: { ficha: null; ventana: string } | null = null;
+      /** Las veces que el teclado vuelve a la ventana. */
+      let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
       const [barra, miRadar, ventana] = [caja(), caja(), caja()];
       const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
@@ -104,7 +106,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           set innerHTML(html: string) { miRadar.innerHTML = html; pintadas += 1; },
         },
         'modal-content': ventana,
-        modal: { contains: () => true },
+        modal: { contains: () => false },
+        'modal-close': { focus: () => { alTeclado += 1; } },
       };
       const estado = { tab: 'portal' };
       pestanas.push(pestana);
@@ -186,6 +189,7 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         /** Un listado o una ficha, que a una sesión caducada le contestan como a cualquiera. */
         listado: (url: string) => correr('pedirJSON')(url) as Promise<{ plan: string }>,
         salir: () => correr('RadarSesion.salir()'),
+        recordarCuenta: (cuenta: object) => { correr('RadarSesion.recordarCuenta')(cuenta); },
         /** Lo que hace la página al cargar: saber quién es y pedir su cuenta. */
         cargar: () => correr('initAuth()') as Promise<void>,
 
@@ -201,12 +205,17 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           calc.guardar();
         },
         abrirLista: () => correr('abrirSimulaciones()'),
-        cerrarVentana: () => { capa = null; },
+        /** Abre otra cosa en la misma ventana: una ficha, la bienvenida… */
+        abrirOtraCosa(texto: string) {
+          ventana.innerHTML = texto;
+          capa = { ficha: null, ventana: 'otra' };
+        },
+        alTeclado: () => alTeclado,
         borrarSimulacion(key: string) {
           if (!capa) correr('abrirSimulaciones()');
           pulsar(ventana, 'data-sim-borrar', key);
         },
-        /** Lo que se lee en la ventana de las simulaciones. */
+        /** Lo que se lee en la ventana. */
         lista: () => (capa ? textoDe(ventana.innerHTML) : ''),
         /** «Guardar y ver resultados», con los tres pasos ya elegidos. */
         personalizar(radar: Omit<MiRadar, 'complete'>) {

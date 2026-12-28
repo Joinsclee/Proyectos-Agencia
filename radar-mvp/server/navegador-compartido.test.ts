@@ -29,22 +29,29 @@ async function anaRenovando(donde: Donde) {
   await turno();
   return { nav, pestana, cuenta, enviadas, contestar: (r: Response) => contestar(r) };
 }
+/** La sesión que hay guardada. */
+const guardada = (nav: Navegador) => {
+  const { radar_token, radar_refresh } = nav.guardado();
+  return { radar_token, radar_refresh };
+};
 const renovada = () => Response.json({ ok: true, token: tokenDe('ana', 2), refreshToken: 'refresco-ana-2' });
 const rechazada = () => Response.json({ ok: false }, { status: 401 });
 
 for (const donde of DONDE) {
   test(`en ${donde}, la renovación tardía de una persona no toca la sesión de la que entró después`, async () => {
-    for (const respuesta of [renovada, rechazada]) {
-      const { nav, pestana, cuenta, enviadas, contestar } = await anaRenovando(donde);
+    // Al entrar puede no venir refresco, y entonces el guardado sigue siendo el de Ana.
+    for (const deBeto of [sesionDe('beto'), { radar_token: tokenDe('beto') }]) {
+      for (const respuesta of [renovada, rechazada]) {
+        const { nav, pestana, cuenta, enviadas, contestar } = await anaRenovando(donde);
 
-      nav.guardar(sesionDe('beto'));
-      contestar(respuesta());
+        nav.guardar(deBeto);
+        contestar(respuesta());
 
-      await assert.rejects(cuenta);
-      const { radar_token, radar_refresh } = nav.guardado();
-      assert.deepEqual({ radar_token, radar_refresh }, sesionDe('beto'));
-      assert.equal(enviadas.length, 1, 'lo que pidió Ana no se repite como Beto');
-      assert.ok(pestana.recargas() > 0, 'la pestaña sigue enseñando lo de Ana');
+        await assert.rejects(cuenta);
+        assert.deepEqual(guardada(nav), { ...sesionDe('ana'), ...deBeto });
+        assert.equal(enviadas.length, 1, 'lo que pidió Ana no se repite como Beto');
+        assert.ok(pestana.recargas() > 0, 'la pestaña sigue enseñando lo de Ana');
+      }
     }
   });
 
@@ -56,7 +63,7 @@ for (const donde of DONDE) {
     contestar(renovada());
 
     await assert.rejects(cuenta);
-    assert.deepEqual([nav.guardado().radar_token, nav.guardado().radar_refresh], [undefined, undefined]);
+    assert.deepEqual(guardada(nav), { radar_token: undefined, radar_refresh: undefined });
   });
 
   test(`en ${donde}, si ya la renovó otra pestaña de la misma persona, vale esa`, async () => {
@@ -68,18 +75,12 @@ for (const donde of DONDE) {
 
       assert.equal((await cuenta).status, 200);
       assert.equal(enviadas.at(-1), `Bearer ${tokenDe('ana', 3)}`);
-      const { radar_token, radar_refresh } = nav.guardado();
-      assert.deepEqual({ radar_token, radar_refresh }, sesionDe('ana', 3));
+      assert.deepEqual(guardada(nav), sesionDe('ana', 3));
       assert.equal(pestana.recargas(), 0);
     }
   });
 }
 
-/** La sesión que hay guardada. */
-const guardada = (nav: Navegador) => {
-  const { radar_token, radar_refresh } = nav.guardado();
-  return { radar_token, radar_refresh };
-};
 type Peticion = { quien: string; contestar(r: Response): void };
 /** Deja cada petición en manos de la prueba, y a la renovación le da la sesión que toque. */
 function enMano(alRenovar: () => Response) {
@@ -221,6 +222,19 @@ test('lo que alguien preparó antes de tener cuenta sí pasa a la suya', () => {
   nav.abrir('la aplicación');
 
   assert.deepEqual(personal(nav.guardado()), { ...SIN_ENTRAR, radar_cuenta_v1: '{"de":"ana"}' });
+});
+
+test('lo que contesta la cuenta de quien ya no está no se apunta en este navegador', () => {
+  for (const quienSigue of ['nadie', 'otra persona']) {
+    const nav = navegador(sesionDe('ana'));
+    const pestana = nav.abrir('las demás páginas');
+    if (quienSigue === 'nadie') pestana.salir(); else nav.guardar(sesionDe('beto'));
+    const antes = nav.guardado();
+
+    pestana.recordarCuenta({ updatedAt: '2026-12-01T10:00:00.000Z', preferences: { city: 'cali' } });
+
+    assert.deepEqual(nav.guardado(), antes, `sigue ${quienSigue}`);
+  }
 });
 
 test('cerrar sesión se lleva la sesión y lo personal', () => {

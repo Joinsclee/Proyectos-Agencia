@@ -68,9 +68,8 @@
   function leerCuenta() {
     try { return JSON.parse(localStorage.getItem(CUENTA)); } catch { return null; }
   }
-  /** Con el navegador lleno, al menos de quién es. Y en ningún caso la de otro día. */
+  /** Con el navegador lleno, solo de quién es: ocupa menos que lo que hubiera, y la de otro día no puede quedarse. */
   function guardarCuenta(cuenta) {
-    localStorage.removeItem(CUENTA);
     for (const una of [cuenta, { de: cuenta.de }]) {
       try { localStorage.setItem(CUENTA, JSON.stringify(una)); return; } catch { /* no cabe */ }
     }
@@ -223,7 +222,7 @@
   }
 
   window.RadarSesion = {
-    fetch: pedir, renovar, token, cerrar, salir,
+    fetch: pedir, token, salir,
     /** De quién es la sesión guardada. Sirve para saber si sigue delante la misma persona. */
     persona: () => personaDe(token()),
     /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
@@ -231,7 +230,7 @@
     /** ¿Sigue delante la persona de esta página? Pudo salir, o entrar otra, desde otra pestaña. */
     sigueSiendoSuya,
     recordarCuenta,
-    /** Lo último que se supo de su cuenta. */
-    ultimaCuenta: () => (persona && leerCuenta()?.de === persona ? leerCuenta() : null),
+    /** Lo último que se supo de su cuenta. Al cargar ya se quitó la que fuera de otra persona. */
+    ultimaCuenta: leerCuenta,
   };
 }());

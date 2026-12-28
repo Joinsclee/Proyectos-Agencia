@@ -238,10 +238,8 @@ RadarSesion.alCaducar = () => {
   auth.user = null;
   auth.account = null;
   corazones = new Set();
-  deCamino.clear();
   pintarCorazones();
   ponerLoGuardado({ simulations: guestSimulations() });
-  radarSetupState.open = false;
   renderAuthBar();
   renderRadarSetup();
   if (historial.capaActual()?.ventana === 'simulaciones') closeModal(); // Son las de la cuenta.
@@ -819,7 +817,6 @@ function paintFavs() {
 }
 window.__toggleFav = async function (ev, kind, id) {
   ev.stopPropagation(); ev.preventDefault();
-  if (!auth.token) return; // El corazón solo se ve con cuenta.
   const clave = favKey(kind, id);
   const yaVaUno = deCamino.has(clave);
   deCamino.set(clave, !favSet.has(clave));
@@ -3317,7 +3314,7 @@ async function saveSimulation(calc) {
   if (estado) {
     estado.textContent = enLaCuenta
       ? 'Guardada en tu cuenta: la tienes en cualquier dispositivo.'
-      : 'Guardada en este dispositivo. Al crear tu cuenta, pasa a ella.';
+      : 'Guardada en este dispositivo. Al entrar en tu cuenta, pasa a ella.';
   }
   showToast(enLaCuenta ? 'Simulación guardada en tu cuenta.' : 'Simulación guardada en este dispositivo.');
 }

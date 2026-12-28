@@ -106,9 +106,14 @@ test('planes: si no se pudo leer la cuenta, no se ofrece activar un plan que pue
   }
 });
 
-test('planes: si los planes no se pueden leer se dice, en vez de enseñar la página vacía', async () => {
-  for (const contesta of [averia, demasiadas]) {
-    assert.match((await abrirPlanes({ '/api/plans': contesta })).dice(), /No se pudieron cargar los planes/);
+test('planes: si no se pueden leer los planes, o lo que cuestan hoy, se dice en vez de enseñar un precio que no es', async () => {
+  for (const ruta of ['/api/plans', '/api/config']) {
+    for (const contesta of [averia, demasiadas]) {
+      const p = await abrirPlanes({ [ruta]: contesta });
+
+      assert.match(p.dice(), /No se pudieron cargar los planes/, ruta);
+      assert.doesNotMatch(p.el('plans').innerHTML, /plan-price/, ruta);
+    }
   }
 });
 

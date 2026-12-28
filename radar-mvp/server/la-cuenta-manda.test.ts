@@ -109,6 +109,11 @@ const CAMBIOS: Record<string, Cambio> = {
     hacer: (p) => { void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] }); },
     queda: { ciudad: 'medellin', alerta: 'medellin activa' },
   },
+  'personaliza su Radar sin tener alerta': {
+    hacer: (p) => { void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] }); },
+    queda: { ciudad: 'medellin' },
+    antes: { ...LO_DE_BETO, radar_alerts: [] },
+  },
   'activa la alerta': {
     hacer: (p) => { void p.activarAlerta(); }, queda: { alerta: 'bogota activa' }, antes: { ...LO_DE_BETO, radar_alerts: [] },
   },
@@ -119,6 +124,7 @@ const CAMBIOS: Record<string, Cambio> = {
 const TROPIEZOS: Record<string, Contestar> = {
   'no hay red': () => { throw new TypeError('Failed to fetch'); },
   'el servidor no puede': () => new Response('<html>', { status: 502 }),
+  'el servidor falla por dentro': () => Response.json({ error: 'Error interno del servidor' }, { status: 500 }),
   'nadie contesta': () => new Promise(() => {}),
   'la respuesta se pierde cuando ya estaba hecho': async (url, opciones) => {
     await alRadar(url, opciones);
@@ -130,13 +136,18 @@ for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS
   test(`si ${que}, queda en la cuenta y se ve`, async () => {
     const beto = crearCuenta(antes);
     const deseado = { ...beto.tiene(), ...queda };
-    const p = await abrir(navegador(sesionDe(beto.id)));
+    const envios: unknown[] = [];
+    const p = await abrir(navegador(sesionDe(beto.id)), (url, opciones) => {
+      if (opciones?.method) envios.push(opciones.keepalive);
+      return alRadar(url, opciones);
+    });
 
     hacer(p);
     await asentar();
 
     assert.deepEqual(beto.tiene(), deseado);
     assert.deepEqual(p.aLaVista(), deseado);
+    assert.deepEqual(envios, [true], 'va de una vez, y llega aunque se cierre la pestaña nada más pulsar');
   });
 
   for (const [porque, tropiezo] of Object.entries(TROPIEZOS)) {
@@ -377,6 +388,17 @@ test('una que ya pasó sin que se supiera no vuelve después de borrarla', async
   assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 100');
 });
 
+test('una de este dispositivo que la cuenta no entiende no se vuelve a mandar en cada visita', async () => {
+  const beto = crearCuenta({});
+  const deOtraEpoca = JSON.stringify([{ ...simulacion('1'), kind: 'subasta' }]);
+  const nav = navegador({ ...sesionDe(beto.id), radar_guest_simulations_v1: deOtraEpoca });
+
+  await abrir(nav);
+
+  assert.equal(nav.guardado().radar_guest_simulations_v1, undefined);
+  assert.equal(beto.tiene().simulaciones, '');
+});
+
 test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y no de quien entre después', async () => {
   for (const quienEntra of ['su dueño', 'otra persona']) {
     const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
@@ -592,10 +614,11 @@ test('la lista dice cuál se está borrando, y no se repinta encima de lo que se
   assert.equal(pendientes.length, 2, 'el segundo toque no manda otra');
   await pendientes[0]!.soltar();
   assert.equal(p.lista().match(/Borrando…/g)?.length, 1, 'la otra sigue en camino');
+  assert.ok(p.alTeclado() > 0, 'el botón que tenía el foco ya no está: el teclado sigue en la ventana');
 
-  p.cerrarVentana();
+  p.abrirOtraCosa('La ficha de otro inmueble');
   await pendientes[1]!.soltar();
-  assert.equal(p.lista(), '');
+  assert.equal(p.lista(), 'La ficha de otro inmueble');
   p.abrirLista();
   assert.match(p.lista(), /Todavía no has guardado ninguna/);
 });
