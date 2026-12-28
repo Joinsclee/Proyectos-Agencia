@@ -119,7 +119,7 @@ export async function buscarParaAsistente(
 
   const fuente: FuenteBusqueda = esRemate ? 'remate' : p.fuente === 'banco' ? 'banco' : 'portal';
   const total = r.total ?? filas.length;
-  registrarBusqueda(userId, { ...p, ciudad: q.city, fuente }, total);
+  registrarBusqueda(userId, { ...p, ciudad: q.city, tipo: q.type, fuente }, total);
   return {
     ok: true,
     total,

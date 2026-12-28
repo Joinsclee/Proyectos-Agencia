@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { abrirPanel } from './demo/panel-de-prueba.js';
 import vm from 'node:vm';
 
 interface Estado {
@@ -210,11 +211,11 @@ test('todo filtro que se pinta en pantalla tiene nombre en la dirección', async
   const app = await leer('server/public/app.js');
   const conocidos = new Set(url.CONTROLES.map(([control]) => control));
 
-  // Los tres caminos por los que `buildFilters()` crea un control: el `id`
+  // Los tres caminos por los que `htmlDeFiltros()` crea un control: el `id`
   // escrito a mano, y los ayudantes que lo componen a partir de una clave.
   const ids = new Set<string>();
   for (const m of app.matchAll(/id="(f-[A-Za-z]+)"/g)) ids.add(m[1]);
-  for (const m of app.matchAll(/\bfSelect(?:Dependiente)?\('([A-Za-z]+)'/g)) ids.add(`f-${m[1]}`);
+  for (const m of app.matchAll(/\bfLista\('([A-Za-z]+)'/g)) ids.add(`f-${m[1]}`);
   for (const m of app.matchAll(/\bfRange\('([A-Za-z]+)'/g)) {
     ids.add(`f-${m[1]}Min`);
     ids.add(`f-${m[1]}Max`);
@@ -260,16 +261,12 @@ test('la dirección se escribe desde `load()`, que es por donde pasan todas las 
 });
 
 test('cambiar de sección deja un paso atrás; cambiar un filtro no', async () => {
-  const app = await leer('server/public/app.js');
-  const inicio = app.indexOf('async function activarPestana(');
-  assert.notEqual(inicio, -1, 'ya no existe `activarPestana`');
-  const cuerpo = app.slice(inicio, app.indexOf('\n}', inicio));
-  assert.ok(
-    /empujarProximaUrl = true;\s*\n\s*(?:const enPantalla = )?await load\(/.test(cuerpo),
-    'cambiar de sección tiene que empujar una entrada en el historial, o «atrás» vuelve a sacar de la aplicación',
-  );
-  assert.ok(
-    app.includes("window.addEventListener('popstate'"),
-    'sin `popstate`, los botones atrás y adelante del navegador no reconstruyen la búsqueda',
-  );
+  const p = await abrirPanel();
+  await p.ir('bancos');
+  p.elegirCiudad('cali');
+  assert.deepEqual(p.direcciones, [
+    // Sin este paso, «atrás» vuelve a sacar de la aplicación.
+    { busqueda: 'tab=bancos', pasoNuevo: true },
+    { busqueda: 'tab=bancos&city=cali', pasoNuevo: false },
+  ]);
 });

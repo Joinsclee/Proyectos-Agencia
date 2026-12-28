@@ -787,7 +787,7 @@ export async function getProperty(kind: 'portal' | 'banco' | 'remate', id: strin
   return kind === 'remate' ? sanitizeRemateForDisplay(data) : data;
 }
 
-/** La página no pide el listado hasta tener los filtros: si no llegan en este rato, sigue sin ellos. */
+/** Lo que se espera a los filtros. La página busca sin ellos, y los vuelve a pedir con la búsqueda siguiente. */
 const PLAZO_FILTROS_MS = 10_000;
 
 /** Bancos demandantes (distintos) en remates con audiencia futura, con conteo. */
@@ -904,10 +904,9 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
 /**
  * Los filtros de Portales y los del buscador, servidos de memoria.
  *
- * La página los pide al entrar en la pestaña y solo entonces pide el listado: lo
- * que tarden se SUMA a la espera de quien ha pulsado «Portales». Medido el
- * 2026-12-26, eran entre 2 y 6 segundos de la primera visita. Espera quien los
- * estrena; después se sirve lo último que se supo y se relee por detrás.
+ * Medido el 2026-12-26, leerlos cuesta entre 2 y 6 segundos, y mientras tanto quien
+ * entra no puede elegir ciudad. Espera quien los estrena; después se sirve lo último
+ * que se supo y se relee por detrás.
  *
  * Bancos se lee siempre: su desplegable dice cuántas fichas hay por entidad y esa
  * cifra tiene que cuadrar con el listado. Con ciudad tampoco se guarda nada: la

@@ -513,6 +513,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await page.locator('#vecinas .vecina').count(), 0);
 
       const ciudad = page.locator('#f-city');
+      await page.locator('#f-city option').nth(1).waitFor({ state: 'attached' });
       if (!(await ciudad.locator('option[value="medellin"]').count())) return; // sin inventario hoy
       await ciudad.selectOption('medellin');
       await waitForResults(page);
@@ -538,27 +539,45 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
-  test('la lista de barrios no frena la búsqueda: si se cae lo dice, y vuelve con la siguiente', async () => {
-    // Al recargar con una ciudad puesta, la búsqueda esperaba a esta lista: si se caía, la
-    // página no pasaba de «Preparando el portal…» ni ofrecía reintentar.
+  test('las ciudades vecinas salen aunque las cifras que las deciden lleguen después que el listado', async () => {
+    const { context, page, assertClean } = await openIsolatedPage();
+    try {
+      const contestar = await retener(page, '**/api/stats*');
+      await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
+      await waitForResults(page);
+      contestar();
+      await page.locator('#vecinas .vecina').first().waitFor();
+      assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('las listas de los filtros no frenan la búsqueda: si se caen lo dicen, y vuelven con la siguiente', async () => {
+    // La búsqueda las esperaba: si una se caía, la página no pasaba de «Preparando el
+    // portal…» ni ofrecía reintentar.
     const { context, page } = await openIsolatedPage();
     try {
-      const barrios = '**/api/facets*city=*';
-      const contestar = await retener(page, barrios, (ruta) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' }));
-      const primeraOpcion = page.locator('#f-zone option').first();
+      const listas = '**/api/facets*';
+      const contestar = await retener(page, listas, (ruta) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' }));
+      const dicen = (ciudades: string, barrios: string) => Promise.all([
+        page.locator('#f-city option', { hasText: ciudades }).waitFor({ state: 'attached' }),
+        page.locator('#f-zone option', { hasText: barrios }).waitFor({ state: 'attached' }),
+      ]);
 
       await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
       await waitForResults(page);
-      assert.equal(await primeraOpcion.textContent(), 'Cargando barrios…', 'el listado debe salir con la lista en camino');
+      await dicen('Cargando…', 'Cargando…');
+      assert.equal(await page.locator('#f-city').inputValue(), 'medellin');
       contestar();
-      await page.locator('#f-zone option', { hasText: 'Barrios no disponibles' }).waitFor({ state: 'attached' });
+      await dicen('No disponibles', 'No disponibles');
 
-      await page.unroute(barrios);
+      await page.unroute(listas);
       await page.locator('#f-order').selectOption({ index: 1 });
-      await page.locator('#f-zone option', { hasText: 'Todos los barrios' }).waitFor({ state: 'attached' });
+      await dicen('Todas', 'Todos los barrios');
 
       // «Limpiar» no espera a ninguna lista: aunque tarden, lo que se elija después no se borra.
-      await retener(page, '**/api/facets*');
+      await retener(page, listas);
       await page.locator('#clear').click();
       await page.waitForFunction(() => !location.search.includes('city='), undefined, { timeout: 30_000 });
       await waitForResults(page);
@@ -594,8 +613,9 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     try {
       await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
       await waitForResults(page);
-      const contestar = await retener(page, '**/api/facets?source=bancos');
-      const listasDeBancos = page.waitForResponse('**/api/facets?source=bancos');
+      const deBancos = ['**/api/facets?source=bancos', '**/api/bancos?*'];
+      const contestar = await Promise.all(deBancos.map((cual) => retener(page, cual)));
+      const respuestas = Promise.all(deBancos.map((cual) => page.waitForResponse(cual)));
       await irAPestana(page, 'bancos');
       await irAPestana(page, 'portal');
       await page.locator('#f-zone').waitFor({ state: 'attached' });
@@ -604,8 +624,8 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
 
       // Bancos ponía su ciudad en los filtros de Portales y buscaba con ella.
-      contestar();
-      await (await listasDeBancos).finished();
+      contestar.forEach((soltar) => soltar());
+      await Promise.all((await respuestas).map((r) => r.finished()));
       await page.waitForTimeout(500);
       await waitForResults(page);
       assert.equal(await page.locator('#f-city').inputValue(), 'cali');

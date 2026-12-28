@@ -34,8 +34,8 @@ git diff --check
 Condiciones de salida:
 
 - TypeScript sin errores.
-- 129 pruebas o más aprobadas.
-- 10/10 recorridos E2E aprobados.
+- `npm test` sin ningún fallo.
+- Recorridos E2E sin ningún fallo. Uno está en pausa por decisión del cliente.
 - Sin secretos, `.env`, sesiones o archivos de salida en el diff.
 - PR revisado y checks remotos en verde.
 - Commit de merge identificado antes de abrir EasyPanel.
@@ -226,7 +226,7 @@ Resultados esperados:
   valores, `vacío` y `no responde`, significan que la web abre pero sin fichas.
 - `/api/config`: Supabase público válido, estado del correo y
   `paymentDemoReady: true` cuando Wompi Sandbox esté habilitado.
-- E2E: 10/10.
+- E2E: ningún fallo. Uno está en pausa por decisión del cliente.
 - Sin incremento sostenido de respuestas `500` en los logs.
 
 ## 5. Rollback

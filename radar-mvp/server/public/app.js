@@ -1376,136 +1376,91 @@ function valoresDelPanel() {
   return puestos;
 }
 
-/** El panel de la sección tal como salió, sin nada elegido. */
-let panelEnBlanco = '';
-
-/** Arma el panel de la sección. Devuelve lo que tenía puesto el que sustituye, si lo sustituye. */
-async function buildFilters() {
-  const tab = state.tab;
-  const cambio = cambioDeSeccion;
-  const plazo = () => ({ signal: AbortSignal.timeout(25000) });
+/**
+ * Pinta el panel de la sección, entero y sin nada elegido.
+ *
+ * Sale al momento: lo que viene de la base llega después (ver `traerListas`). El panel esperaba a
+ * esas listas y la búsqueda esperaba al panel. Con la base lenta daba tiempo a cambiar de sección,
+ * a limpiar o a buscar otra cosa, y lo elegido, sin un control donde quedarse, se perdía o volvía
+ * a aparecer después.
+ */
+function buildFilters() {
+  const { tab } = state;
+  // La portada no filtra nada: es una selección, no una búsqueda.
+  const conFiltros = tab !== 'guardados' && tab !== 'home';
   const controls = document.querySelector('.controls');
   const workspace = $('search-workspace');
-  const filtersAreRelevant = tab !== 'guardados' && tab !== 'home';
-  if (controls) controls.hidden = !filtersAreRelevant;
-  if (workspace) workspace.classList.toggle('is-results-only', !filtersAreRelevant);
-  // La portada no filtra nada: es una selección, no una búsqueda.
-  if (tab === 'guardados' || tab === 'home') {
-    $('filters').innerHTML = '';
-    updateFilterCount();
-    return;
-  }
+  if (controls) controls.hidden = !conFiltros;
+  if (workspace) workspace.classList.toggle('is-results-only', !conFiltros);
+  // Lo que se estaba escribiendo no se busca aparte: va en la búsqueda que sale ahora.
+  window.clearTimeout(buildFilters.inputTimer);
+  const panel = $('filters');
+  panel.innerHTML = conFiltros ? htmlDeFiltros(tab) : '';
+  panel.querySelectorAll('select, input').forEach((el) => {
+    const seEscribe = el.tagName === 'INPUT';
+    el.addEventListener(seEscribe ? 'input' : 'change', () => {
+      if (el.id === 'f-city') quitarBarrio();
+      updateFilterCount();
+      if (!seEscribe) { load(1); return; }
+      window.clearTimeout(buildFilters.inputTimer);
+      buildFilters.inputTimer = window.setTimeout(() => load(1), 320);
+    });
+  });
+  traerListas(panel, tab);
+  mostrarMisFichas();
+  updateFilterCount();
+}
+
+function htmlDeFiltros(tab) {
   // El orden va PRIMERO, antes que cualquier filtro. Estaba al final de la
   // columna, debajo de precio, área, habitaciones y estrato, así que había que
-  // bajar hasta el fondo para cambiar lo primero que uno quiere cambiar. Vale
-  // para las tres secciones, así que se pinta aquí y no en cada rama.
-  let html = `<div class="f"><label for="f-order">Orden</label><select id="f-order">`
+  // bajar hasta el fondo para cambiar lo primero que uno quiere cambiar.
+  const orden = `<div class="f"><label for="f-order">Orden</label><select id="f-order">`
     + `${ORDERS[tab].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>`;
-  if (tab !== 'remates') {
-    const fc = await fetch(`/api/facets?source=${tab}`, plazo()).then((r) => r.json());
-    html += fSelect('city', 'Ciudad', fc.cities, nombreCiudad);
-    // El barrio nace APAGADO y sin opciones. Ofrecerlos todos —los de las 77
-    // ciudades juntos— no acota nada: en la misma lista salían barrios de Pereira
-    // y de Bogotá, y elegir uno sin haber dicho la ciudad no significa nada. Se
-    // llena solo cuando hay ciudad, en `traerBarrios`.
-    if (tab === 'portal') html += fSelectDependiente('zone', 'Barrio', 'Elige una ciudad primero');
-    html += fSelect('type', 'Tipo', fc.types, typeLbl);
+  if (tab === 'remates') {
+    return orden
+      + fLista('city', 'Ciudad', 'ciudades', 'Todas')
+      + fLista('type', 'Tipo', 'tipos', 'Todas')
+      // Demandante: dropdown con TODOS los bancos detectados (pedido del cliente).
+      + fLista('bank', 'Demandante (banco)', 'demandantes', 'Todos los demandantes')
+      + fRange('bid', 'Postura (millones)', 'Ej. 80', 'Ej. 300', 'f-dinero');
+  }
+  // Filtro por CATEGORÍA del Índice CRECE, con la tabla maestra de la
+  // especificación y nada más. Convivieron un tiempo con dos atajos heredados
+  // —«cualquier oportunidad», «solo las de mayor señal»— que describían
+  // recortes propios, sin nombre en la tabla: quien elegía «cualquier
+  // oportunidad» no sabía si eso incluía «Abajo del Mercado», y las tres
+  // primeras categorías ya cubren esa intención diciendo exactamente qué
+  // traen. Un desplegable en el que dos opciones se solapan con las otras seis
+  // obliga a adivinar; este habla un solo idioma, el del veredicto.
+  const opcionesTier = TABLA_CRECE.map((t) =>
+    `<option value="${t.tier}">${t.estrellasTexto} ${esc(t.lectura)}</option>`).join('');
+  return orden
+    + fLista('city', 'Ciudad', 'ciudades', 'Todas')
+    + (tab === 'portal' ? fLista('zone', 'Barrio', 'barrios', 'Todos los barrios') : '')
+    + fLista('type', 'Tipo', 'tipos', 'Todas')
     // En Bancos, la entidad es lo primero que la gente quiere acotar: cada banco
-    // publica su cartera con criterios distintos. Solo se listan las que hoy
-    // tienen inventario, con cuántas fichas trae cada una, para que se vea de
-    // antemano si acotar merece la pena.
-    if (tab === 'bancos' && (fc.banks || []).length > 1) {
-      const opts = ['<option value="">Todos los bancos</option>'].concat(
-        fc.banks.map((b) => `<option value="${esc(b.source)}">${esc(srcLbl(b.source))} (${b.count})</option>`),
-      );
-      html += `<div class="f"><label for="f-bank">Banco</label><select id="f-bank">${opts.join('')}</select></div>`;
-    }
-    // Filtro por CATEGORÍA del Índice CRECE, con la tabla maestra de la
-    // especificación y nada más. Convivieron un tiempo con dos atajos heredados
-    // —«cualquier oportunidad», «solo las de mayor señal»— que describían
-    // recortes propios, sin nombre en la tabla: quien elegía «cualquier
-    // oportunidad» no sabía si eso incluía «Abajo del Mercado», y las tres
-    // primeras categorías ya cubren esa intención diciendo exactamente qué
-    // traen. Un desplegable en el que dos opciones se solapan con las otras seis
-    // obliga a adivinar; este habla un solo idioma, el del veredicto.
-    const opcionesTier = TABLA_CRECE.map((t) =>
-      `<option value="${t.tier}">${t.estrellasTexto} ${esc(t.lectura)}</option>`).join('');
-    html += `<div class="f"><label for="f-opp">Valoración de la oportunidad</label><select id="f-opp">`
-      + `<option value="">Todas</option>`
-      + opcionesTier
-      + `</select></div>`;
-    // Solo para el plan gratuito: es el único que tiene fichas «suyas» que
-    // encontrar. Para un suscriptor no significa nada —las tiene todas abiertas—
-    // y para un anónimo no hay ninguna. Un filtro que a dos de los tres planes no
-    // les dice nada es un filtro que estorba.
-    if (planActual() === 'free') {
-      html += `<div class="f"><label for="f-desbloqueadas">Mis fichas</label>`
-        + `<select id="f-desbloqueadas"><option value="">Todas</option>`
-        + `<option value="1">Solo las que ya desbloqueé</option></select></div>`;
-    }
+    // publica su cartera con criterios distintos.
+    + (tab === 'bancos' ? fLista('bank', 'Banco', 'bancos', 'Todos los bancos') : '')
+    + `<div class="f"><label for="f-opp">Valoración de la oportunidad</label><select id="f-opp">`
+    + `<option value="">Todas</option>${opcionesTier}</select></div>`
+    + `<div class="f" id="mis-fichas" hidden><label for="f-desbloqueadas">Mis fichas</label>`
+    + `<select id="f-desbloqueadas"><option value="">Todas</option>`
+    + `<option value="1">Solo las que ya desbloqueé</option></select></div>`
     // «f-dinero» sube el tamaño del «(millones)». En 10 px y gris claro pasaba
     // desapercibido, y quien no lo lee escribe 5.000 creyendo que pide 5.000
     // millones cuando está pidiendo cinco billones. Los ejemplos del placeholder
     // dicen la escala sin que haya que leer el label.
-    html += fRange('price', 'Precio (millones)', 'Ej. 200', 'Ej. 500', 'f-dinero');
-    html += fRange('area', 'Área (m²)', 'mín', 'máx');
-    html += `<div class="f"><label for="f-bedroomsMin">Habitaciones</label><select id="f-bedroomsMin"><option value="">Todas</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>`;
-    if (tab === 'portal') html += fStratum();
-  } else {
-    // Las facetas de REMATES, no las del portal. Son dos universos distintos: un
-    // remate puede estar en un municipio donde FincaRaíz no publica nada, y así el
-    // desplegable dejaba fuera 19 ciudades con remates reales —Popayán, Yopal,
-    // Buenaventura— mientras ofrecía decenas que no tenían ninguno.
-    const fc = await fetch('/api/facets?source=remates', plazo()).then((r) => r.json());
-    html += fSelect('city', 'Ciudad', fc.cities, nombreCiudad);
-    // Los tipos también salen del inventario: la lista fija omitía `vehicle` y
-    // `rights`, que son 64 fichas reales que nadie podía acotar.
-    html += fSelect('type', 'Tipo', fc.types, typeLbl);
-    // Demandante: dropdown con TODOS los bancos detectados (pedido del cliente).
-    const bk = await fetch('/api/remate-banks', plazo()).then((r) => r.json()).catch(() => ({ banks: [] }));
-    const bankOpts = ['<option value="">Todos los demandantes</option>', '<option value="1">Solo bancos (todos)</option>']
-      .concat((bk.banks || []).map((b) => `<option value="${esc(b.name)}">${esc(b.name)} (${b.count})</option>`));
-    html += `<div class="f"><label for="f-bank">Demandante (banco)</label><select id="f-bank">${bankOpts.join('')}</select></div>`;
-    html += fRange('bid', 'Postura (millones)', 'Ej. 80', 'Ej. 300', 'f-dinero');
-  }
-  // Entre el `await` de las facetas y esta línea el usuario puede haber cambiado
-  // de pestaña. Sin esta comprobación, la respuesta lenta pisa a la rápida: el
-  // caso medido era Remates → Portal en menos de dos segundos, y Portal acababa
-  // con los filtros de Remates —Demandante, Postura— porque Remates hace dos
-  // peticiones y aterrizaba la última. El usuario se quedaba sin Barrio, Estrato,
-  // Precio ni Área hasta recargar, y lo que escribía viajaba como parámetros que
-  // el listado del portal ignora en silencio.
-  //
-  // Mismo criterio que `state.loadSeq` usa para los listados: el que llega tarde
-  // se descarta.
-  if (cambio !== cambioDeSeccion) return;
-  const previos = valoresDelPanel();
-  panelEnBlanco = html;
-  montarPanel();
-  return previos;
+    + fRange('price', 'Precio (millones)', 'Ej. 200', 'Ej. 500', 'f-dinero')
+    + fRange('area', 'Área (m²)', 'mín', 'máx')
+    + `<div class="f"><label for="f-bedroomsMin">Habitaciones</label><select id="f-bedroomsMin"><option value="">Todas</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>`
+    + (tab === 'portal' ? fStratum() : '');
 }
 
-function montarPanel() {
-  $('filters').innerHTML = panelEnBlanco;
-  updateFilterCount();
-
-  $('filters').querySelectorAll('select, input').forEach((el) => {
-    const ev = el.tagName === 'INPUT' ? 'input' : 'change';
-    el.addEventListener(ev, () => {
-      if (el.id === 'f-city') repopZones(el.value);
-      updateFilterCount();
-      if (ev === 'input') {
-        window.clearTimeout(buildFilters.inputTimer);
-        buildFilters.inputTimer = window.setTimeout(() => load(1), 320);
-      } else {
-        load(1);
-      }
-    });
-  });
-}
-function fSelect(key, label, values, fmt) {
-  const opts = ['<option value="">Todas</option>'].concat((values || []).map((v) => `<option value="${esc(v)}">${esc(fmt(v))}</option>`));
-  return `<div class="f"><label for="f-${esc(key)}">${esc(label)}</label><select id="f-${esc(key)}">${opts.join('')}</select></div>`;
+/** Un desplegable cuyas opciones trae `traerListas`. Mientras no las tiene, dice qué falta. */
+function fLista(key, label, lista, todas) {
+  return `<div class="f"><label for="f-${key}">${label}</label>`
+    + `<select id="f-${key}" data-lista="${lista}" data-todas="${todas}"></select></div>`;
 }
 function fRange(key, label, ph1, ph2, clase = '') {
   return `<div class="f${clase ? ` ${clase}` : ''}"><label>${label}</label><div class="f-range">
@@ -1518,75 +1473,118 @@ function fStratum() {
     <select id="f-stratumMin" aria-label="Estrato mínimo"><option value="">mín</option>${opts}</select>
     <select id="f-stratumMax" aria-label="Estrato máximo"><option value="">máx</option>${opts}</select></div></div>`;
 }
+
+const facetas = (fuente, ciudad = '') => `/api/facets?source=${fuente}${ciudad && `&city=${encodeURIComponent(ciudad)}`}`;
+
 /**
- * Un desplegable que no sirve de nada hasta que otro tenga valor.
+ * Las listas que vienen de la base: de dónde sale cada una y cómo se lee.
  *
- * Sale deshabilitado y diciendo qué falta, en vez de vacío: un control apagado y
- * mudo se lee como algo roto, y uno lleno de opciones inservibles es peor todavía.
+ * Las usan los desplegables que dicen `data-lista`, en el panel y en la caja de la portada. Cada
+ * fuente tiene las suyas: hay remates en municipios donde el portal no publica nada, y al revés.
  */
-function fSelectDependiente(key, label, aviso) {
-  return `<div class="f"><label for="f-${esc(key)}">${esc(label)}</label>`
-    + `<select id="f-${esc(key)}" disabled><option value="">${esc(aviso)}</option></select></div>`;
+const LISTAS = {
+  ciudades: { ruta: (fuente) => facetas(fuente), opciones: ({ cities = [] }) => cities.map((c) => [c, nombreCiudad(c)]) },
+  tipos: { ruta: (fuente) => facetas(fuente), opciones: ({ types = [] }) => types.map((t) => [t, typeLbl(t)]) },
+  // Los de UNA ciudad. Los de las 77 juntas no acotan nada: salían barrios de Pereira y de Bogotá en
+  // la misma lista, y elegir uno sin haber dicho la ciudad no significa nada.
+  barrios: {
+    ruta: () => { const ciudad = $('f-city').value; return ciudad && facetas('portal', ciudad); },
+    vacia: 'Sin barrios en esta ciudad',
+    opciones: ({ zones = [] }) => zones.map((z) => [z, nombreLugar(z)]),
+  },
+  // Con cuántas fichas trae cada uno, para que se vea de antemano si acotar merece la pena.
+  bancos: { ruta: (fuente) => facetas(fuente), opciones: ({ banks = [] }) => banks.map((b) => [b.source, `${srcLbl(b.source)} (${b.count})`]) },
+  demandantes: {
+    ruta: () => '/api/remate-banks',
+    siempre: [['1', 'Solo bancos (todos)']],
+    opciones: ({ banks = [] }) => banks.map((b) => [b.name, `${b.name} (${b.count})`]),
+  },
+};
+
+/** Lo mismo que las guarda el servidor. El panel se rearma varias veces por visita. */
+const LISTA_VALE_MS = 10 * 60_000;
+const listasPedidas = new Map();
+function pedirLista(ruta) {
+  const pedida = listasPedidas.get(ruta);
+  if (pedida && Date.now() - pedida.cuando < LISTA_VALE_MS) return pedida.datos;
+  const datos = fetch(ruta, { signal: AbortSignal.timeout(25000) })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  listasPedidas.set(ruta, { cuando: Date.now(), datos });
+  datos.catch((error) => {
+    console.warn('listas:', ruta, error);
+    listasPedidas.delete(ruta);
+  });
+  return datos;
 }
 
-/** Los barrios de cada ciudad, pedidos una vez por visita: el panel se rearma varias. */
-const barriosPorCiudad = new Map();
-function pedirBarrios(city) {
-  const yaPedidos = barriosPorCiudad.get(city);
-  if (yaPedidos) return yaPedidos;
-  const pedidos = fetch(`/api/facets?source=portal&city=${encodeURIComponent(city)}`, { signal: AbortSignal.timeout(25000) })
-    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then((fc) => fc.zones || []);
-  barriosPorCiudad.set(city, pedidos);
-  // Ni un fallo ni una lista vacía se quedan: la próxima vez puede haberlos.
-  const olvidar = () => barriosPorCiudad.delete(city);
-  pedidos.then((zonas) => { if (!zonas.length) olvidar(); }, olvidar);
-  return pedidos;
-}
-
-/** Cambia las opciones de barrio y deja puesto el elegido, venga o no en la lista. */
-function ponerBarrios(sel, primera, zonas, elegido) {
-  sel.innerHTML = `<option value="">${esc(primera)}</option>`
-    + zonas.map((z) => `<option value="${esc(z)}">${esc(nombreLugar(z))}</option>`).join('');
-  if (elegido) restaurarValorDeFiltro('f-zone', elegido);
-  // Sin lista pero con uno puesto sigue encendido: hay que poder quitarlo.
+/** Cambia las opciones de una lista y deja puesto lo elegido, venga o no en ella. */
+function ponerOpciones(sel, primera, opciones = []) {
+  const elegido = sel.value;
+  const { siempre = [] } = LISTAS[sel.dataset.lista];
+  sel.innerHTML = [['', primera], ...siempre, ...opciones]
+    .map(([valor, texto]) => `<option value="${esc(valor)}">${esc(texto)}</option>`).join('');
   sel.disabled = sel.options.length < 2;
+  if (elegido) restaurarValorDeFiltro(sel.id, elegido);
 }
 
 /**
- * Prepara el barrio para otra ciudad. La lista la trae `traerBarrios()` con la búsqueda.
+ * Trae las listas que les falten a los desplegables de `raiz`. No falla nunca y nadie la espera.
  *
- * El de la ciudad anterior se quita aquí, y también al volver a «Todas las ciudades»: con él
- * puesto se buscaba «Laureles» en Cali, y salía «Sin resultados» sin forma de saber por qué.
+ * Ayudan a acotar, pero buscar no depende de ellas. Sale con cada búsqueda, así que la siguiente
+ * vuelve a pedir la que se haya caído.
  */
-function repopZones(city, barrio = '') {
-  const sel = $('f-zone'); if (!sel) return;
-  delete sel.dataset.ciudad;
-  ponerBarrios(sel, city ? 'Cargando barrios…' : 'Elige una ciudad primero', [], barrio);
-}
-
-/**
- * Trae los barrios de la ciudad puesta, si faltan. No falla nunca y nadie la espera.
- *
- * La lista solo ayuda a acotar, pero la búsqueda iba detrás: con la base lenta la página se
- * quedaba en «Preparando el portal…», y si la lista se caía no salía de ahí, sin resultados
- * ni botón de reintentar. Ahora sale con cada búsqueda, así que la siguiente la reintenta.
- */
-function traerBarrios() {
-  const sel = $('f-zone');
-  const city = $('f-city')?.value;
-  if (!sel || !city || sel.dataset.ciudad === city) return;
-  sel.dataset.ciudad = city;
-  const sigueSiendoEsta = () => $('f-zone') === sel && sel.dataset.ciudad === city;
-  pedirBarrios(city).then((zonas) => {
-    if (sigueSiendoEsta()) ponerBarrios(sel, zonas.length ? 'Todos los barrios' : 'Sin barrios en esta ciudad', zonas, sel.value);
-  }).catch((error) => {
-    console.warn('barrios:', error);
-    if (!sigueSiendoEsta()) return;
-    ponerBarrios(sel, 'Barrios no disponibles', [], sel.value);
-    delete sel.dataset.ciudad;
+function traerListas(raiz, fuente) {
+  raiz.querySelectorAll('[data-lista]').forEach((sel) => {
+    const { lista, todas } = sel.dataset;
+    const { ruta: rutaPara, opciones: opcionesDe, vacia = todas } = LISTAS[lista];
+    const ruta = rutaPara(fuente);
+    if (sel.dataset.ruta === ruta) return;
+    sel.dataset.ruta = ruta;
+    if (!ruta) { ponerOpciones(sel, 'Elige una ciudad primero'); return; }
+    // Los barrios de otra ciudad sobran ya. Lo demás sirve hasta que llegue lo nuevo.
+    if (lista === 'barrios' || !sel.options.length) ponerOpciones(sel, 'Cargando…');
+    // Entretanto se puede haber pasado a otra sección, o elegido otra ciudad.
+    const sigueHaciendoFalta = () => $(sel.id) === sel && sel.dataset.ruta === ruta;
+    pedirLista(ruta).then((datos) => {
+      const opciones = opcionesDe(datos);
+      // Una lista vacía no se guarda: la próxima vez puede haber algo.
+      if (!opciones.length) listasPedidas.delete(ruta);
+      if (!sigueHaciendoFalta()) return;
+      ponerOpciones(sel, opciones.length ? todas : vacia, opciones);
+      if (sel.id === 'f-city') ponerCiudadesDelRadar();
+    }).catch(() => {
+      if (!sigueHaciendoFalta()) return;
+      ponerOpciones(sel, 'No disponibles');
+      delete sel.dataset.ruta;
+    });
   });
 }
+
+/** El barrio es de UNA ciudad: con «Laureles» puesto se buscaba en Cali, y salía «Sin resultados». */
+function quitarBarrio() {
+  const barrio = $('f-zone');
+  if (barrio) barrio.value = '';
+}
+
+/**
+ * Enseña «Mis fichas» solo a quien le dice algo: el plan gratuito, que tiene fichas «suyas» que
+ * encontrar. Un suscriptor las tiene todas abiertas y un anónimo, ninguna.
+ *
+ * El plan llega con el primer listado, después que el panel. Por eso el filtro está siempre, aunque
+ * no se vea: así un enlace con `mias=1` se busca a la primera. El servidor no lo atiende en los
+ * demás planes, y dejarlo puesto sería decir que se está filtrando algo que no se filtra.
+ */
+function mostrarMisFichas() {
+  const caja = $('mis-fichas');
+  if (!caja || planDelServidor === null) return;
+  caja.hidden = planDelServidor !== 'free';
+  const filtro = $('f-desbloqueadas');
+  if (!caja.hidden || !filtro.value) return;
+  filtro.value = '';
+  updateFilterCount();
+  sincronizarUrl(state.page);
+}
+
 /**
  * Plan que el servidor declaró en la última respuesta.
  *
@@ -1633,18 +1631,7 @@ $('filters-toggle').addEventListener('click', () => {
   setFiltersOpen(!document.querySelector('.controls').classList.contains('is-open'));
 });
 $('clear').addEventListener('click', () => {
-  porPoner = [];
-  estadoUrlPendiente = null;
-  // Sin filtros a la vista, porque no han salido o porque fallaron, se vuelven a pedir. Y salen
-  // en blanco: «Limpiar» también quita el Radar guardado, que se pone solo la primera vez.
-  if (!valoresDelPanel().size) {
-    radarPrefsYaAplicadas = true;
-    void activarPestana(state.tab);
-    return;
-  }
-  // Y si están, basta con ponerlos como salieron: pedir otra vez sus listas, con la base lenta,
-  // borraba lo que se eligiera mientras llegaban.
-  montarPanel();
+  buildFilters();
   if (radarPreferences.complete) showToast('Filtros temporales limpios. Tu Radar guardado sigue disponible.');
   load(1);
 });
@@ -1678,15 +1665,15 @@ let radarPreferences = normalizeRadarPreferences(readStoredJson(RADAR_PREFS_KEY,
  * nada. La preferencia debe proponer el punto de partida, no imponerlo en cada
  * vuelta.
  *
- * Pulsar «aplicar mi Radar» sigue funcionando siempre: eso es una orden, no una
- * suposición, y por eso la excepción va atada a `reload`.
+ * Pulsar «Aplicar preferencias» sigue funcionando siempre: eso es una orden, no una
+ * suposición. Ver `aplicarRadar`.
  */
 let radarPrefsYaAplicadas = false;
 const radarSetupState = {
   open: false,
   step: 1,
   draft: {
-    city: radarPreferences.complete ? radarPreferences.city : 'bogota',
+    city: radarPreferences.city || 'bogota',
     budget: radarPreferences.complete ? radarPreferences.budget : '500',
     // LISTA de tipos, no uno solo: «una persona puede decir, me interesan
     // apartamentos y casas». `tiposDePreferencia` tolera lo guardado antes, que era
@@ -1718,14 +1705,19 @@ const RADAR_BUDGETS = [
  */
 const RADAR_TYPES = ['apartment', 'house', 'parking', 'office', 'lot', 'commercial', '']
   .map((valor) => [valor, etiquetaDeTipos(valor)]);
-function radarCityOptions() {
-  const select = $('f-city');
-  const values = select
-    ? [...select.options].map((option) => option.value).filter(Boolean)
-    : ['bogota', 'medellin', 'cali', 'barranquilla', 'cartagena'];
-  const preferred = radarSetupState.draft.city;
-  if (!values.includes(preferred)) radarSetupState.draft.city = values.includes('bogota') ? 'bogota' : (values[0] || '');
-  return values;
+
+/**
+ * Pone en «Ciudad principal» las ciudades del panel, y las más grandes mientras no llegan.
+ *
+ * La que ya tenía va siempre: al no encontrarla en la lista se cambiaba por Bogotá sin decirlo.
+ */
+function ponerCiudadesDelRadar() {
+  const sel = $('setup-city');
+  if (!sel) return;
+  const { city } = radarSetupState.draft;
+  const delPanel = [...($('f-city')?.options ?? [])].map((o) => o.value).filter(Boolean);
+  sel.innerHTML = [...new Set([...delPanel, 'bogota', 'medellin', 'cali', 'barranquilla', 'cartagena', city])]
+    .map((c) => `<option value="${esc(c)}"${c === city ? ' selected' : ''}>${esc(nombreCiudad(c))}</option>`).join('');
 }
 function radarBudgetLabel(value) {
   return RADAR_BUDGETS.find(([key]) => key === String(value || ''))?.[1] || 'Sin límite';
@@ -1778,14 +1770,12 @@ function renderRadarSetup() {
     const step = radarSetupState.step;
     let content = '';
     if (step === 1) {
-      const options = radarCityOptions().map((city) =>
-        `<option value="${esc(city)}"${city === radarSetupState.draft.city ? ' selected' : ''}>${esc(nombreCiudad(city))}</option>`).join('');
       content = `<div class="setup-step">
         <span class="setup-kicker">${ic('pin')} Ubicación</span>
         <h2>¿En qué ciudad quieres comprar?</h2>
         <p>Empezamos con Bogotá como referencia, pero puedes cambiarla.</p>
         <div class="setup-field"><label for="setup-city">Ciudad principal</label>
-          <select id="setup-city">${options}</select>
+          <select id="setup-city"></select>
         </div>
       </div>`;
     } else if (step === 2) {
@@ -1823,6 +1813,7 @@ function renderRadarSetup() {
         </div>
       </div>
     </div>`;
+    ponerCiudadesDelRadar();
     return;
   }
 
@@ -1945,74 +1936,29 @@ function renderVecinas() {
     + vecinas.map((c) => `<button class="vecina" type="button" data-vecina="${esc(c)}">${esc(nombreCiudad(c))}</button>`).join('');
   caja.querySelectorAll('[data-vecina]').forEach((b) => {
     b.addEventListener('click', () => {
-      const sel = $('f-city');
-      if (!sel) return;
-      sel.value = b.dataset.vecina;
-      repopZones(sel.value);
-      updateFilterCount();
+      ponerFiltros(new Map([['f-city', b.dataset.vecina]]));
       load(1);
     });
   });
 }
 
 /**
- * Reconstruye el panel de filtros SIN perder lo que el usuario tenía puesto.
+ * Pone estos valores en el panel y deja como estén los demás.
  *
- * `buildFilters()` lo repinta desde cero, y eso está bien al cambiar de pestaña
- * —son otros filtros— pero era destructivo aquí: cuando la primera respuesta del
- * servidor confirma el plan gratuito hay que añadir el filtro «solo las que ya
- * desbloqueé», y ese repintado borraba la búsqueda recién hecha. El listado
- * quedaba filtrado por Cali mientras el panel decía «Todas» y el contador «0»:
- * el usuario no tenía forma de saber por qué veía lo que veía, ni cómo quitarlo.
- *
- * El barrio se restaura aparte porque sus opciones dependen de la ciudad: hay que
- * repoblarlas antes, o se restauraría un valor que todavía no existe en la lista.
+ * Por aquí pasa todo lo que trae filtros de otro sitio: la sección anterior, la dirección, Mi
+ * Radar, la caja de búsqueda y las ciudades vecinas. El que no existe en esta sección se salta, sin
+ * lista de equivalencias que mantener: preguntar por el control ES la comprobación.
  */
-async function reconstruirFiltrosConservandoValores() {
-  const previos = await buildFilters();
-  // Mientras llegaban las listas se pasó a otra sección, y ese panel ya trae lo suyo.
-  if (!previos) return;
-
-  const zona = previos.get('f-zone');
-  previos.delete('f-zone');
-  for (const [id, valor] of previos) restaurarValorDeFiltro(id, valor);
-
-  const ciudad = $('f-city');
-  if (ciudad?.value) repopZones(ciudad.value, zona);
-  traerBarrios();
-  updateFilterCount();
-  // Con el panel ya completo se rescatan los filtros del enlace que no tenían dónde ponerse.
-  await completarFiltrosPendientesDeLaUrl();
-}
-
-/**
- * Lleva los filtros de una sección a la siguiente, saltándose los que no existen
- * allí.
- *
- * «Compatibles» se resuelve solo, sin lista de equivalencias que mantener: si el
- * control no está en el panel nuevo, no se restaura. La valoración de oportunidad
- * solo existe en Portales; los barrios, solo donde hay ciudad elegida. Cada panel
- * se construye con lo suyo, así que preguntar por el elemento ES la comprobación.
- *
- * El barrio va al final y aparte porque sus opciones dependen de la ciudad: hay
- * que repoblarlas antes o se restauraría un valor que la lista todavía no tiene.
- */
-function restaurarFiltrosCompatibles(previos) {
-  if (!previos || !previos.size) return;
-  const zona = previos.get('f-zone');
-  for (const [id, valor] of previos) {
-    if (id === 'f-zone' || !$(id)) continue;
-    // En Bancos es quien vende y en Remates quien demanda: «Aval» de una dejaba vacía la otra.
-    if (id === 'f-bank' && !loOfrece($(id), valor)) continue;
-    restaurarValorDeFiltro(id, valor);
-  }
-  const ciudad = $('f-city');
-  if (ciudad?.value) repopZones(ciudad.value, zona);
+function ponerFiltros(valores) {
+  const ciudad = () => $('f-city')?.value;
+  const anterior = ciudad();
+  valores.forEach((valor, id) => restaurarValorDeFiltro(id, valor));
+  if (!ciudad() || (ciudad() !== anterior && !valores.get('f-zone'))) quitarBarrio();
   updateFilterCount();
 }
 
 /** Cómo se lee el valor de cada desplegable cuando hay que añadirle una opción. */
-const LECTURA_DE_FILTRO = { 'f-city': nombreCiudad, 'f-zone': nombreLugar, 'f-type': typeLbl, 'f-bank': srcLbl };
+const LECTURA_DE_FILTRO = { 'f-city': nombreCiudad, 'b-city': nombreCiudad, 'f-zone': nombreLugar, 'f-type': typeLbl, 'b-type': typeLbl, 'f-bank': srcLbl };
 
 /** ¿El desplegable trae ese valor? */
 function loOfrece(el, valor) {
@@ -2039,6 +1985,8 @@ function restaurarValorDeFiltro(id, valor) {
     opcion.value = valor;
     opcion.textContent = (LECTURA_DE_FILTRO[id] ?? cap)(valor);
     el.appendChild(opcion);
+    // Aunque su lista no haya llegado: lo que está puesto se tiene que poder quitar.
+    el.disabled = false;
   }
   el.value = valor;
 }
@@ -2051,17 +1999,6 @@ function restaurarValorDeFiltro(id, valor) {
  */
 
 /**
- * Mientras se reconstruye la pantalla DESDE la dirección no se escribe en ella.
- *
- * Sin esto, restaurar `?tab=bancos&page=3` pasaría por un `load(1)` intermedio
- * que dejaría escrito `page=1` encima de la dirección que estamos leyendo, y el
- * botón «atrás» acabaría llevando a un sitio que el usuario nunca visitó.
- *
- * Es el número del cambio de sección que la está leyendo, y no un sí o un no: si entretanto se
- * pide otra sección, esa sí tiene que quedar escrita.
- */
-let cambioSinEscribir = null;
-/**
  * Si el próximo cambio de dirección es un PASO de navegación o una corrección.
  *
  * Cambiar de sección es un paso: la persona espera que «atrás» la devuelva a
@@ -2070,17 +2007,6 @@ let cambioSinEscribir = null;
  * «atrás» cuatro veces para salir, así que esos se reescriben en el sitio.
  */
 let empujarProximaUrl = false;
-/**
- * Filtros que la dirección traía y que todavía no tienen control donde ponerse.
- *
- * Solo pasa con «Mis fichas», que únicamente se pinta para el plan gratuito y por
- * tanto no existe hasta que el servidor contesta cuál es el plan —después del
- * primer listado—. Sin esta nota, un enlace compartido con `mias=1` perdía ese
- * filtro en silencio, que es la peor forma de fallar: el listado enseña otra cosa
- * y la pantalla no dice por qué.
- */
-let estadoUrlPendiente = null;
-
 /** Lo que los controles tienen puesto ahora, con los nombres cortos de la URL. */
 function filtrosDeLosControles() {
   const filtros = {};
@@ -2119,7 +2045,6 @@ function busquedaComoQuery(tab, page, filtros) {
 function sincronizarUrl(page) {
   const empujar = empujarProximaUrl;
   empujarProximaUrl = false;
-  if (cambioSinEscribir === cambioDeSeccion) return;
   historial.escribir(busquedaComoQuery(state.tab, page, filtrosDeLosControles()), empujar);
 }
 
@@ -2141,59 +2066,6 @@ const historial = window.__radarHistorial.crear({
 });
 
 /**
- * Vuelca en los controles la búsqueda que venía escrita en la dirección.
- *
- * Corre como `antesDeCargar` de `activarPestana`: con los filtros ya pintados y
- * antes de pedir resultados, para que no se vea medio segundo de un listado que
- * nadie pidió.
- *
- * El barrio va aparte porque sus opciones dependen de la ciudad: hay que repoblar
- * la lista antes, o se restauraría un valor que todavía no existe en ella.
- */
-function aplicarEstadoDeLaUrl(estado) {
-  const filtros = estado.filtros;
-  const pendientes = {};
-  for (const [control, parametro] of window.__radarUrlEstado.CONTROLES) {
-    if (parametro === 'zone') continue;
-    const valor = filtros[parametro];
-    if (valor == null) continue;
-    if (!$(control)) { pendientes[parametro] = valor; continue; }
-    restaurarValorDeFiltro(control, valor);
-  }
-  estadoUrlPendiente = Object.keys(pendientes).length ? pendientes : null;
-
-  const ciudad = $('f-city');
-  if (state.tab === 'portal' && ciudad?.value) repopZones(ciudad.value, filtros.zone);
-  updateFilterCount();
-}
-
-/**
- * Segunda pasada para los filtros que aún no tenían control cuando se leyó la URL.
- *
- * Se llama tras reconstruir el panel con el plan ya conocido. Si algo entra de
- * verdad, hay que volver a pedir el listado: el usuario está viendo un resultado
- * que no corresponde al enlace que abrió.
- */
-async function completarFiltrosPendientesDeLaUrl() {
-  const pendientes = estadoUrlPendiente;
-  estadoUrlPendiente = null;
-  if (!pendientes) return;
-  let aplicado = false;
-  for (const [control, parametro] of window.__radarUrlEstado.CONTROLES) {
-    const valor = pendientes[parametro];
-    const el = $(control);
-    // `el.value` no vacío = el usuario ya tocó ese filtro mientras cargaba, y su
-    // decisión es más reciente que la del enlace.
-    if (valor == null || !el || el.value) continue;
-    restaurarValorDeFiltro(control, valor);
-    if (el.value === valor) aplicado = true;
-  }
-  if (!aplicado) return;
-  updateFilterCount();
-  await load(state.page);
-}
-
-/**
  * Reconstruye la pantalla a partir de la dirección actual.
  *
  * La usan las dos entradas por dirección: abrir un enlace compartido y pulsar
@@ -2202,31 +2074,18 @@ async function completarFiltrosPendientesDeLaUrl() {
  * es una suposición sobre lo que le interesará a esta persona. Por eso se marca la
  * preferencia como ya aplicada en vez de dejarla pisar la ciudad del enlace.
  */
-async function restaurarDesdeUrl() {
-  const estado = window.__radarUrlEstado.leer(location.search);
-  if (estado.explicito) radarPrefsYaAplicadas = true;
+function restaurarDesdeUrl() {
+  const { tab, page, filtros, explicito } = window.__radarUrlEstado.leer(location.search);
+  if (explicito) radarPrefsYaAplicadas = true;
   // Lo que hubiera en el panel es de otra búsqueda: «Atrás» se traía a Portales la ciudad
   // elegida después en Bancos.
   $('filters').innerHTML = '';
-  porPoner = [];
-  // Si se pasa a otra sección antes de que esta salga, lo del enlace la acompaña como si ya
-  // hubiera estado puesto: sin el banco, que en cada una es otro.
-  const poner = () => {
-    if (state.tab === estado.tab) { aplicarEstadoDeLaUrl(estado); return; }
-    restaurarFiltrosCompatibles(new Map(window.__radarUrlEstado.CONTROLES
-      .filter(([, parametro]) => estado.filtros[parametro] != null)
-      .map(([control, parametro]) => [control, estado.filtros[parametro]])));
-  };
-  const cambio = cambioDeSeccion + 1;
-  cambioSinEscribir = cambio;
-  try {
-    await activarPestana(estado.tab, poner, estado.page);
-  } finally {
-    if (cambioSinEscribir === cambio) cambioSinEscribir = null;
-  }
-  // Y se deja la dirección en su forma canónica, sin los parámetros que esta
-  // pestaña no usa.
-  if (cambio === cambioDeSeccion) sincronizarUrl(state.page);
+  const delEnlace = new Map(window.__radarUrlEstado.CONTROLES
+    .filter(([, parametro]) => filtros[parametro] != null)
+    .map(([control, parametro]) => [control, filtros[parametro]]));
+  // Volver a un sitio no es ir a otro: la dirección se queda en su paso, escrita en su forma
+  // canónica, sin los parámetros que esta sección no usa.
+  return activarPestana(tab, () => ponerFiltros(delEnlace), { pagina: page, pasoNuevo: false });
 }
 
 // «Atrás» y «adelante» del navegador. Antes no hacían nada dentro de la
@@ -2238,50 +2097,34 @@ window.addEventListener('popstate', (e) => {
   // Saltar a un ancla —el enlace «Saltar a los resultados»— también deja entrada
   // en el historial, y volver de ella no cambia la búsqueda. Reconstruir el
   // listado entero para acabar enseñando lo mismo sería un parpadeo gratuito.
-  // Con filtros por poner no vale: la sección está saliendo, y no con lo que dice la dirección.
   const estado = window.__radarUrlEstado.leer(location.search);
-  if (!porPoner.length && busquedaComoQuery(estado.tab, estado.page, estado.filtros)
+  if (busquedaComoQuery(estado.tab, estado.page, estado.filtros)
     === busquedaComoQuery(state.tab, state.page, filtrosDeLosControles())) return;
   void restaurarDesdeUrl();
 });
 
-async function applyRadarPreferences(preferences, reload = false) {
-  if (state.tab !== 'portal' || !preferences.complete) return;
-  // `reload` distingue las dos formas de llegar aquí: con él, el usuario pulsó su
-  // Radar guardado y quiere que se aplique; sin él, es automático al entrar en
-  // Portal, y eso solo puede pasar una vez por sesión. Ver `radarPrefsYaAplicadas`.
-  if (!reload && radarPrefsYaAplicadas) return;
-  // La tarjeta sale antes que los filtros. Pulsada sin ellos buscaba en todo el país, y al salir
-  // no los ponía porque ya constaban como aplicados.
-  if (reload && !valoresDelPanel().size) {
-    radarPrefsYaAplicadas = false;
-    porPoner = [];
-    await activarPestana('portal');
-    return;
-  }
+/** Pone en el panel lo que dice Mi Radar. Lo que no dice —habitaciones, estrato— se queda como esté. */
+function ponerRadar() {
+  if (!radarPreferences.complete) return;
   radarPrefsYaAplicadas = true;
-  const city = $('f-city');
-  const type = $('f-type');
-  const budget = $('f-priceMax');
-  if (city && [...city.options].some((option) => option.value === preferences.city)) {
-    city.value = preferences.city;
-    repopZones(preferences.city);
-  }
   // El filtro de la pantalla acepta UN tipo, y las preferencias ahora pueden traer
   // varios. Se aplica solo si eligió uno: con dos o tres, forzar el primero
   // acotaría la búsqueda a algo que el usuario no pidió y sin decírselo. Los demás
   // sí llegan a las alertas por correo, que es donde se filtra por lista.
-  const tiposPref = tiposDePreferencia(preferences.type);
-  if (type && tiposPref.length === 1 && [...type.options].some((o) => o.value === tiposPref[0])) {
-    type.value = tiposPref[0];
-  }
-  if (budget) budget.value = preferences.budget || '';
-  updateFilterCount();
-  if (reload) {
-    setFiltersOpen(false);
-    await load(1);
-    $('results').scrollIntoView({ block: 'start', behavior: suave() });
-  }
+  const tipos = tiposDePreferencia(radarPreferences.type);
+  ponerFiltros(new Map([
+    ['f-city', radarPreferences.city],
+    ['f-priceMax', radarPreferences.budget],
+    ...(tipos.length === 1 ? [['f-type', tipos[0]]] : []),
+  ]));
+}
+
+/** «Aplicar preferencias»: pone Mi Radar y busca, las veces que se pulse. */
+async function aplicarRadar() {
+  ponerRadar();
+  setFiltersOpen(false);
+  await load(1);
+  $('results').scrollIntoView({ block: 'start', behavior: suave() });
 }
 $('radar-setup').addEventListener('change', (event) => {
   if (event.target instanceof HTMLSelectElement && event.target.id === 'setup-city') {
@@ -2317,7 +2160,7 @@ $('radar-setup').addEventListener('click', async (event) => {
   }
   if (event.target.closest('[data-setup-start]')) {
     radarSetupState.draft = {
-      city: radarPreferences.complete ? radarPreferences.city : 'bogota',
+      city: radarPreferences.city || 'bogota',
       budget: radarPreferences.complete ? radarPreferences.budget : '500',
       type: radarPreferences.complete ? tiposDePreferencia(radarPreferences.type) : ['apartment'],
     };
@@ -2343,7 +2186,7 @@ $('radar-setup').addEventListener('click', async (event) => {
     return;
   }
   if (event.target.closest('[data-setup-apply]')) {
-    await applyRadarPreferences(radarPreferences, true);
+    await aplicarRadar();
     showToast('Preferencias aplicadas a los resultados.');
     return;
   }
@@ -2368,7 +2211,7 @@ $('radar-setup').addEventListener('click', async (event) => {
     }
     localStorage.removeItem(RADAR_SETUP_DISMISSED_KEY);
     radarSetupState.open = false;
-    await applyRadarPreferences(radarPreferences, true);
+    await aplicarRadar();
     if (auth.token) await syncAccountContext();
     renderRadarSetup();
     showToast('Tu Radar quedó personalizado en este dispositivo.');
@@ -2609,9 +2452,15 @@ async function load(page) {
   // la portada y Guardados, que se cargan por otro camino pero también son sitios
   // a los que se debe poder volver.
   sincronizarUrl(page);
+  // El buscador de arriba enseña lo que ESTA búsqueda tiene puesto, y lo lee del
+  // panel —la única fuente— justo antes de pedirla. Así da igual por dónde se haya
+  // cambiado el filtro (buscador, panel, ciudades vecinas o preferencias): los dos
+  // sitios dicen lo mismo.
+  window.RadarBuscador?.sincronizar();
+  renderVecinas();
   if (state.tab === 'home') return loadHome();
   if (state.tab === 'guardados') return loadGuardados();
-  traerBarrios();
+  traerListas($('filters'), state.tab);
   const loadSeq = ++state.loadSeq;
   state.loading = true;
   state.page = page;
@@ -2619,12 +2468,6 @@ async function load(page) {
   renderLoadingSkeletons();
   $('empty').style.display = 'none';
   $('pager').innerHTML = '';
-
-  // El buscador de arriba enseña lo que ESTA búsqueda tiene puesto, y lo lee del
-  // panel —la única fuente— justo antes de pedirla. Así da igual por dónde se haya
-  // cambiado el filtro (buscador, panel, ciudades vecinas o preferencias): los dos
-  // sitios dicen lo mismo.
-  window.RadarBuscador?.sincronizar();
 
   const f = readFilters();
   const qs = new URLSearchParams();
@@ -2671,6 +2514,8 @@ async function load(page) {
   }
 
   if (loadSeq !== state.loadSeq) return false;
+  planDelServidor = res.plan ?? planDelServidor;
+  mostrarMisFichas();
   $('grid').innerHTML = '';
   // `true` = la ficha se PIDE a `/api/property` al abrirla, en vez de dibujarse
   // con la fila que el listado ya tiene en el navegador. Es obligatorio: esa ruta
@@ -2678,16 +2523,6 @@ async function load(page) {
   // mes. Sin esto la tarjeta prometía "ábrela con tu cupo", el clic no consumía
   // nada y el modal enseñaba el muro — el plan gratuito era inalcanzable desde
   // las tres pestañas, y solo funcionaba desde la portada, que sí lo pasaba.
-  // El plan lo declara el servidor, y su primera respuesta llega DESPUÉS de que
-  // los filtros ya se hayan pintado. Cuando eso deja fuera un filtro que sí
-  // corresponde a este plan —«solo las que ya desbloqueé», que únicamente tiene
-  // sentido para el gratuito— se reconstruyen. Sin esto, el filtro no aparecía
-  // hasta que el usuario cambiaba de pestaña y volvía.
-  const planNuevo = res.plan ?? planDelServidor;
-  const faltaFiltroPropio = planNuevo === 'free' && state.tab !== 'remates' && !$('f-desbloqueadas');
-  planDelServidor = planNuevo;
-  if (faltaFiltroPropio) reconstruirFiltrosConservandoValores().catch((error) => console.warn('filters:', error));
-
   renderCards(res.data, $('grid'), true);
   renderAvisoBloqueo(res.plan, res.bloqueo, res.cupo);
   // El "≈" cuando el servidor avisa de que el número es una estimación. Sobre
@@ -2709,7 +2544,6 @@ async function load(page) {
   clearLoadingSkeletons();
   pintarVacio(res.total === 0);
   renderPager(res.total, res.page, res.pages, res);
-  renderVecinas();
   state.loading = false;
   return true;
 }
@@ -5280,8 +5114,10 @@ async function loadStats() {
   // completa sin desplazar, y eran una de las TRES formas de cambiar de fuente
   // que el punto 6 pide reducir a una sola.
   //
-  // `STATS` se sigue guardando: lo usan el buscador del inicio y la leyenda.
+  // `STATS` se sigue guardando: lo usan la leyenda y las ciudades vecinas, que solo ofrecen las que
+  // hoy tienen inventario. Lo normal es que se esté buscando ya cuando llegan estas cifras.
   renderLeyenda();
+  renderVecinas();
 }
 /**
  * La casilla "Actualizado" del resumen.
@@ -5384,32 +5220,28 @@ function introDeSeccion() {
 }
 
 /**
- * Manda la última sección que se pidió.
+ * Cambia de sección: marca la pestaña, pone sus filtros y busca. Todo en el momento, sin esperar
+ * a nada: así manda siempre lo último que se pidió, tarde lo que tarde la base.
  *
- * Cada una espera sus listas, y con la base lenta da tiempo a pedir otra. La que se quedó atrás
- * seguía: ponía su ciudad en el panel nuevo y buscaba con ella, y si sus listas fallaban lo
- * borraba y enseñaba el país entero.
- */
-let cambioDeSeccion = 0;
-/** Lo que falta por poner en un panel que no ha salido. Si no llega a salir, lo pone el siguiente. */
-let porPoner = [];
-
-/**
- * Cambia de sección: marca la pestaña, reconstruye sus filtros y carga.
+ * `antesDeCargar` corre con los filtros ya pintados y antes de pedir resultados: es donde la caja
+ * de búsqueda y la dirección ponen lo suyo.
  *
- * `antesDeCargar` corre con los filtros YA pintados y antes de pedir resultados.
- * Es lo que necesita el buscador de arriba para volcar en el panel lo que la
- * persona escribió: sin ese hueco habría que cargar una vez sin filtrar y otra
- * filtrada, y el usuario vería medio segundo de resultados que no pidió.
- *
- * `pagina` solo lo usa la reconstrucción desde la dirección: quien comparte la
- * página 3 de una búsqueda comparte la página 3. Por lo demás, entrar en una
- * sección siempre empieza por el principio.
+ * `pagina` y `pasoNuevo` solo los usa la reconstrucción desde la dirección: quien comparte la
+ * página 3 de una búsqueda comparte la página 3, y volver atrás no es un paso más. Por lo demás,
+ * entrar en una sección empieza por el principio y es lo que hace que «atrás» devuelva a la
+ * pantalla anterior en vez de sacar de la aplicación.
  *
  * Devuelve si lo que queda en pantalla es la búsqueda de este cambio.
  */
-async function activarPestana(tab, antesDeCargar, pagina = 1) {
-  const cambio = ++cambioDeSeccion;
+async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true } = {}) {
+  // Lo que la persona ya eligió se lleva a la sección nueva. Comparar la misma búsqueda entre las
+  // tres fuentes es una tarea central del producto, y buscar «Medellín» en Portales y pasar a Bancos
+  // obligaba a volver a elegir Medellín. Si allí no hay nada, se dice «sin resultados», que es la
+  // verdad, en vez de quitarla sin avisar y enseñar el país entero.
+  const previos = valoresDelPanel();
+  // El banco no: en Bancos es quien vende y en Remates quien demanda. «Aval» de una dejaba vacía la otra.
+  if (tab !== state.tab) previos.delete('f-bank');
+
   document.querySelectorAll('.tab-btn[data-tab]').forEach((x) => {
     const active = x.dataset.tab === tab;
     x.classList.toggle('active', active);
@@ -5417,58 +5249,21 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
     else x.removeAttribute('aria-current');
   });
   state.tab = tab;
-  // La búsqueda de lo que se estaba escribiendo ya no hace falta: el precio va con lo demás.
-  window.clearTimeout(buildFilters.inputTimer);
   // Cada sección arranca con el tamaño de página de las pestañas. Si la búsqueda
   // viene del buscador, su `antesDeCargar` lo baja a 20 justo después.
   state.pageSize = PAGE_SIZE;
   aplicarVistaDePestana();
-  renderRadarSetup();
-  state.loadSeq++;
-  state.loading = false;
-  $('grid').innerHTML = '';
-  $('pager').innerHTML = '';
-  $('empty').style.display = 'none';
-  $('loading').style.display = state.tab === 'home' ? 'none' : 'block';
-  // Lo que la persona ya eligió se lleva a la sección nueva.
-  //
-  // Antes se vaciaba el panel y se reconstruía en blanco, así que buscar
-  // «Medellín» en Portales y pasar a Bancos obligaba a volver a elegir Medellín.
-  // Es una tarea central del producto —comparar la misma búsqueda entre las tres
-  // fuentes— y romperla en cada salto hace que la herramienta se sienta a trozos.
-  //
-  // Se guarda ANTES de vaciar y se restaura DESPUÉS de reconstruir, porque las
-  // opciones de cada sección son distintas: las ciudades de Remates no son las de
-  // Portales. `restaurarValorDeFiltro` añade el valor si el desplegable nuevo no
-  // lo trae, así que una ciudad con inventario en una fuente y no en la otra se
-  // conserva y devuelve «sin resultados» —que es la verdad— en vez de
-  // desaparecer sin avisar y enseñar el país entero.
-  const filtrosPrevios = valoresDelPanel();
-  // Un panel que llegó a salir siempre trae algo, al menos el orden. Vacío es que no salió, y
-  // entonces sigue pendiente lo que iba a llevar.
-  if (filtrosPrevios.size) porPoner = [() => restaurarFiltrosCompatibles(filtrosPrevios)];
-  if (antesDeCargar) porPoner = [...porPoner, antesDeCargar];
-  estadoUrlPendiente = null;
-  $('filters').innerHTML = '';
-  setResultText(`Preparando ${state.tab === 'portal' ? 'el portal' : state.tab === 'home' ? 'la portada' : state.tab}…`);
   setFiltersOpen(false);
   renderLeyenda();
-  const fallo = await buildFilters().then(() => null, (error) => error);
-  if (cambio !== cambioDeSeccion) return false;
-  if (fallo) {
-    console.error('filters:', fallo);
-    $('filters').innerHTML = '<div class="f-note">Los filtros no están disponibles por el momento.</div>';
-  } else if (tab === 'portal') {
-    void applyRadarPreferences(radarPreferences);
-  }
-  porPoner.forEach((poner) => poner());
-  if (!fallo) porPoner = [];
+  buildFilters();
+  // Mi Radar propone y lo que ya se había elegido manda.
+  if (tab === 'portal' && !radarPrefsYaAplicadas) ponerRadar();
+  ponerFiltros(previos);
+  antesDeCargar?.();
   renderRadarSetup();
-  // Cambiar de sección SÍ es un paso de navegación: es lo que hace que «atrás»
-  // devuelva a la pantalla anterior en vez de sacar de la aplicación.
-  empujarProximaUrl = true;
+  empujarProximaUrl = pasoNuevo;
   const enPantalla = await load(pagina);
-  if (mobileQuery.matches) {
+  if (mobileQuery.matches && state.tab === tab) {
     // Al cambiar de sección en móvil se sube a donde empiezan los resultados. Antes
     // apuntaba a `.vstats`, la franja morada de cifras, que dejó de existir como
     // barra propia al bajar la navegación: sus cifras viven ahora dentro de la barra
@@ -5749,52 +5544,12 @@ try {
   // de ser una decisión previa a ser un filtro como los demás.
   const selFuente = $('b-fuente');
   const fuenteElegida = () => selFuente.value || 'todas';
-  const tieneOpcion = (select, valor) => !valor || [...select.options].some((o) => o.value === valor);
 
-  // Las facetas de cada fuente se piden una vez. Son tres listas que no cambian
-  // durante la visita, y volver a pedirlas en cada pulsación de las píldoras
-  // dejaría el desplegable en blanco mientras responde la red.
-  const facetasPorFuente = new Map();
-  function facetasDe(fuente) {
-    if (!facetasPorFuente.has(fuente)) {
-      facetasPorFuente.set(fuente, fetch(`/api/facets?source=${encodeURIComponent(fuente)}`)
-        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .catch((e) => {
-          // El fallo NO se queda cacheado: si no, un corte de red de un segundo
-          // dejaría el buscador sin ciudades hasta que alguien recargue.
-          facetasPorFuente.delete(fuente);
-          throw e;
-        }));
-    }
-    return facetasPorFuente.get(fuente);
-  }
-
-  function rellenar(select, valores, etiqueta, textoTodas) {
-    const elegido = select.value;
-    select.innerHTML = `<option value="">${esc(textoTodas)}</option>`
-      + valores.map((v) => `<option value="${esc(v)}">${esc(etiqueta(v))}</option>`).join('');
-    // Lo elegido se conserva solo si la fuente nueva lo tiene: un remate puede
-    // estar en un municipio donde el portal no publica nada, y al revés.
-    if (elegido && tieneOpcion(select, elegido)) select.value = elegido;
-  }
-
-  let pintadoSeq = 0;
-  async function pintarOpciones(fuente) {
-    const seq = ++pintadoSeq;
-    let facetas;
-    try { facetas = await facetasDe(fuente); } catch { return; }
-    // Entre la petición y la respuesta la persona pudo cambiar de píldora: el que
-    // llega tarde se descarta, igual que hacen los listados con `state.loadSeq`.
-    if (seq !== pintadoSeq) return;
-    rellenar(selCiudad, facetas.cities || [], nombreCiudad, 'Todas las ciudades');
-    rellenar(selTipo, facetas.types || [], typeLbl, 'Todos los tipos');
-  }
-
-  function ajustarEtiquetaPrecio(fuente) {
+  function ajustarEtiquetaPrecio() {
     // En un remate no hay precio de venta: hay una POSTURA con la que arranca la
     // subasta. Llamarla «precio» sería prometer otra cosa, y es el número por el
     // que el servidor filtra (`bidMax`), no el mismo campo.
-    etiquetaPrecio.textContent = fuente === 'remates' ? 'Postura máxima (millones)' : 'Precio máximo (millones)';
+    etiquetaPrecio.textContent = fuenteElegida() === 'remates' ? 'Postura máxima (millones)' : 'Precio máximo (millones)';
   }
 
   /**
@@ -5810,50 +5565,34 @@ try {
    * búsquedas de fuera; lo que no venga no se toca.
    */
   function volcarEnPanel(fuente, extras = {}) {
-    const ciudad = $('f-city');
-    if (ciudad && tieneOpcion(ciudad, selCiudad.value)) {
-      const cambia = ciudad.value !== selCiudad.value;
-      ciudad.value = selCiudad.value;
-      // El barrio pertenece a UNA ciudad. Sin repoblarlo, quien busca en Pereira
-      // después de haber elegido un barrio de Bogotá se queda filtrando por un
-      // barrio que no existe en su ciudad, y la pantalla sale vacía sin explicación.
-      if (cambia && fuente === 'portal') repopZones(ciudad.value);
-    }
-    const tipo = $('f-type');
-    if (tipo && tieneOpcion(tipo, selTipo.value)) tipo.value = selTipo.value;
-    const precio = $(fuente === 'remates' ? 'f-bidMax' : 'f-priceMax');
-    if (precio) precio.value = campoPrecio.value;
-    if (extras.precioMin != null) {
-      const minimo = $(fuente === 'remates' ? 'f-bidMin' : 'f-priceMin');
-      if (minimo) minimo.value = extras.precioMin;
-    }
+    const enRemates = fuente === 'remates';
+    const puestos = new Map([
+      ['f-city', selCiudad.value],
+      ['f-type', selTipo.value],
+      [enRemates ? 'f-bidMax' : 'f-priceMax', campoPrecio.value],
+    ]);
+    if (extras.precioMin != null) puestos.set(enRemates ? 'f-bidMin' : 'f-priceMin', extras.precioMin);
     // La valoración no existe en remates: ahí el veredicto del Índice CRECE no se
     // calcula, y el desplegable ni se pinta. Se ignora en vez de fallar.
     // `!= null` y no a secas: la cadena vacía es una orden —quita la valoración—,
     // no la ausencia de orden. Ver el mismo criterio en `aplicar()`.
-    if (extras.tier != null) {
-      const valoracion = $('f-opp');
-      if (valoracion && tieneOpcion(valoracion, extras.tier)) valoracion.value = extras.tier;
-    }
-    updateFilterCount();
+    const valoracion = $('f-opp');
+    if (extras.tier != null && valoracion && loOfrece(valoracion, extras.tier)) puestos.set('f-opp', extras.tier);
+    ponerFiltros(puestos);
     state.pageSize = PAGE_SIZE_BUSCADOR;
   }
 
-  /** Trae al buscador lo que el panel tiene puesto ahora mismo. */
-  async function sincronizar() {
-    if (!FUENTES.includes(state.tab)) return;
-    selFuente.value = state.tab;
-    ajustarEtiquetaPrecio(state.tab);
-    // Primero las opciones: asignarle a un desplegable un valor que todavía no
-    // existe entre sus opciones lo deja vacío, y el buscador diría «todas las
-    // ciudades» sobre un listado acotado a Bogotá.
-    await pintarOpciones(state.tab);
-    const ciudad = $('f-city');
-    if (ciudad) selCiudad.value = tieneOpcion(selCiudad, ciudad.value) ? ciudad.value : '';
-    const tipo = $('f-type');
-    if (tipo) selTipo.value = tieneOpcion(selTipo, tipo.value) ? tipo.value : '';
-    const precio = $(state.tab === 'remates' ? 'f-bidMax' : 'f-priceMax');
-    if (precio) campoPrecio.value = precio.value;
+  /** Trae a la caja lo que el panel tiene puesto ahora mismo, y las listas que le falten. */
+  function sincronizar() {
+    if (FUENTES.includes(state.tab)) {
+      selFuente.value = state.tab;
+      const { ciudad, tipo, precioMaxMillones } = filtrosAplicados(state.tab);
+      restaurarValorDeFiltro('b-city', ciudad);
+      restaurarValorDeFiltro('b-type', tipo);
+      campoPrecio.value = precioMaxMillones;
+    }
+    ajustarEtiquetaPrecio();
+    traerListas(form, fuenteElegida());
   }
 
   /**
@@ -5865,7 +5604,7 @@ try {
    */
   async function ejecutar(fuente, extras) {
     let enPantalla;
-    if (state.tab === fuente && valoresDelPanel().size) {
+    if (state.tab === fuente) {
       // Ya estamos en la sección. Se escribe sobre el panel que ya está pintado en
       // vez de reconstruirlo, y así sobreviven los filtros de abajo que el buscador
       // no ofrece —estrato, habitaciones, banco—: buscar otra vez no es motivo para
@@ -5885,13 +5624,11 @@ try {
     evento.preventDefault();
     void ejecutar(fuenteElegida(), {});
   });
-  // Cambiar de modalidad reconfigura el formulario, no busca: son otras ciudades y
-  // otro campo de precio, pero la persona todavía no ha dicho que quiera irse.
   // Cambiar de fuente reconfigura el formulario, no busca: son otras ciudades y
   // otro campo de precio, pero la persona todavía no ha dicho que quiera irse.
   selFuente.addEventListener('change', () => {
-    ajustarEtiquetaPrecio(selFuente.value);
-    void pintarOpciones(selFuente.value);
+    ajustarEtiquetaPrecio();
+    traerListas(form, fuenteElegida());
   });
 
   /** Lo que el asistente llama «banco» o «remate» son aquí pestañas en plural. */
@@ -5940,24 +5677,14 @@ try {
    * listado cambiara sin que los controles lo cuenten, la persona vería otra
    * pantalla sin saber por qué ni cómo deshacerlo.
    *
-   * Lo que no venga en la petición no se toca —una llamada parcial no borra en
-   * silencio lo que el usuario ya tenía puesto—, con una sola excepción obligada:
-   * al cambiar de fuente, el panel se reconstruye desde cero (son otros filtros) y
-   * solo sobreviven los campos que la caja de búsqueda sabe repetir.
+   * Lo que no venga en la petición no se toca: una llamada parcial no borra en
+   * silencio lo que el usuario ya tenía puesto. Y no espera a ninguna lista: con la
+   * base lenta salía después, y pisaba lo que se hubiera buscado entretanto.
    */
   async function aplicar(peticion = {}) {
     const fuente = fuenteDesde(peticion.fuente) || (FUENTES.includes(state.tab) ? state.tab : fuenteElegida());
-    selFuente.value = fuente;
-    ajustarEtiquetaPrecio(fuente);
-    // Antes de escribir hay que tener las opciones de ESTA fuente: asignarle a un
-    // desplegable un valor que todavía no está entre sus opciones lo deja vacío.
-    await pintarOpciones(fuente);
-
-    if (peticion.ciudad != null) {
-      const ciudad = normalizarCiudad(peticion.ciudad);
-      if (tieneOpcion(selCiudad, ciudad)) selCiudad.value = ciudad;
-    }
-    if (peticion.tipo != null && tieneOpcion(selTipo, String(peticion.tipo))) selTipo.value = String(peticion.tipo);
+    if (peticion.ciudad != null) restaurarValorDeFiltro('b-city', normalizarCiudad(peticion.ciudad));
+    if (peticion.tipo != null) restaurarValorDeFiltro('b-type', String(peticion.tipo));
     // Vacío EXPLÍCITO significa quitar el filtro, no «no lo toques». La diferencia
     // importa porque el asistente manda siempre todos los campos: si al pedir
     // «remates en Medellín» sobreviviera el tope de precio de la búsqueda
@@ -5988,8 +5715,6 @@ try {
     };
   }
 
-  ajustarEtiquetaPrecio(fuenteElegida());
-  void pintarOpciones(fuenteElegida());
   /**
    * Contrato público, con nombre propio y sin guiones bajos a propósito: esto lo
    * llama código de fuera (el asistente), no es plomería interna como
@@ -6039,15 +5764,9 @@ if (estadoInicialDeLaUrl.explicito) {
   // no propone nada esta vez. Ver `restaurarDesdeUrl`.
   void restaurarDesdeUrl();
 } else {
-  buildFilters().then(async () => {
-    await applyRadarPreferences(radarPreferences);
-    renderRadarSetup();
-    load(1);
-  }, (e) => {
-    console.error('filters:', e);
-    renderRadarSetup();
-    load(1);
-  });
+  buildFilters();
+  renderRadarSetup();
+  load(1);
 }
 
 /**

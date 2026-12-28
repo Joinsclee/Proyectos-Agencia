@@ -131,7 +131,6 @@ test('buscador: no es un segundo cliente de la API de listados', async () => {
   for (const ruta of ['/api/portal', '/api/bancos', '/api/remates', '/api/home']) {
     assert.ok(!buscador.includes(ruta), `el buscador pide ${ruta} por su cuenta en vez de usar load()`);
   }
-  assert.ok(buscador.includes('/api/facets'), 'el buscador debe poblar ciudad y tipo con las facetas reales');
   assert.match(buscador, /await load\(1\)|activarPestana\(/, 'el buscador debe cargar por el camino de siempre');
 });
 

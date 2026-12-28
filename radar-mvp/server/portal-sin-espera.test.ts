@@ -271,8 +271,7 @@ test('las cifras de portada se cuentan de una en una', async () => {
 /** Una base que solo contesta a los listados: las lecturas para montar los filtros se quedan colgadas. */
 const soloListados: Leer = (p) => (esUnListado(p) ? paginaLlena(p) : null);
 
-// La página pide los filtros al entrar en la pestaña y solo entonces el listado, así
-// que lo que tarden se suma a la espera de quien ha pulsado «Portales».
+// Mientras se leen, quien ha pulsado «Portales» no puede elegir ciudad.
 for (const fuente of ['portal', 'todas'] as const) {
   test(`los filtros de «${fuente}» solo hacen esperar a quien los estrena`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -558,6 +557,18 @@ test('el asistente recibe avisado un total que es una estimación', async () => 
 
   assert.ok(r.ok, 'la búsqueda sale');
   assert.deepEqual([r.total, r.totalAproximado], [ESTIMACION_BUENA, true]);
+});
+
+test('a la pantalla le llega la búsqueda que hizo el asistente, no la que le pidieron', async () => {
+  simularBase(contado(TOTAL_REAL));
+  const { buscarParaAsistente, tomarBusqueda } = await import('./asistente-busqueda.js');
+  const ana = '00000000-0000-4000-8000-000000000002';
+
+  // «apartamento» no es un tipo de la base: se buscan todos, y ponerlo de filtro los dejaría en ninguno.
+  await conCalma(buscarParaAsistente(ana, { ciudad: 'Calarcá', tipo: 'apartamento' }));
+
+  const { parametros } = tomarBusqueda(ana) ?? assert.fail('la búsqueda no quedó apuntada');
+  assert.deepEqual([parametros.ciudad, parametros.tipo], ['calarca', undefined]);
 });
 
 test('si la página no se llena ya se sabe cuántas hay, y no se cuenta nada', async () => {
