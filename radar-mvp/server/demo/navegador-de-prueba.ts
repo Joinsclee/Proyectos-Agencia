@@ -93,11 +93,11 @@ export function navegador(inicial: Record<string, string> | Sesion) {
     abrir(donde: Donde, contestar: Contestar = () => Response.json({ ok: true })) {
       const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
       const avisos: string[] = [];
-      let [bienvenidas, pintadas, busquedas] = [0, 0, 0];
+      let [bienvenidas, pintadas, busquedas, alAsistente] = [0, 0, 0, 0];
       /** Lo que la página dejó para dentro de un rato. */
       let relojes: Array<{ vence: () => void; ms: number }> = [];
       /** Lo que hay abierto encima del listado. */
-      let capa: { ficha: null; ventana: string } | null = null;
+      let capa: { ficha: { kind: string; id: string } | null; ventana: string | null } | null = null;
       /** Las veces que el teclado vuelve a la ventana. */
       let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
@@ -145,6 +145,7 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         emptyState: (_: string, titulo: string) => titulo,
         renderCards: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
+        __radarAsistente: { iniciar: () => { alAsistente += 1; } },
         aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
           'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'aplicarVisibilidadDeCuenta',
@@ -238,7 +239,12 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           ventana.innerHTML = texto;
           capa = { ficha: null, ventana: 'otra' };
         },
+        /** Abre la ficha de un banco. */
+        abrirFicha(id: string) { capa = { ficha: { kind: 'banco', id }, ventana: null }; },
+        fichaAbierta: () => capa?.ficha?.id,
         alTeclado: () => alTeclado,
+        /** Las veces que se le ha dicho al asistente que mire quién está delante. */
+        alAsistente: () => alAsistente,
         borrarSimulacion(key: string) {
           if (!capa) correr('abrirSimulaciones()');
           pulsar(ventana, 'data-sim-borrar', key);

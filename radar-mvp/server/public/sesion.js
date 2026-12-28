@@ -247,8 +247,11 @@
     fetch: pedir, token, salir,
     /** De quién es la sesión guardada. Sirve para saber si sigue delante la misma persona. */
     persona: () => personaDe(token()),
-    /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
-    alCaducar() {},
+    /**
+     * Lo que hace la página cuando la sesión se acaba sola: cargarse otra vez, ya sin ella. Se quedaban a
+     * la vista el correo, las alertas y lo demás de su cuenta. La aplicación pone lo suyo, sin recargar.
+     */
+    alCaducar() { location.reload(); },
     /** ¿Sigue delante la persona de esta página? Pudo salir, o entrar otra, desde otra pestaña. */
     sigueSiendoSuya,
     recordarCuenta,

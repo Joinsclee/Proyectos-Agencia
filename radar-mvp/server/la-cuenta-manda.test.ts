@@ -205,8 +205,39 @@ for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS
     assert.match(p.barra(), /Ingresar/);
     assert.deepEqual(nav.guardado(), { radar_cuenta_v1: JSON.stringify({ de: beto.id }) });
     assert.deepEqual(beto.tiene(), enLaCuenta);
+    assert.equal(p.alAsistente(), 1, 'la conversación con el asistente también es suya');
   });
 }
+
+test('al caducar la sesión se cierra la ficha que enseña los números de su cuenta, y sigue abierta la que no', async () => {
+  for (const [id, sigue] of [['9', false], ['5', true]] as const) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const red = unaRed();
+    const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+    p.abrirFicha(id);
+
+    red.estropear(sesionCaducada);
+    void p.corazon('banco', '1');
+    await asentar();
+
+    assert.equal(p.fichaAbierta(), sigue ? id : undefined);
+  }
+});
+
+test('al caducar la sesión, Guardados ofrece entrar, también cuando se descubre al abrirlo', async () => {
+  for (const yaEstaba of [true, false]) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const red = unaRed();
+    const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+    if (yaEstaba) await p.verGuardados();
+
+    red.estropear(sesionCaducada);
+    void (yaEstaba ? p.corazon('banco', '9') : p.verGuardados());
+    await asentar();
+
+    assert.equal(p.guardados(), 'Entra para ver tus guardados', yaEstaba ? 'ya estaba' : 'al abrirlo');
+  }
+});
 
 test('cuando se sabe cómo quedó, también lo dice lo que estaba abierto', async () => {
   const beto = crearCuenta(LO_DE_BETO);

@@ -241,8 +241,13 @@ const fetchConSesion = RadarSesion.fetch;
  * Dejarla morir en silencio es lo que producía el desconcierto: la interfaz
  * seguía tratando al usuario como registrado y el servidor no. Mejor decir qué
  * pasó y qué hacer.
+ *
+ * Lo que era de la cuenta deja de verse: detrás puede sentarse otra persona. Sin recargar, para que
+ * lo que se esté escribiendo en otra ficha se pueda guardar en este dispositivo.
  */
 RadarSesion.alCaducar = () => {
+  const { ventana, ficha } = historial.capaActual() ?? {};
+  const muestraLoSuyo = ventana === 'simulaciones' || (ficha && savedSimulations.has(favKey(ficha.kind, ficha.id)));
   auth.user = null;
   auth.account = null;
   corazones = new Set();
@@ -250,7 +255,9 @@ RadarSesion.alCaducar = () => {
   ponerLoGuardado({ simulations: guestSimulations() });
   renderAuthBar();
   renderRadarSetup();
-  if (historial.capaActual()?.ventana === 'simulaciones') closeModal(); // Son las de la cuenta.
+  if (muestraLoSuyo) closeModal();
+  if (state.tab === 'guardados') void loadGuardados();
+  void window.__radarAsistente?.iniciar(); // Se esconde, y con él la conversación.
   showToast('Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.');
 };
 

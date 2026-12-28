@@ -162,6 +162,17 @@ test('si la sesión del listado ya no se puede renovar, se cierra y se dice una 
   assert.deepEqual((await Promise.all(listados)).map(({ plan }) => plan), ['anonimo', 'anonimo']);
   assert.deepEqual(guardada(nav), { radar_token: undefined, radar_refresh: undefined });
   assert.equal(pestana.avisos.filter((aviso) => /expiró/.test(aviso)).length, 1);
+  assert.equal(pestana.recargas(), 0, 'quita ella misma lo que es de la cuenta');
+});
+
+test('al caducar la sesión, las demás páginas se vuelven a cargar: lo que enseñan es de su cuenta', async () => {
+  const nav = navegador(sesionDe('ana'));
+  const pestana = nav.abrir('las demás páginas', rechazada);
+
+  await pestana.pedir('/api/account/alerts', { method: 'POST' });
+
+  assert.equal(pestana.recargas(), 1);
+  assert.deepEqual(guardada(nav), { radar_token: undefined, radar_refresh: undefined }, 'y ya no hay con qué volver a caducar');
 });
 
 test('si con la sesión recién renovada el listado sigue igual, la sesión no se cierra', async () => {
