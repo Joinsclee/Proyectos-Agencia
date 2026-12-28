@@ -162,12 +162,16 @@ export async function gastarConsulta(userId: string): Promise<ResultadoConsulta>
   return consumo;
 }
 
-/** Devuelve la consulta que se apartó para una pregunta que se quedó sin respuesta. */
-export async function devolverConsulta(userId: string): Promise<Consultas> {
+/**
+ * Devuelve la consulta que se apartó para una pregunta que se quedó sin respuesta. Si entre
+ * tanto cambió el mes no hay nada que devolver: las de este son de otras preguntas.
+ */
+export async function devolverConsulta(userId: string, apartada: Consultas): Promise<Consultas> {
   let consultas!: Consultas;
   await updateMetadata(userId, (metadata) => {
-    const { periodo, usadas } = leerConsultas(metadata);
-    consultas = { periodo, usadas: Math.max(0, usadas - 1) };
+    consultas = leerConsultas(metadata);
+    if (consultas.periodo !== apartada.periodo) return metadata;
+    consultas = { ...consultas, usadas: Math.max(0, consultas.usadas - 1) };
     metadata.assistant_quota = consultas;
     return metadata;
   });

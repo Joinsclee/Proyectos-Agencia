@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { after, beforeEach, test } from 'node:test';
+import { after, beforeEach, mock, test } from 'node:test';
 import type { RadarAlert } from './commercial.js';
 
 type Bolsa = Record<string, unknown>;
@@ -263,6 +263,24 @@ test('una pregunta que el asistente no contesta no gasta consulta', async () => 
   assert.equal(fallida.status, 502);
   assert.equal((await fallida.json()).consultas.restantes, 1);
   assert.equal(consultasUsadas(), LIMITE_CONSULTAS_FREE - 1);
+});
+
+test('si cambia el mes mientras se pregunta, lo que falló no se descuenta del mes nuevo', async () => {
+  mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-31T18:00:00Z') });
+  try {
+    delServidor = { assistant_quota: { periodo: '2027-01', usadas: 4 } };
+    respuestaDelAsistente = () => {
+      mock.timers.setTime(Date.parse('2027-02-01T18:00:00Z'));
+      delServidor.assistant_quota = { periodo: '2027-02', usadas: 1 }; // La primera de febrero, ya contestada.
+      return new Response('', { status: 500 });
+    };
+
+    assert.equal((await pedir('/api/asistente', { pregunta: '¿Hay casas en Cali?' })).status, 502);
+
+    assert.deepEqual(delServidor.assistant_quota, { periodo: '2027-02', usadas: 1 });
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('conceder un plan a mano no deshace lo que la persona guarda entre tanto', async () => {

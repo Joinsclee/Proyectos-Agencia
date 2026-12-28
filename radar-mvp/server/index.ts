@@ -806,7 +806,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           let quedan = r.ok || apartada ? decision.consultas : consultas;
           if (!r.ok && apartada) {
             try {
-              quedan = await devolverConsulta(user.id);
+              quedan = await devolverConsulta(user.id, decision.consultas);
               user.consultas = quedan;
             } catch (e) {
               log.error(`no se pudo devolver la consulta de ${user.id.slice(0, 8)}: ${String(e)}`);
