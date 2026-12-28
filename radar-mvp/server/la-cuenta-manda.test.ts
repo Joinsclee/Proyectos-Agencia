@@ -671,6 +671,25 @@ test('lo que se guardó antes de entrar y no pudo pasar espera a su dueño aunqu
   }
 });
 
+test('si en el navegador no cabe ni de quién son, las que no pudieron pasar no se quedan para quien entre después', async () => {
+  for (const como of ['cierra la sesión', 'le caduca']) {
+    const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
+    const nav = await conDosSimulaciones();
+    nav.guardar(sesionDe(ana.id));
+    nav.llenar();
+    const red = unaRed();
+    red.estropear((url, opciones) => (url === '/api/account/sync' ? TROPIEZOS['el servidor no puede']! : alRadar)(url, opciones));
+    const p = await abrir(nav, red.contestar);
+
+    red.estropear(sesionCaducada);
+    if (como === 'le caduca') await p.pedir('/api/account'); else p.salir();
+    nav.guardar(sesionDe(beto.id, 2));
+    await abrir(nav);
+
+    assert.equal(beto.tiene().simulaciones, 'banco:9 500', como);
+  }
+});
+
 test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y no de quien entre después', async () => {
   for (const quienEntra of ['su dueño', 'otra persona']) {
     const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];

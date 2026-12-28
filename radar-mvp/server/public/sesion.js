@@ -106,6 +106,8 @@
   function cerrar() {
     if (persona && sigueSiendoSuya()) {
       guardarCuenta({ de: persona });
+      // Si no cabe ni eso, lo que no llegó a pasar no puede quedarse: sin nombre, pasaría a quien entre.
+      if (leerCuenta()?.de !== persona) olvidar([SIN_PASAR]);
       localStorage.removeItem('radar_token');
       localStorage.removeItem('radar_refresh');
     }
