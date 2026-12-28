@@ -24,7 +24,7 @@ let sesionPublicada: 'viva' | 'caducada';
 let fichasHastaCaducar: number;
 /** El aviso que no dice quién demanda, ni con la sesión viva. */
 let avisoSinDemandante: string;
-interface Guardado { source_id: string; plaintiff: string | null; case_number?: string | null; features?: Record<string, unknown> }
+interface Guardado { country_code?: string; source?: string; source_id: string; plaintiff: string | null; case_number?: string | null; features?: Record<string, unknown> }
 let guardados: Guardado[];
 /** Lo que la base ya sabía de un aviso, de cuando el portal enseñaba sus datos. */
 let yaEstaban: Guardado[];
@@ -55,7 +55,7 @@ const portal: RequestListener = (req, res) => {
 };
 
 const base: RequestListener = async (req, res) => {
-  const { pathname } = new URL(req.url ?? '/', 'http://base.local');
+  const { pathname, searchParams } = new URL(req.url ?? '/', 'http://base.local');
   let crudo = '';
   for await (const trozo of req) crudo += trozo;
   const cuerpo = crudo ? JSON.parse(crudo) : null;
@@ -70,7 +70,11 @@ const base: RequestListener = async (req, res) => {
       },
     }];
   }
-  if (pathname.endsWith('/remates') && req.method === 'GET') respuesta = yaEstaban;
+  if (pathname.endsWith('/remates') && req.method === 'GET') {
+    // Como la base: lo que se pide que no esté vacío, no lo está.
+    respuesta = yaEstaban.filter((aviso) => [...searchParams]
+      .every(([columna, filtro]) => filtro !== 'not.is.null' || aviso[columna as keyof Guardado] != null));
+  }
   if (pathname.endsWith('/remates') && req.method === 'POST') {
     guardados.push(...cuerpo);
     respuesta = cuerpo;
@@ -184,10 +188,16 @@ test('una página que empieza con un reto de Cloudflare y acaba abriéndose cuen
   assert.deepEqual(cierres.map((c) => c.status), ['success']);
 });
 
+const ESTE_PORTAL = { country_code: 'CO', source: 'rematandobienes' };
+
 test('si el portal tapa hoy los datos de un aviso que ya conocíamos, no se pierden', async () => {
   avisoSinDemandante = 'casa-2';
   const features = { copia_publicacion: 'Texto oficial del aviso', is_bank_plaintiff: true, bank_name: 'Banco Anterior' };
-  yaEstaban = [{ source_id: 'casa-2', plaintiff: 'Banco Anterior S.A.', case_number: '050013103-2024-00491-00', features }];
+  yaEstaban = [
+    { ...ESTE_PORTAL, source_id: 'casa-2', plaintiff: 'Banco Anterior S.A.', case_number: '050013103-2024-00491-00', features },
+    // Otro portal puede usar el mismo identificador para otro remate.
+    { ...ESTE_PORTAL, source: 'otro-portal', source_id: 'casa-2', plaintiff: 'Banco Ajeno', case_number: '999', features: {} },
+  ];
 
   await run({ headless: true });
 
@@ -196,6 +206,17 @@ test('si el portal tapa hoy los datos de un aviso que ya conocíamos, no se pier
   assert.equal(casa2.case_number, '050013103-2024-00491-00');
   assert.deepEqual({ ...casa2.features, ...features }, casa2.features);
   assert.equal(guardados.find((g) => g.source_id === 'casa-1')!.plaintiff, 'Banco de Prueba');
+});
+
+test('el radicado se conserva aunque nunca se supiera quién demanda', async () => {
+  avisoSinDemandante = 'casa-2';
+  yaEstaban = [{ ...ESTE_PORTAL, source_id: 'casa-2', plaintiff: null, case_number: '050013103-2024-00491-00', features: {} }];
+
+  await run({ headless: true });
+
+  const casa2 = guardados.find((g) => g.source_id === 'casa-2')!;
+  assert.equal(casa2.case_number, '050013103-2024-00491-00');
+  assert.equal(casa2.plaintiff, null);
 });
 
 test('si la sesión caduca a mitad, guarda lo que leyó con sus datos y no borra los de nadie', async () => {

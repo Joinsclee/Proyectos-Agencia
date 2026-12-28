@@ -23,37 +23,44 @@ function sleep(ms: number): Promise<void> {
 
 /** Lo que el portal enseña o tapa con «Ver detalles del remate», según el día y la sesión. */
 const DATOS_TAPABLES = ['case_number', 'court', 'court_email', 'trustee', 'defendant', 'plaintiff'] as const;
-type DatosTapables = Pick<Remate, 'source_id' | 'features' | (typeof DATOS_TAPABLES)[number]>;
+type Identidad = Pick<Remate, 'country_code' | 'source' | 'source_id'>;
+type DatosTapables = Identidad & Pick<Remate, 'features' | (typeof DATOS_TAPABLES)[number]>;
+/** Dos portales pueden usar el mismo identificador para remates distintos. */
+const claveDe = ({ country_code, source, source_id }: Identidad) => `${country_code}|${source}|${source_id}`;
 /** Cuántos avisos caben en una consulta: van en la dirección, que tiene un tope. */
 const POR_CONSULTA = 100;
 
 /**
- * Los mismos avisos, sin perder lo que ya se sabía de los que hoy llegan sin demandante.
+ * Los mismos avisos, sin perder lo que ya se sabía de los que hoy llegan con algo tapado.
  *
- * Que el portal lo tape no quiere decir que haya cambiado, y sin él se pierden también el
- * radicado, la copia del aviso y si quien demanda es un banco.
+ * Que el portal lo tape no quiere decir que haya cambiado: sin esto se perdían el radicado,
+ * la copia del aviso y si quien demanda es un banco.
  */
 async function sinPerderLoTapado<T extends Remate>(items: T[]): Promise<T[]> {
-  const sinDemandante = items.filter((r) => !r.plaintiff).map((r) => r.source_id);
+  const conHuecos = items.filter((r) => DATOS_TAPABLES.some((dato) => !r[dato])).map((r) => r.source_id);
   const antes = new Map<string, DatosTapables>();
-  for (let i = 0; i < sinDemandante.length; i += POR_CONSULTA) {
+  for (let i = 0; i < conHuecos.length; i += POR_CONSULTA) {
     const { data, error } = await supabase
       .from('remates')
-      .select(`source_id, features, ${DATOS_TAPABLES.join(', ')}`)
-      .in('source_id', sinDemandante.slice(i, i + POR_CONSULTA))
-      .not('plaintiff', 'is', null)
+      .select(`country_code, source, source_id, features, ${DATOS_TAPABLES.join(', ')}`)
+      .in('source_id', conHuecos.slice(i, i + POR_CONSULTA))
       .returns<DatosTapables[]>();
     if (error) throw new Error(`no se pudo mirar lo que ya se sabía: ${error.message}`);
-    for (const fila of data) antes.set(fila.source_id, fila);
+    for (const fila of data) antes.set(claveDe(fila), fila);
   }
   return items.map((r) => {
-    const conocido = antes.get(r.source_id);
+    const conocido = antes.get(claveDe(r));
     if (!conocido) return r;
     const { copia_publicacion, is_bank_plaintiff, bank_name } = conocido.features;
     return {
       ...r,
-      ...Object.fromEntries(DATOS_TAPABLES.map((dato) => [dato, r[dato] ?? conocido[dato]])),
-      features: { ...r.features, copia_publicacion: r.features.copia_publicacion ?? copia_publicacion, is_bank_plaintiff, bank_name },
+      ...Object.fromEntries(DATOS_TAPABLES.map((dato) => [dato, r[dato] || conocido[dato]])),
+      features: {
+        ...r.features,
+        copia_publicacion: r.features.copia_publicacion ?? copia_publicacion,
+        // Salen del nombre de quien demanda: si vale el de antes, valen los de antes.
+        ...(!r.plaintiff && conocido.plaintiff ? { is_bank_plaintiff, bank_name } : {}),
+      },
     };
   });
 }
@@ -70,10 +77,7 @@ export async function upsertRemates(items: Remate[]): Promise<UpsertResult> {
 
   // Dedup local: si el scraper trajo el mismo aviso dos veces, solo upserteamos el último.
   const map = new Map<string, Remate>();
-  for (const it of items) {
-    const k = `${it.country_code}|${it.source}|${it.source_id}`;
-    map.set(k, it);
-  }
+  for (const it of items) map.set(claveDe(it), it);
   const nowISO = new Date().toISOString();
   const dedup = [...map.values()].map((r) => ({
     ...r,
