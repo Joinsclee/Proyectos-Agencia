@@ -36,6 +36,11 @@ echo "Conectando..."
 "${PSQL[@]}" -tAc "select 'servidor: ' || version()" || exit 1
 echo "tamano inicial: $(tam_mb) MB · tope: ${TOPE_MB} MB"
 
+# En Supabase una tabla nueva nace abierta a la clave publica, y lo primero que se
+# carga son correos y contrasenas cifradas. Se cierra ANTES de crear nada, y asi las
+# tablas nacen cerradas: esto tarda un cuarto de hora y se puede cortar en cualquier punto.
+paso ../../supabase/migrations/20261227000001_cerrar_permisos_publicos.sql "Cierre: solo el servidor entra en la base"
+
 # El esquema puede venir ya aplicado desde el SQL Editor del panel (es la via
 # que no necesita contrasena). 01 NO es re-ejecutable —los CREATE TABLE no
 # llevan IF NOT EXISTS— asi que se mira antes si las tablas ya estan.
@@ -46,11 +51,6 @@ if [ "${YA:-0}" = "1" ]; then
 else
   paso 01-esquema-pre.sql    "Esquema: 17 tablas, 11 funciones, 2 vistas, extension vector"
 fi
-
-# En Supabase una tabla nueva nace abierta a la clave publica, y lo primero que se
-# carga son correos y contrasenas cifradas. Se cierra ANTES de meter ningun dato:
-# esto tarda un cuarto de hora y se puede cortar en cualquier punto.
-paso ../../supabase/migrations/20261227000001_cerrar_permisos_publicos.sql "Cierre: solo el servidor entra en la base"
 
 paso 02-datos-auth.sql       "45 usuarios y 47 identidades (lo irreemplazable)"
 paso 02-datos-publicas-chicas.sql "Remates, zonas, documentos y configuracion"

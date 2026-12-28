@@ -34,6 +34,7 @@ interface Corte {
 }
 
 const CORTES: Corte[] = [
+  { cuando: 'recién creadas las tablas', archivo: '01-esquema-pre.sql', entra: sinVector('01-esquema-pre.sql') },
   {
     cuando: 'al cargar los usuarios',
     archivo: '02-datos-auth.sql',
@@ -96,7 +97,7 @@ describe('restaurar la base', { skip: posible ? false : 'sin Postgres en este eq
     const proyecto = servidor.proyectoNuevo();
     proyecto.sql(sinVector('01-esquema-pre.sql'));
 
-    const { salida } = restaurar(proyecto, CORTES[0]);
+    const { salida } = restaurar(proyecto, CORTES.find(({ archivo }) => archivo === '02-datos-auth.sql'));
 
     assert.match(salida, /ya esta aplicado/);
     comprobarCerrada(proyecto);

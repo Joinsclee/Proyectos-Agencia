@@ -89,10 +89,10 @@ derivado y los scrapers lo vuelven a construir.
 El esquema (`01` y `03`) se puede pegar en el SQL Editor de Supabase, que no
 pide contraseña de Postgres. Los datos no: son 353 MB y van por `COPY`.
 
-**Justo después de `01`, pega también
+**Antes de `01`, pega
 [`20261227000001_cerrar_permisos_publicos.sql`](../../supabase/migrations/20261227000001_cerrar_permisos_publicos.sql).**
-En Supabase una tabla nueva nace abierta a la clave pública, y `01` a secas las
-deja así.
+En Supabase una tabla nueva nace abierta a la clave pública, y con esto nacen
+cerradas. Si ya habías pegado `01`, pégalo ahora: también cierra lo que ya está.
 
 Tres cosas del volcado hay que quitarle, las dos primeras para que eso funcione,
 y las tres las quita ya `construir-esquema.py`:
@@ -149,8 +149,8 @@ catálogo y menos margen.
 ## El orden del cargador, y por qué es ese
 
 ```
-01-esquema-pre.sql    tablas, funciones, vistas, extensión vector
 20261227000001        la migración que cierra la base a la clave pública
+01-esquema-pre.sql    tablas, funciones, vistas, extensión vector
 02-datos-auth.sql     45 usuarios + 47 identidades
 02-datos-publicas-chicas.sql
 02-datos-arriendos.sql
@@ -160,9 +160,9 @@ supabase/migrations   las posteriores al volcado
 04-inmuebles-01..NN   relleno, midiendo la base entre lote y lote
 ```
 
-El cierre va **antes** de cualquier dato. La carga tarda un cuarto de hora y se
-puede cortar en cualquier punto, y lo primero que entra son correos y contraseñas
-cifradas, en una tabla puente de `public` que nace abierta. Lo comprueba
+El cierre va **antes** de crear nada, para que las tablas nazcan cerradas. La carga
+tarda un cuarto de hora y se puede cortar en cualquier punto, y lo primero que entra
+son correos y contraseñas cifradas, en una tabla puente de `public`. Lo comprueba
 [`lib/restauracion.test.ts`](../../lib/restauracion.test.ts), que ejecuta el guion
 cortándolo a medias.
 
@@ -171,7 +171,7 @@ ya creados es un orden de magnitud más lento. Pero van **antes** del relleno,
 para que cada medición incluya el coste del índice y la decisión de parar sea
 real y no una estimación mía.
 
-La extensión `vector` va primero: se instaló en el esquema `public` (no en
+La extensión `vector` va al principio de `01`: se instaló en el esquema `public` (no en
 `extensions`), `documents.embedding` y `memories.embedding` son
 `vector(1536)`, y un proyecto nuevo de Supabase **no la trae activada**.
 
