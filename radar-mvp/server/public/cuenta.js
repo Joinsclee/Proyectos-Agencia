@@ -47,10 +47,11 @@ function pintarCiudades(ciudades) {
   lista.value = opciones.find(({ valor }) => RadarNombres.clave(valor) === clave)?.valor ?? '';
 }
 
-function avisar(tipo, texto) {
-  const message = document.getElementById('alert-message');
+function avisar(tipo, texto, donde = 'alert-message') {
+  const message = document.getElementById(donde);
   message.className = `message ${tipo}`;
   message.textContent = texto;
+  message.hidden = !texto;
 }
 
 /** Las ciudades donde hoy hay algo publicado, en cualquiera de las tres secciones. */
@@ -177,15 +178,20 @@ function renderAccount() {
 }
 
 async function downloadAccountExport(path, filename) {
-  const result = await RadarSesion.fetch(path, { headers: authHeaders() });
-  if (!result.ok) throw new Error('No se pudo preparar la descarga');
-  const blob = await result.blob();
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  avisar('', 'Preparando la descarga…', 'export-message');
+  try {
+    const result = await RadarSesion.fetch(path, { headers: authHeaders(), plazo: 90_000 });
+    if (!result.ok) throw new Error(`HTTP ${result.status}`);
+    const url = URL.createObjectURL(await result.blob());
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    avisar('', '', 'export-message');
+  } catch {
+    avisar('error', 'No se pudo preparar la descarga. Inténtalo otra vez.', 'export-message');
+  }
 }
 
 async function init() {
@@ -270,15 +276,23 @@ document.getElementById('alerts-list').addEventListener('click', async (event) =
   const button = event.target.closest('[data-delete-alert]');
   if (!button) return;
   button.disabled = true;
-  const response = await RadarSesion.fetch(`/api/account/alerts/${button.dataset.deleteAlert}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  const data = await response.json();
-  if (response.ok && data.ok) {
+  try {
+    const response = await RadarSesion.fetch(`/api/account/alerts/${button.dataset.deleteAlert}`, {
+      method: 'DELETE',
+      plazo: 90_000, // Borrar dos veces la misma no hace daño.
+      headers: authHeaders(),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      avisar('error', data.error || 'No se pudo eliminar la alerta.');
+      return;
+    }
     account = data.account;
+    avisar('ok', 'Alerta eliminada.');
     renderAlerts();
-  } else {
+  } catch {
+    avisar('error', 'No se pudo eliminar la alerta. Revisa tu conexión e inténtalo otra vez.');
+  } finally {
     button.disabled = false;
   }
 });

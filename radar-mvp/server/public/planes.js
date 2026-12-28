@@ -1,11 +1,10 @@
 'use strict';
 
-const token = localStorage.getItem('radar_token');
-const headers = (json = false) => ({
-  ...(json ? { 'Content-Type': 'application/json' } : {}),
-  ...(token ? { Authorization: `Bearer ${token}` } : {}),
-});
 let account = null;
+/** Los que hay a la venta. No cambian con la página abierta. */
+let plans = [];
+/** Hay sesión, pero no se pudo leer la cuenta: puede que ya tenga Radar Pro. */
+let planSinComprobar = false;
 let paymentDemoReady = false;
 let demoPlanActivation = false;
 
@@ -55,7 +54,14 @@ function condiciones(plan) {
     : 'Activación manual del piloto · sin cobros automáticos · vigencia de 30 días.'}</p>`;
 }
 
-function render(plans) {
+function avisar(tipo, texto) {
+  const message = document.getElementById('message');
+  message.className = `message ${tipo}`.trim();
+  message.textContent = texto;
+}
+
+function render() {
+  const dentro = !!RadarSesion.token();
   document.getElementById('plans').innerHTML = plans.map((plan) => {
     const current = account?.plan === plan.code;
     const requested = plan.code === 'pro' && account?.subscriptionStatus === 'interested';
@@ -76,15 +82,13 @@ function render(plans) {
     // portada para todo el mundo, así que quien pulsaba "Empezar gratis" volvía al
     // buscador sin cuenta y sin entender qué había pasado.
     const label = esFree
-      ? (current ? 'Tu plan actual' : token ? 'Incluido en tu plan' : 'Empezar gratis')
-      : current ? 'Plan actual' : proAction;
-    const href = esFree
-      ? (token ? '#' : '/login')
-      : (!token ? '/login' : '#');
+      ? (current ? 'Tu plan actual' : dentro ? 'Incluido en tu plan' : 'Empezar gratis')
+      : planSinComprobar ? 'Volver a comprobar mi plan' : current ? 'Plan actual' : proAction;
+    const href = !dentro ? '/login' : !esFree && planSinComprobar ? '/planes' : '#';
     // Ya con sesión, la tarjeta gratuita no tiene nada que hacer: o es su plan, o
     // tiene uno mejor.
-    const inerte = esFree ? !!token : (current || (!paymentDemoReady && !demoPlanActivation && requested));
-    const action = plan.code === 'pro' && token && !current
+    const inerte = esFree ? dentro : (current || (!paymentDemoReady && !demoPlanActivation && requested));
+    const action = plan.code === 'pro' && dentro && !current && !planSinComprobar
       ? demoPlanActivation ? 'data-activate-demo'
         : paymentDemoReady ? 'data-start-checkout' : !requested ? 'data-request-plan' : ''
       : '';
@@ -122,19 +126,26 @@ function submitCheckout(checkout) {
   form.submit();
 }
 
+/** La cuenta de quien mira. Si no se puede leer, los planes se enseñan igual. */
+async function leerLaCuenta() {
+  if (!RadarSesion.token()) return;
+  try {
+    account = (await RadarSesion.fetch('/api/account').then((response) => response.json())).account ?? null;
+  } catch { /* se distingue aquí abajo */ }
+  // Si la sesión ya no valía, al preguntar se ha cerrado. Si sigue abierta, lo que falló fue la lectura.
+  planSinComprobar = !account && !!RadarSesion.token();
+}
+
 async function init() {
-  const [plansResponse, accountResponse, configResponse] = await Promise.all([
-    RadarSesion.fetch('/api/plans'),
-    token ? RadarSesion.fetch('/api/account', { headers: headers() }) : Promise.resolve(null),
-    RadarSesion.fetch('/api/config'),
+  const [plansData, config] = await Promise.all([
+    RadarSesion.fetch('/api/plans').then((response) => response.json()),
+    RadarSesion.fetch('/api/config').then((response) => response.json()),
+    leerLaCuenta(),
   ]);
-  const plansData = await plansResponse.json();
-  const config = await configResponse.json();
+  plans = plansData.plans || [];
   paymentDemoReady = config.paymentDemoReady === true;
   demoPlanActivation = config.demoPlanActivation === true;
-  if (accountResponse?.ok) {
-    const accountData = await accountResponse.json();
-    account = accountData.account;
+  if (RadarSesion.token()) {
     document.getElementById('account-link').hidden = true;
     document.getElementById('session-link').textContent = 'Mi cuenta';
     document.getElementById('session-link').href = '/cuenta';
@@ -145,7 +156,8 @@ async function init() {
     : paymentDemoReady
       ? 'Pago de prueba con Wompi: no se mueve dinero y la renovación es manual.'
       : 'Radar Pro se activa a mano por ahora. El pago en línea llegará más adelante.';
-  render(plansData.plans || []);
+  render();
+  if (planSinComprobar) avisar('error', 'No pudimos comprobar qué plan tienes. Puede ser tu conexión o el servidor.');
 }
 
 document.addEventListener('click', async (event) => {
@@ -157,36 +169,34 @@ document.addEventListener('click', async (event) => {
   event.preventDefault();
   if (button.getAttribute('aria-disabled') === 'true') return;
   button.setAttribute('aria-disabled', 'true');
-  const message = document.getElementById('message');
-  message.className = 'message';
-  message.textContent = demoButton ? 'Activando tu acceso completo…'
-    : checkoutButton ? 'Preparando el pago…' : 'Registrando tu solicitud…';
+  avisar('', demoButton ? 'Activando tu acceso completo…'
+    : checkoutButton ? 'Preparando el pago…' : 'Registrando tu solicitud…');
 
   const endpoint = demoButton ? '/api/account/activar-demo'
     : checkoutButton ? '/api/account/checkout' : '/api/account/plan-interest';
-  const response = await RadarSesion.fetch(
-    endpoint,
-    {
+  let data;
+  try {
+    data = await RadarSesion.fetch(endpoint, {
       method: 'POST',
-      headers: headers(true),
+      // Pedir dos veces cualquiera de los tres no hace daño: si no contesta, que se pueda repetir.
+      plazo: 90_000,
+      headers: { 'Content-Type': 'application/json' },
       body: interestButton ? JSON.stringify({ plan: 'pro' }) : '{}',
-    },
-  );
-  const data = await response.json();
-  if (!response.ok || !data.ok) {
-    message.className = 'message error';
-    message.textContent = data.error || 'No pudimos continuar con la solicitud.';
+    }).then((response) => response.json());
+  } catch {
+    data = { ok: false, error: 'No pudimos continuar con la solicitud. Revisa tu conexión e inténtalo otra vez.' };
+  }
+  if (!data.ok) {
+    avisar('error', data.error || 'No pudimos continuar con la solicitud.');
     button.removeAttribute('aria-disabled');
     return;
   }
   if (checkoutButton) {
-    message.className = 'message ok';
-    message.textContent = 'Te llevamos a Wompi para hacer el pago de prueba…';
+    avisar('ok', 'Te llevamos a Wompi para hacer el pago de prueba…');
     submitCheckout(data.checkout);
     return;
   }
   account = data.account;
-  message.className = 'message ok';
   // Quien llegó aquí desde una ficha bloqueada acaba de comprar el derecho a ver
   // ESA ficha. Dejarlo en la página de planes lo obliga a repetir la búsqueda que
   // acaba de pagar, así que se le devuelve solo. La nota no se borra aquí: la
@@ -195,21 +205,17 @@ document.addEventListener('click', async (event) => {
   // Cada camino termina en algo distinto: uno concede el acceso ya, el otro solo
   // deja constancia. Anunciar "solicitud registrada" a quien acaba de obtener el
   // plan lo deja sin saber si tiene que esperar a alguien.
-  message.textContent = demoButton
+  avisar('ok', demoButton
     ? (pendiente
       ? 'Listo: tu acceso completo está activo. Te devolvemos a la ficha que estabas viendo…'
       : 'Listo: tu acceso completo está activo. Ya puedes abrir cualquier ficha sin límite.')
-    : 'Solicitud registrada. Te avisaremos cuando se pueda pagar en línea.';
+    : 'Solicitud registrada. Te avisaremos cuando se pueda pagar en línea.');
   if (pendiente) {
     // La espera es para que el mensaje se lea; sin ella el salto parece un fallo.
     setTimeout(() => { location.href = '/'; }, 1_200);
     return;
   }
-  const plansData = await RadarSesion.fetch('/api/plans').then((result) => result.json());
-  render(plansData.plans || []);
+  render();
 });
 
-init().catch(() => {
-  document.getElementById('message').className = 'message error';
-  document.getElementById('message').textContent = 'No se pudieron cargar los planes. Intenta de nuevo.';
-});
+init().catch(() => avisar('error', 'No se pudieron cargar los planes. Intenta de nuevo.'));

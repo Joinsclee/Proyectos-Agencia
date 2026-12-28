@@ -141,6 +141,7 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
   return uno;
 }
 
+/** Un `cuerpo` de texto se lee como tal: con HTML, `json()` falla igual que en el navegador. */
 export interface Respuesta { status?: number; cuerpo: unknown }
 
 /** Un token como los de Supabase: lo que dice quién es va dentro, en `sub`. */
@@ -180,7 +181,7 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
     const { status = 200, cuerpo } = await Promise.race([
       responder?.(ruta, peticion) ?? { status: 404, cuerpo: { ok: false } }, cortada,
     ]);
-    return { ok: status < 400, status, json: async () => cuerpo };
+    return { ok: status < 400, status, json: async () => (typeof cuerpo === 'string' ? JSON.parse(cuerpo) : cuerpo) };
   };
   const url = new URL(direccion, 'https://radar.example');
   const documento = crearElemento(registro);
