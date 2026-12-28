@@ -30,8 +30,10 @@
    * Lleva escrito `de` quién es, y eso se queda aunque la sesión caduque.
    */
   const CUENTA = 'radar_cuenta_v1';
+  /** Las simulaciones que se guardaron sin haber entrado, hasta que pasan a la cuenta de quien entre. */
+  const SIN_PASAR = 'radar_guest_simulations_v1';
   /** Lo que cada persona va dejando aquí. */
-  const LO_PERSONAL = [CUENTA, 'radar_guest_simulations_v1', 'radar_setup_dismissed_v1'];
+  const LO_PERSONAL = [CUENTA, SIN_PASAR, 'radar_setup_dismissed_v1'];
   /** Lo que dejaba la versión anterior. No dice de quién es, así que se quita sin leerlo. */
   const DE_ANTES = ['radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_simulations_v1', 'radar_alert_v1'];
 
@@ -106,11 +108,18 @@
     persona = null;
   }
 
-  /** «Cerrar sesión»: quien use después este navegador no encuentra nada de quien se va. */
+  /**
+   * «Cerrar sesión»: quien use después este navegador no encuentra nada de la cuenta de quien se va.
+   *
+   * Las que no llegaron a pasar a ella son la única copia, y se le dijo que pasarían la próxima vez: se
+   * quedan, a su nombre.
+   */
   function salir() {
     const esSuyo = sigueSiendoSuya();
     cerrar();
-    if (esSuyo) olvidar(LO_PERSONAL);
+    if (!esSuyo) return;
+    const seQueda = localStorage.getItem(SIN_PASAR) ? [SIN_PASAR, CUENTA] : [];
+    olvidar(LO_PERSONAL.filter((clave) => !seQueda.includes(clave)));
   }
 
   /** Apunta lo que acaba de contestar la cuenta. Otra pestaña puede tener una respuesta más nueva. */

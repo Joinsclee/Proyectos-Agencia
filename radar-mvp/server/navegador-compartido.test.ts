@@ -237,12 +237,18 @@ test('lo que contesta la cuenta de quien ya no está no se apunta en este navega
   }
 });
 
-test('cerrar sesión se lleva la sesión y lo personal', () => {
-  const nav = navegador({ ...sesionDe('ana'), ...LO_DE_ANA, ...DEL_APARATO });
+test('cerrar sesión se lleva la sesión y lo personal, menos lo que no llegó a pasar a su cuenta', () => {
+  const alSalirCon = (loSuyo: Record<string, string>) => {
+    const nav = navegador({ ...sesionDe('ana'), ...loSuyo, ...DEL_APARATO });
+    nav.abrir('las demás páginas').salir();
+    return nav.guardado();
+  };
+  const { radar_guest_simulations_v1: sinPasar, ...loDemas } = LO_DE_ANA;
 
-  nav.abrir('las demás páginas').salir();
-
-  assert.deepEqual(nav.guardado(), DEL_APARATO);
+  assert.deepEqual(alSalirCon(loDemas), DEL_APARATO);
+  assert.deepEqual(alSalirCon(LO_DE_ANA), {
+    ...DEL_APARATO, radar_guest_simulations_v1: sinPasar, radar_cuenta_v1: '{"de":"ana"}',
+  }, 'es la única copia, y sigue a nombre de su dueña');
 });
 
 test('la sesión solo la cierra sesion.js, y la aplicación la carga antes de leer nada', async () => {

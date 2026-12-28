@@ -126,6 +126,7 @@ const TROPIEZOS: Record<string, Contestar> = {
   'el servidor no puede': () => new Response('<html>', { status: 502 }),
   'el servidor falla por dentro': () => Response.json({ error: 'Error interno del servidor' }, { status: 500 }),
   'nadie contesta': () => new Promise(() => {}),
+  'algo por el camino contesta otra cosa': () => new Response('<html>Volvemos enseguida</html>'),
   'la respuesta se pierde cuando ya estaba hecho': async (url, opciones) => {
     await alRadar(url, opciones);
     throw new TypeError('Failed to fetch');
@@ -388,15 +389,34 @@ test('una que ya pasó sin que se supiera no vuelve después de borrarla', async
   assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 100');
 });
 
-test('una de este dispositivo que la cuenta no entiende no se vuelve a mandar en cada visita', async () => {
-  const beto = crearCuenta({});
-  const deOtraEpoca = JSON.stringify([{ ...simulacion('1'), kind: 'subasta' }]);
-  const nav = navegador({ ...sesionDe(beto.id), radar_guest_simulations_v1: deOtraEpoca });
+test('las de este dispositivo que la cuenta no entiende no se mandan ni se dan por guardadas', async () => {
+  const deOtraEpoca = [{ kind: 'subasta' }, { key: 1 }, { id: 1 }, { base: '500' }, { base: null }, { base: 0 }];
+  for (const cambio of deOtraEpoca) {
+    const beto = crearCuenta({});
+    const nav = navegador({ ...sesionDe(beto.id), radar_guest_simulations_v1: JSON.stringify([{ ...simulacion('1'), ...cambio }]) });
 
-  await abrir(nav);
+    const p = await abrir(nav);
 
-  assert.equal(nav.guardado().radar_guest_simulations_v1, undefined);
-  assert.equal(beto.tiene().simulaciones, '');
+    assert.equal(nav.guardado().radar_guest_simulations_v1, undefined, 'ni se vuelven a mirar en cada visita');
+    assert.deepEqual([beto.tiene().simulaciones, beto.escrituras(), p.avisos], ['', 0, []], JSON.stringify(cambio));
+  }
+});
+
+test('lo que se guardó antes de entrar y no pudo pasar espera a su dueño aunque cierre la sesión', async () => {
+  for (const quienEntra of ['su dueño', 'otra persona']) {
+    const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
+    const nav = await conDosSimulaciones();
+    nav.guardar(sesionDe(ana.id));
+    const p = await abrir(nav, (url, opciones) => (url === '/api/account/sync' ? TROPIEZOS['el servidor no puede']! : alRadar)(url, opciones));
+
+    p.salir();
+    assert.equal((await abrir(nav)).aLaVista().simulaciones, 'banco:1 100,banco:9 100', 'era la única copia');
+    nav.guardar(sesionDe(quienEntra === 'su dueño' ? ana.id : beto.id, 2));
+    await abrir(nav);
+
+    assert.equal(ana.tiene().simulaciones, quienEntra === 'su dueño' ? 'banco:1 100,banco:9 100' : '');
+    assert.equal(beto.tiene().simulaciones, 'banco:9 500');
+  }
 });
 
 test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y no de quien entre después', async () => {
@@ -738,6 +758,34 @@ test('la cuenta que no carga se vuelve a pedir, y mientras se ve lo último que 
   await asentar();
   assert.equal(p.aLaVista().ciudad, 'cali');
   assert.deepEqual([p.bienvenidas(), p.avisos.length], [1, 1]);
+});
+
+test('una lista de guardados que no se entiende no apaga los corazones', async () => {
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(crearCuenta(LO_DE_BETO).id)), red.contestar);
+
+  red.estropear(TROPIEZOS['algo por el camino contesta otra cosa']!);
+  void p.cargar();
+  await asentar();
+
+  assert.equal(p.aLaVista().corazones, 'banco:9');
+  assert.deepEqual(p.avisos, ['No pudimos cargar tu cuenta. Lo intentamos de nuevo en unos segundos.']);
+});
+
+test('lo que quedó a medias en el navegador no impide abrir el Radar', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  for (const cosa of [null, 5, 'x', {}, [null], [{}], [5]]) {
+    for (const guardado of [
+      { radar_cuenta_v1: JSON.stringify({ de: beto.id, preferences: cosa, simulations: cosa, alerts: cosa }) },
+      { radar_cuenta_v1: JSON.stringify(cosa) },
+      { radar_guest_simulations_v1: JSON.stringify(cosa) },
+    ]) {
+      const p = await abrir(navegador({ ...sesionDe(beto.id), ...guardado }));
+      assert.deepEqual([p.aLaVista(), p.avisos], [beto.tiene(), []], JSON.stringify(guardado));
+    }
+    const sinEntrar = await abrir(navegador({ radar_guest_simulations_v1: JSON.stringify(cosa) }));
+    assert.deepEqual(sinEntrar.aLaVista(), NADA);
+  }
 });
 
 test('una cuenta que llega sin sus listas se enseña igual', async () => {

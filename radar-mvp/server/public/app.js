@@ -193,13 +193,13 @@ const savedSimulations = new Map();
 let radarPreferences = { complete: false };
 let radarAlert = null;
 
+/** Lo mismo que entiende el servidor (`SimulationSchema`): las que él se saltaría no se le mandan. */
+const esSimulacion = (una) => [una?.key, una?.id].every((texto) => texto && typeof texto === 'string')
+  && ['portal', 'banco', 'remate'].includes(una.kind) && typeof una.base === 'number' && una.base > 0;
+/** Lo del navegador puede venir a medias, y una lista rota no puede impedir que la página arranque. */
+const comoLista = (valor) => (Array.isArray(valor) ? valor.filter(Boolean) : []);
 /** Se leen cada vez: otra pestaña pudo guardar alguna. */
-function guestSimulations() {
-  const guardadas = readStoredJson(GUEST_SIMULATIONS_KEY, []);
-  return Array.isArray(guardadas)
-    ? guardadas.filter((una) => una?.key && una.kind && una.id && Number(una.base) > 0)
-    : [];
-}
+const guestSimulations = () => comoLista(readStoredJson(GUEST_SIMULATIONS_KEY, [])).filter(esSimulacion);
 function ponerGuestSimulations(simulations) {
   if (simulations.length) return writeStoredJson(GUEST_SIMULATIONS_KEY, simulations);
   localStorage.removeItem(GUEST_SIMULATIONS_KEY);
@@ -208,9 +208,9 @@ function ponerGuestSimulations(simulations) {
 /** Lo guardado que enseña la página, todo a la vez. */
 function ponerLoGuardado({ preferences, simulations, alerts }) {
   radarPreferences = normalizeRadarPreferences(preferences);
-  radarAlert = alerts?.[0] ?? null;
+  radarAlert = comoLista(alerts)[0] ?? null;
   savedSimulations.clear();
-  (simulations ?? []).forEach((una) => savedSimulations.set(String(una.key), una));
+  comoLista(simulations).filter(esSimulacion).forEach((una) => savedSimulations.set(una.key, una));
 }
 // Mientras la cuenta contesta, lo último que se supo de ella.
 ponerLoGuardado(auth.token ? RadarSesion.ultimaCuenta() ?? {} : { simulations: guestSimulations() });
@@ -281,10 +281,11 @@ async function pedirALaCuenta(url, cambio) {
     keepalive: true, // Llega aunque se cierre la pestaña nada más pulsar.
     plazo: 60_000, // Todos estos cambios se pueden repetir: dicen cómo queda cada cosa.
   });
-  const datos = await res.json().catch(() => ({}));
+  const datos = await res.json().catch(() => null);
   if (RadarSesion.persona() !== quien) return null;
-  if (res.ok) return datos;
-  throw Object.assign(new Error('HTTP ' + res.status), { paraLaPersona: res.status < 500 ? datos.error : '' });
+  // Un 200 que no es del Radar no confirma nada: puede ser la página de un proxy.
+  if (res.ok && datos) return datos;
+  throw Object.assign(new Error('HTTP ' + res.status), { paraLaPersona: res.status < 500 ? datos?.error : '' });
 }
 
 /** Cuánto se espera antes de volver a pedir una cuenta que no cargó. */
@@ -341,7 +342,7 @@ function ponerLoDeLaCuenta(account) {
   ponerLoGuardado(account);
   // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
   // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
-  ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(String(key))));
+  ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(key)));
   refrescarMiRadar();
 }
 /** Pasa a la cuenta las simulaciones que se guardaron aquí antes de entrar. Si alguna choca, manda la cuenta. */
@@ -351,8 +352,8 @@ async function sumarLoDeAntes() {
   try {
     const datos = await pedirALaCuenta('/api/account/sync', { guestSimulations: deAntes });
     if (!datos) return;
-    ponerGuestSimulations([]);
     ponerLoDeLaCuenta(datos.account);
+    ponerGuestSimulations([]); // Al final: hasta que la cuenta lo confirma, esta es la única copia.
     showToast('Las simulaciones que guardaste en este dispositivo ya están en tu cuenta.');
   } catch (error) {
     showToast(error.paraLaPersona
@@ -375,7 +376,7 @@ async function guardarEnLaCuenta(cambio) {
 async function cambiarSimulacion(key, simulacion) {
   // Una pestaña que quedó de otra persona tampoco escribe aquí: al pedir, se vuelve a cargar.
   if (auth.token || !RadarSesion.sigueSiendoSuya()) return guardarEnLaCuenta({ simulationChanges: { [key]: simulacion } });
-  const lasDemas = guestSimulations().filter((una) => String(una.key) !== key);
+  const lasDemas = guestSimulations().filter((una) => una.key !== key);
   if (!ponerGuestSimulations(simulacion ? [...lasDemas, simulacion] : lasDemas)) {
     showToast('No se pudo guardar en este dispositivo: no queda espacio en el navegador.');
     return false;
