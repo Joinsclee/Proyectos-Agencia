@@ -3358,9 +3358,11 @@ async function saveSimulation(calc) {
   if (!guardada) return;
   refrescarMiRadar();
   if (estado) {
+    // Donde se acabó la sesión de alguien solo pasa a su cuenta.
+    const alEntrar = RadarSesion.ultimaCuenta()?.de ? 'Si entras con la misma cuenta de antes' : 'Al entrar en tu cuenta';
     estado.textContent = enLaCuenta
       ? 'Guardada en tu cuenta: la tienes en cualquier dispositivo.'
-      : 'Guardada en este dispositivo. Al entrar en tu cuenta, pasa a ella.';
+      : `Guardada en este dispositivo. ${alEntrar}, pasa a ella.`;
   }
   showToast(enLaCuenta ? 'Simulación guardada en tu cuenta.' : 'Simulación guardada en este dispositivo.');
 }
@@ -3878,7 +3880,7 @@ function gastosSection(valor, mode, context) {
                 tiene administración y dejar el campo vacío hacía que la rentabilidad
                 se calculara sobre un dato ausente. Lo pidió el cliente por eso mismo,
                 «para que la fórmula no le vaya a generar un error». */ ''}
-          <label>Administración mensual<input class="rent-input" data-admin type="text" inputmode="numeric" placeholder="$ 0" value="${importeEditable(Number(previa?.monthlyAdmin) > 0 ? Math.round(Number(previa.monthlyAdmin)) : (Number(context?.admin) > 0 ? Math.round(Number(context.admin)) : 0))}"></label>
+          <label>Administración mensual<input class="rent-input" data-admin type="text" inputmode="numeric" placeholder="$ 0" value="${importeEditable(previa?.monthlyAdmin ?? context?.admin)}"></label>
         </div>
         <div class="rent-result">${renderRentalYield(acquisitionTotal, 0, 0)}</div>
       </div>` : ''}

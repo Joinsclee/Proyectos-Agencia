@@ -34,6 +34,8 @@ const PAGINAS = {
       trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
       escucha("$('radar-setup').addEventListener('click'"),
       trozo('window.__recalcGastos', '// ── Análisis preliminar automático'),
+      trozo('const importeEditable', 'const cap = '),
+      trozo('function gastosSection', 'function fmtDate'),
     ].join('\n'),
     pedir: 'fetchConSesion',
   },
@@ -206,6 +208,10 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           correr('window.__toggleFav')({ stopPropagation() {}, preventDefault() {} }, kind, id)
         ),
         calculadora,
+        /** La administración con la que se abre la ficha de un banco cuyo anuncio dice esta. */
+        administracion: (id: string, admin: number) => /data-admin[^>]*value="([^"]*)"/.exec(
+          correr('gastosSection')(900, 'compra', { kind: 'banco', id, admin }) as string,
+        )?.[1],
         /** «Guardar simulación» en la ficha de un banco. */
         guardarSimulacion(id: string, base: number) {
           const calc = calculadora(id);

@@ -108,8 +108,8 @@ test('la página de entrada nombra lo que pasa a la cuenta: las simulaciones gua
     [{ radar_guest_simulations_v1: 'esto no se lee' }, 'Empieza a ver las oportunidades antes que nadie.', 'Ingresa para ver tus oportunidades.', ''],
     [{ radar_guest_simulations_v1: guardadas(1) }, 'Crea tu cuenta y pasa a ella lo que guardaste aquí.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardada en este dispositivo: 1 simulación.'],
     [{ radar_guest_simulations_v1: guardadas(2) }, 'Crea tu cuenta y pasa a ella lo que guardaste aquí.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardadas en este dispositivo: 2 simulaciones.'],
-    // Aquí caducó la sesión de alguien: lo guardado después puede ser suyo, y no pasa a una cuenta nueva.
-    [{ radar_guest_simulations_v1: guardadas(1), radar_cuenta_v1: '{"de":"ana"}' }, 'Empieza a ver las oportunidades antes que nadie.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardada en este dispositivo: 1 simulación.'],
+    // Aquí se acabó la sesión de alguien: lo guardado puede ser suyo, y solo pasa a su cuenta.
+    [{ radar_guest_simulations_v1: guardadas(1), radar_cuenta_v1: '{"de":"ana"}' }, 'Empieza a ver las oportunidades antes que nadie.', 'Si entras con la misma cuenta de antes, pasa a ella lo que guardaste aquí.', 'Guardada en este dispositivo: 1 simulación.'],
   ] as Array<[Record<string, string>, string, string, string]>) {
     const { el, pulsar } = await abrirPagina({ html: 'login.html', guiones: ['ficha-pendiente.js', 'login.js'], guardado });
 

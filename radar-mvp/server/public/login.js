@@ -30,10 +30,12 @@ function pendingSubtitle(register) {
       ? 'Crea tu cuenta y te devolvemos a la ficha que estabas viendo.'
       : 'Ingresa y te devolvemos a la ficha que estabas viendo.';
   }
-  // Donde caducó la sesión de alguien, lo que haya puede ser suyo y no pasa a una cuenta nueva.
-  if (!savedSimulations.length || (register && localStorage.getItem('radar_cuenta_v1'))) {
+  // Donde se acabó la sesión de alguien, lo que haya puede ser suyo: solo pasa a su cuenta.
+  const tieneDueno = localStorage.getItem('radar_cuenta_v1');
+  if (!savedSimulations.length || (register && tieneDueno)) {
     return register ? 'Empieza a ver las oportunidades antes que nadie.' : 'Ingresa para ver tus oportunidades.';
   }
+  if (tieneDueno) return 'Si entras con la misma cuenta de antes, pasa a ella lo que guardaste aquí.';
   return register
     ? 'Crea tu cuenta y pasa a ella lo que guardaste aquí.'
     : 'Ingresa y pasa a tu cuenta lo que guardaste aquí.';

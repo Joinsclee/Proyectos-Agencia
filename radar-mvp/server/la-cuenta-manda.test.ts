@@ -388,7 +388,9 @@ test('las simulaciones de quien no ha entrado se quedan en este dispositivo, tam
   const nav = navegador({});
   const [una, otra] = [await abrir(nav), await abrir(nav)];
 
-  una.guardarSimulacion('1', 100);
+  const calc = una.calculadora('1');
+  calc.escribir(100);
+  calc.guardar();
   otra.guardarSimulacion('2', 200);
   await asentar();
   una.guardarSimulacion('3', 300);
@@ -398,6 +400,7 @@ test('las simulaciones de quien no ha entrado se quedan en este dispositivo, tam
   assert.equal(una.aLaVista().simulaciones, todas);
   assert.equal((await abrir(nav)).aLaVista().simulaciones, todas);
   assert.equal(una.avisos.at(-1), 'Simulación guardada en este dispositivo.');
+  assert.match(calc.estado(), /Al entrar en tu cuenta, pasa a ella/);
 });
 
 test('sin haber entrado y con el navegador lleno, se dice que no cabe', async () => {
@@ -513,9 +516,12 @@ test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y n
     const p = await abrir(nav, red.contestar);
     red.estropear(sesionCaducada);
     await p.pedir('/api/account');
-    p.guardarSimulacion('5', 700);
+    const calc = p.calculadora('5');
+    calc.escribir(700);
+    calc.guardar();
     await asentar();
     assert.equal(p.aLaVista().simulaciones, 'banco:5 700');
+    assert.match(calc.estado(), /Si entras con la misma cuenta de antes, pasa a ella/);
 
     nav.guardar(sesionDe(quienEntra === 'su dueño' ? ana.id : beto.id, 2));
     await abrir(nav);
@@ -713,6 +719,15 @@ test('la calculadora solo dice «guardada» de los números que lo están', asyn
   assert.match(calc.estado(), /en tu cuenta/);
   calc.escribirArriendo(3);
   assert.equal(calc.boton(), 'Actualizar simulación');
+});
+
+test('la ficha se abre con la administración que se guardó, aunque fuera cero', async () => {
+  for (const [guardada, sale] of [[{ monthlyAdmin: 0 }, '$0'], [{ monthlyAdmin: 120_000 }, '$120.000'], [{}, '$380.000']] as const) {
+    const p = await abrir(navegador(sesionDe(crearCuenta({ radar_simulations: [{ ...simulacion('5'), ...guardada }] }).id)));
+
+    assert.equal(p.administracion('5', 380_000), sale);
+    assert.equal(p.administracion('6', 380_000), '$380.000', 'sin simulación, la del anuncio');
+  }
 });
 
 test('si no se pudo guardar, la calculadora vuelve a ofrecerlo', async () => {
