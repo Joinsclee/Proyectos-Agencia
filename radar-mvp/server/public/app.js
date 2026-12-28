@@ -193,6 +193,12 @@ let confirmados = [];
 const savedSimulations = new Map();
 let radarPreferences = { complete: false };
 let radarAlert = null;
+/** Cuántas alertas más tiene, para otras búsquedas. */
+let otrasAlertas = 0;
+
+const loQueBusca = ({ budget, type }) => [budget ?? '', ...tiposDePreferencia(type).sort()].join();
+/** La alerta de Mi Radar es la que busca lo mismo. Tomando la primera, cambiar Mi Radar cambiaba la de otra búsqueda. */
+const esLaDeMiRadar = (una) => mismoLugar(una.city, radarPreferences.city) && loQueBusca(una) === loQueBusca(radarPreferences);
 
 /** Lo mismo que entiende el servidor (`SimulationSchema`): las que él se saltaría no se le mandan. */
 const esSimulacion = (una) => [una?.key, una?.id].every((texto) => texto && typeof texto === 'string')
@@ -209,7 +215,8 @@ function ponerGuestSimulations(simulations) {
 /** Lo guardado que enseña la página, todo a la vez. */
 function ponerLoGuardado({ preferences, simulations, alerts }) {
   radarPreferences = normalizeRadarPreferences(preferences);
-  radarAlert = comoLista(alerts)[0] ?? null;
+  radarAlert = comoLista(alerts).find(esLaDeMiRadar) ?? null;
+  otrasAlertas = comoLista(alerts).filter((una) => una !== radarAlert).length;
   savedSimulations.clear();
   comoLista(simulations).filter(esSimulacion).forEach((una) => savedSimulations.set(una.key, una));
 }
@@ -1830,6 +1837,8 @@ function renderRadarSetup() {
     const simulationChip = savedSimulations.size
       ? `<button type="button" class="setup-chip setup-chip-accion" data-ver-simulaciones>${ic('chart')}${savedSimulations.size} simulación${savedSimulations.size === 1 ? '' : 'es'}</button>`
       : '';
+    // Si ya no le caben más, «Activar seguimiento» solo podía fallar.
+    const sinSitio = !radarAlert && otrasAlertas >= (auth.account?.entitlements?.maxAlerts ?? Infinity);
     const alertChip = radarAlert ? `<span class="setup-chip">${radarAlert.active ? 'Alerta activa' : 'Alerta en pausa'}</span>` : '';
     root.innerHTML = `<div class="radar-setup-card is-complete">
       <div class="setup-copy">
@@ -1851,13 +1860,15 @@ function renderRadarSetup() {
       <div class="setup-alert-row">
         <div>
           <strong>Alerta semanal</strong>
-          <span>${!radarAlert
-            ? 'Activa el seguimiento de nuevas coincidencias con estas preferencias.'
-            : radarAlert.active
-              ? 'Guardada en tu cuenta y lista para el proceso de notificación.'
-              : 'En pausa: ahora mismo no envía correos.'}</span>
+          <span>${sinSitio
+            ? 'Ya usas en otras búsquedas las alertas de tu plan. Para seguir esta, elimina una.'
+            : !radarAlert
+              ? 'Activa el seguimiento de nuevas coincidencias con estas preferencias.'
+              : radarAlert.active
+                ? 'Guardada en tu cuenta y lista para el proceso de notificación.'
+                : 'En pausa: ahora mismo no envía correos.'}</span>
         </div>
-        ${radarAlert
+        ${radarAlert || sinSitio
           ? '<a class="setup-alert-action" href="/cuenta">Administrar</a>'
           : `<button class="setup-alert-action" type="button" data-setup-alert${radarSetupState.activando ? ' disabled' : ''}>${radarSetupState.activando ? 'Activando…' : 'Activar seguimiento'}</button>`}
       </div>

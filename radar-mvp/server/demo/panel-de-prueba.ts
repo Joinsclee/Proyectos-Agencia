@@ -115,14 +115,15 @@ const ASINCRONAS = [
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
   'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'favKey',
-  'corazones', 'deCamino', 'confirmados', 'marcar',
+  'corazones', 'deCamino', 'confirmados', 'marcar', 'comoLista',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [
   'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'refrescarMiRadar', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
   'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'loadHome', 'renderAuthBar', 'paintFavs',
-  'sumarLoDeAntes', 'ponerGuestSimulations', 'darLaBienvenidaSiHaceFalta',
+  'sumarLoDeAntes', 'ponerGuestSimulations', 'darLaBienvenidaSiHaceFalta', 'esSimulacion', 'esLaDeMiRadar', 'pintarBotonDeGuardar',
+  'repintarSimulaciones',
 ];
 
 export async function abrirPanel(red: Red = {}) {
@@ -222,7 +223,7 @@ export async function abrirPanel(red: Red = {}) {
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
     auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
     RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {} },
-    savedSimulations: new Map(), radarAlert: null, guestSimulations: () => [],
+    savedSimulations: new Map(), radarAlert: null, otrasAlertas: 0, guestSimulations: () => [],
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
     favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },
     historial: {

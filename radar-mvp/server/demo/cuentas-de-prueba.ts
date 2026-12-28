@@ -17,6 +17,8 @@ export interface Guardado {
   radar_simulations?: Simulation[];
   radar_alerts?: RadarAlert[];
   favorites?: Array<{ kind: string; id: string; at: string }>;
+  /** El plan. En la base lo guarda aparte, donde esa persona no puede escribir. */
+  plan?: 'pro';
 }
 /** Lo mismo, como lo enseña la página. */
 export interface ALaVista { ciudad: string | undefined; simulaciones: string; alerta: string | null; corazones: string }
@@ -43,7 +45,7 @@ const supabase = createServer(async (req, res) => {
   const fila = filas.get(id);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(fila ? {
-    id, email: 'persona@ejemplo.test', user_metadata: fila.guardado, app_metadata: {},
+    id, email: 'persona@ejemplo.test', user_metadata: fila.guardado, app_metadata: { plan: fila.guardado.plan },
     updated_at: new Date(Date.parse('2026-12-28T10:00:00.000Z') + fila.escrituras * 1_000).toISOString(),
   } : []));
 });
@@ -100,6 +102,8 @@ export function crearCuenta(guardado: Guardado = {}) {
         corazones: favorites.map(({ kind, id: ficha }) => `${kind}:${ficha}`).sort().join(),
       };
     },
+    /** Lo que busca cada una de sus alertas. */
+    alertas: () => (tiene().radar_alerts ?? []).map(({ city, budget }) => `${city} ${budget}`).sort().join(),
     escrituras: () => filas.get(id)!.escrituras,
     /** Lo que esa persona cambia entre tanto desde otro aparato. */
     cambiarDesdeElTelefono(cambiar: (guardado: Guardado) => Guardado): void {

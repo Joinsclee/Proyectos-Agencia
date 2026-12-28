@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import type { RadarAlert } from './commercial.js';
 import {
   alRadar, asentar, cerrar, crearCuenta, simulacion, type ALaVista, type Guardado,
 } from './demo/cuentas-de-prueba.js';
@@ -245,7 +246,7 @@ test('lo que la cuenta rechaza se dice con su porqué y también se vuelve a mir
     await asentar();
 
     assert.deepEqual(pedidas.slice(antes), sigue ? ['/api/favorites', '/api/account'] : []);
-    if (sigue) assert.deepEqual(p.aLaVista(), beto.tiene());
+    if (sigue) assert.deepEqual(p.aLaVista(), { ...beto.tiene(), alerta: null }, 'la de Cali no es la de Mi Radar');
   }
 });
 
@@ -302,6 +303,41 @@ test('la alerta que se borró en otro aparato no vuelve por cambiar Mi Radar, y 
     assert.match(p.tarjeta(), queda ? /Alerta en pausa/ : /Activar seguimiento/);
     assert.doesNotMatch(p.tarjeta(), /Alerta activa/);
   }
+});
+
+test('cambiar Mi Radar cambia su alerta, y no la de otra búsqueda', async () => {
+  const otras = [{ ...alerta('pasto'), id: 'alerta-2' }, { ...alerta('bogota'), id: 'alerta-3', type: ['house' as const] }];
+  const laSuya = { ...alerta('bogota'), type: ['house', 'lot'] as RadarAlert['type'] };
+  for (const [alertas, quedan] of [
+    [[...otras, laSuya], 'bogota 900,medellin 300,pasto 900'],
+    [otras, 'bogota 900,pasto 900'],
+  ] as const) {
+    const beto = crearCuenta({
+      ...LO_DE_BETO, plan: 'pro', radar_preferences: { ...miRadar('Bogotá'), type: ['lot', 'house'] }, radar_alerts: [...alertas],
+    });
+    const p = await abrir(navegador(sesionDe(beto.id)));
+
+    void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
+    await asentar();
+
+    assert.equal(beto.alertas(), quedan);
+    assert.deepEqual(p.avisos, ['Tu Radar quedó guardado en tu cuenta.']);
+  }
+});
+
+test('sin alerta para Mi Radar se ofrece activarla, si cabe en su plan', async () => {
+  const deOtraBusqueda: Guardado = { ...LO_DE_BETO, radar_alerts: [alerta('pasto')] };
+  const conPlanPro = crearCuenta({ ...deOtraBusqueda, plan: 'pro' });
+  const pro = await abrir(navegador(sesionDe(conPlanPro.id)));
+  assert.match(pro.tarjeta(), /Activar seguimiento/);
+  void pro.activarAlerta();
+  await asentar();
+  assert.equal(conPlanPro.alertas(), 'bogota 900,pasto 900');
+  assert.match(pro.tarjeta(), /Alerta activa/);
+
+  const gratis = await abrir(navegador(sesionDe(crearCuenta(deOtraBusqueda).id)));
+  assert.doesNotMatch(gratis.tarjeta(), /Alerta activa|Activar seguimiento/);
+  assert.match(gratis.tarjeta(), /Ya usas en otras búsquedas las alertas de tu plan.*Administrar/);
 });
 
 test('con el navegador lleno lo que se guarda llega igual a la cuenta', async () => {

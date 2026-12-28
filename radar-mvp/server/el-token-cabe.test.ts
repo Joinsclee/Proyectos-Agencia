@@ -119,8 +119,8 @@ test('una simulación que no cabe se rechaza, y borrar una se acepta aunque la c
 
 for (const [porque, contestar, aviso] of [
   ['la cuenta está llena', () => Response.json({ ok: false, error: 'Tu cuenta está llena.' }, { status: 409 }), 'Tu cuenta está llena.'],
-  ['no hay red', () => { throw new TypeError('Failed to fetch'); }, 'No se pudo guardar el cambio. Inténtalo de nuevo.'],
-  ['el servidor no puede', () => new Response('<html>', { status: 502 }), 'No se pudo guardar el cambio. Inténtalo de nuevo.'],
+  ['no hay red', () => { throw new TypeError('Failed to fetch'); }, 'No pudimos confirmar si el cambio se guardó. En unos segundos verás cómo quedó.'],
+  ['el servidor no puede', () => new Response('<html>', { status: 502 }), 'No pudimos confirmar si el cambio se guardó. En unos segundos verás cómo quedó.'],
 ] as Array<[string, Contestar, string]>) {
   test(`si un guardado no entra porque ${porque}, el corazón vuelve a como estaba y la página lo dice`, async () => {
     const pagina = navegador(sesionDe('ana')).abrir('la aplicación', contestar);

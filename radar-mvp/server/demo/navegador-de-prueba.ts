@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { leerPublico, textoDe, tokenDe } from './pagina-de-prueba.js';
 
-const [app, sesion] = await Promise.all(['app.js', 'sesion.js'].map(leerPublico));
+const [app, sesion, nombres] = await Promise.all(['app.js', 'sesion.js', 'nombres.js'].map(leerPublico));
 
 /** El trozo de `app.js` que va de un texto a otro. */
 function trozo(desde: string, hasta: string): string {
@@ -24,7 +24,9 @@ function escucha(desde: string): string {
 const PAGINAS = {
   'la aplicación': {
     guion: [
+      nombres,
       sesion,
+      trozo('const mismoLugar', '/** La zona solo aporta'),
       trozo('const RADAR_SETUP_DISMISSED_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
       trozo('function consumoDelPlan', 'function conectarMenuDeCuenta'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
