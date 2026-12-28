@@ -185,7 +185,7 @@ const SIN_CONFIRMAR = 'No pudimos confirmar si el cambio se guardó. En unos seg
 /** Los corazones encendidos: los de la cuenta y, encima, los que se acaban de tocar. */
 const favSet = new Set(); // claves "kind:id"
 let corazones = new Set();
-/** Los que van de camino a la cuenta: cómo los quiere la persona, y cómo se mandaron. */
+/** Los que van de camino a la cuenta: cómo los quiere la persona, y si eso ya se mandó. */
 const deCamino = new Map();
 /** Los que la cuenta ya confirmó, en orden: una lista que se pidió antes no los trae. */
 let confirmados = [];
@@ -871,33 +871,35 @@ window.__toggleFav = async function (ev, kind, id) {
   ev.stopPropagation(); ev.preventDefault();
   const clave = favKey(kind, id);
   const yaVaUno = deCamino.get(clave);
-  deCamino.set(clave, { ...yaVaUno, kind, id, quiere: !favSet.has(clave) });
+  deCamino.set(clave, { kind, id, quiere: !favSet.has(clave), mandado: false });
   pintarCorazones(); // Se enciende al tocarlo.
   // Dos a la vez podrían llegar cambiados: el que ya va mira, al volver, cómo se quiere ahora.
   if (!yaVaUno) await llevarCorazon(clave);
 };
 const mandarCorazon = ({ kind, id, quiere }) => pedirALaCuenta('/api/favorites/toggle', { kind, id, favorited: quiere });
-const sinMandar = ({ quiere, enviado }) => quiere !== enviado;
+const sinMandar = ({ mandado }) => !mandado;
 async function llevarCorazon(clave) {
-  let guardado = false;
-  try {
-    while (sinMandar(deCamino.get(clave))) {
-      const este = deCamino.get(clave);
-      deCamino.set(clave, { ...este, enviado: este.quiere });
+  let fallo = null;
+  let sigueDentro = true;
+  // Si se tocó otra vez mientras iba se manda también, haya salido bien o mal: es lo último que quiso.
+  while (sigueDentro && sinMandar(deCamino.get(clave))) {
+    const este = deCamino.get(clave);
+    deCamino.set(clave, { ...este, mandado: true });
+    try {
       const datos = await mandarCorazon(este);
-      if (!datos) return;
+      fallo = null;
+      sigueDentro = !!datos;
+      if (!datos) continue;
       marcar(corazones, clave, datos.favorited);
       confirmados = [...confirmados, [clave, datos.favorited]];
+    } catch (error) {
+      fallo = error;
     }
-    guardado = true;
-  } catch (error) {
-    // Apagarse sin decir nada parecía que el corazón no funcionaba.
-    contarQueNoSalio(error);
-  } finally {
-    deCamino.delete(clave);
-    pintarCorazones();
   }
-  if (guardado && state.tab === 'guardados') loadGuardados();
+  deCamino.delete(clave);
+  pintarCorazones();
+  if (fallo) contarQueNoSalio(fallo); // Apagarse sin decir nada parecía que el corazón no funcionaba.
+  else if (sigueDentro && state.tab === 'guardados') loadGuardados();
 }
 // Quien se arrepiente y cierra la pestaña: el que iba ya no vuelve a mirar. Si la página se recupera
 // tal como estaba, se manda otra vez y no cambia nada.

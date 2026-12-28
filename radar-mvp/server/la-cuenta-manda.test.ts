@@ -839,6 +839,60 @@ test('si se arrepiente antes de que conteste, queda lo último que quiso', async
   assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones, p.avisos], ['banco:9', 'banco:9', []]);
 });
 
+test('lo último que toca se manda siempre, aunque sea lo mismo que ya iba: entre tanto pudo cambiarse en otro aparato', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(contestar);
+  void p.corazon('banco', '9');
+  await asentar();
+  red.arreglar();
+  beto.cambiarDesdeElTelefono(() => ({ favorites: LO_DE_BETO.favorites }));
+
+  void p.corazon('banco', '9');
+  void p.corazon('banco', '9');
+  await pendientes[0]!.soltar();
+
+  assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones, p.avisos], ['', '', []]);
+});
+
+test('si se arrepiente y el primer envío falla, también se manda lo último que quiso', async () => {
+  for (const elSegundo of ['llega', 'también falla']) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const { contestar, pendientes } = retenida();
+    const red = unaRed();
+    const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+    red.estropear(async (url, opciones) => { await contestar(url, opciones); return new Response('<html>', { status: 502 }); });
+
+    void p.corazon('banco', '5');
+    void p.corazon('banco', '5');
+    await asentar();
+    assert.equal(beto.tiene().corazones, 'banco:5,banco:9', 'el primero se guardó, aunque no se sepa');
+    if (elSegundo === 'llega') red.arreglar(); else red.estropear(TROPIEZOS['no hay red']!);
+    await pendientes[0]!.soltar();
+
+    assert.equal(p.aLaVista().corazones, 'banco:9');
+    assert.equal(beto.tiene().corazones, elSegundo === 'llega' ? 'banco:9' : 'banco:5,banco:9');
+    assert.deepEqual(p.avisos, elSegundo === 'llega' ? [] : [SIN_CONFIRMAR]);
+  }
+});
+
+test('si la sesión caduca con un corazón tocado dos veces, se dice una sola vez y no se insiste', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  let envios = 0;
+  red.estropear((url, opciones) => { if (url === '/api/favorites/toggle') envios += 1; return sesionCaducada(url, opciones); });
+
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '5');
+  await asentar();
+
+  assert.deepEqual(p.avisos, ['Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.']);
+  assert.deepEqual([envios, p.aLaVista()], [1, NADA]);
+});
+
 test('si se arrepiente y cierra la pestaña antes de que conteste, también llega lo último que quiso', async () => {
   const beto = crearCuenta(LO_DE_BETO);
   const { contestar, pendientes } = retenida();
