@@ -102,20 +102,11 @@ function readFavs(user: any): FavRef[] {
 }
 const keyOf = (f: { kind: string; id: string }) => `${f.kind}:${f.id}`;
 
-async function leerFavoritos(userId: string): Promise<FavRef[]> {
+/** Lo que esa persona tiene guardado. Si no se pudo leer se lanza: una lista vacía le diría que lo perdió. */
+export async function listFavorites(userId: string): Promise<FavRef[]> {
   const { data, error } = await supabase.auth.admin.getUserById(userId);
   if (error) throw new Error(`favoritos: ${error.message}`);
   return readFavs(data.user);
-}
-
-/** Para pintar los corazones: si no se pueden leer salen apagados, y la página abre igual. */
-export async function listFavorites(userId: string): Promise<FavRef[]> {
-  try {
-    return await leerFavoritos(userId);
-  } catch (e) {
-    log.error(`listFavorites ${userId}`, e);
-    return [];
-  }
 }
 
 /**
@@ -170,7 +161,7 @@ async function filasPorId(refs: ReadonlyArray<{ kind: string; id: string }>): Pr
 
 /** Trae las filas completas de las propiedades guardadas, en orden de guardado. */
 export async function favoriteProperties(userId: string): Promise<any[]> {
-  const favs = await leerFavoritos(userId);
+  const favs = await listFavorites(userId);
   const byId = await filasPorId(favs);
   // Conserva el orden de guardado (más reciente primero) y adjunta el kind guardado.
   return favs

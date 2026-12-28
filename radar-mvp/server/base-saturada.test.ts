@@ -62,6 +62,8 @@ const conSesion = { Authorization: 'Bearer la-sesion-de-ana' };
 const pedirFicha = (id: string) => fetch(`${radar}/api/property?kind=portal&id=${id}`);
 const pedirReporte = (id: string) => fetch(`${radar}/api/reporte?kind=portal&id=${id}`, { headers: conSesion });
 const pedirGuardados = () => fetch(`${radar}/api/favorites?full=1`, { headers: conSesion });
+/** La lista que enciende los corazones al entrar. */
+const pedirCorazones = () => fetch(`${radar}/api/favorites`, { headers: conSesion });
 const pedirSimulada = (id: string) => fetch(`${radar}/api/propiedades`, {
   method: 'POST', headers: conSesion, body: JSON.stringify({ refs: [{ kind: 'portal', id }] }),
 });
@@ -91,6 +93,8 @@ for (const [cual, averia] of Object.entries(AVERIAS)) {
 test('si lo que falla es leer la cuenta, los guardados tampoco salen vacíos', async () => {
   cuenta = () => Response.json({ message: 'Database error loading user' }, { status: 500 });
   assert.equal((await pedirGuardados()).status, 500);
+  // Un 200 con la lista vacía apagaba los corazones, y la página no lo volvía a pedir.
+  assert.equal((await pedirCorazones()).status, 500);
 });
 
 test('lo que sí se pudo leer sigue llegando, y lo retirado se nota', async () => {
@@ -217,7 +221,7 @@ for (const [cual, servidorDice] of Object.entries({
   test(`si el servidor ${cual}, los guardados no se dan por perdidos`, async () => {
     const corazones = new Set([`portal:${FICHA.id}`]);
     const { contexto, plazos, $ } = pagina([
-      trozo('async function pedirGuardados(', 'async function leerLaCuenta('),
+      trozo('let listasDeGuardados = 0;', 'async function leerLaCuenta('),
       trozo('async function loadGuardados(', 'function renderPager('),
     ].join('\n'), {
       servidorDice, state: { loadSeq: 0 }, corazones, confirmados: [], auth: { token: 'la-sesion-de-ana' },
