@@ -29,6 +29,7 @@ const PAGINAS = {
       trozo('const mismoLugar', '/** La zona solo aporta'),
       trozo('const RADAR_SETUP_DISMISSED_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
       trozo('function consumoDelPlan', 'function conectarMenuDeCuenta'),
+      trozo('function aplicarVisibilidadDeCuenta', 'function updateFavCount'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
       trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
       trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
@@ -120,6 +121,10 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         'modal-close': { focus: () => { alTeclado += 1; } },
       };
       const estado = { tab: 'portal', loadSeq: 0 };
+      /** Las pestañas que se ponen y se quitan según haya cuenta. */
+      const secciones: Record<string, { hidden: boolean; click(): void }> = Object.fromEntries(
+        ['home', 'guardados'].map((tab) => [`.tab-btn[data-tab="${tab}"]`, { hidden: false, click: () => { estado.tab = tab; } }]),
+      );
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
@@ -132,6 +137,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         location: { reload() { pestana.recargas += 1; } },
         document: {
           addEventListener: escuchando(ventana),
+          body: { classList: { toggle() {} } },
+          querySelector: (selector: string) => secciones[selector] ?? assert.fail(`nadie esperaba ${selector}`),
           querySelectorAll: (selector: string) => (selector === '.calc' ? calculadoras : assert.fail(`nadie esperaba ${selector}`)),
         },
         $: (id: string) => elementos[id] ?? null,
@@ -148,8 +155,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         __radarAsistente: { iniciar: () => { alAsistente += 1; } },
         aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
-          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'aplicarVisibilidadDeCuenta',
-          'setResultText', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'botonReintentar',
+          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'setResultText',
+          'renderLoadingSkeletons', 'clearLoadingSkeletons', 'botonReintentar',
         ].map((f) => [f, () => {}])),
       });
       vm.runInContext('window = globalThis; class Element {}', contexto);
@@ -220,6 +227,9 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           estado.tab = 'guardados';
           return correr('loadGuardados()') as Promise<void>;
         },
+        /** La pestaña que se está viendo. */
+        pestana: () => estado.tab,
+        hayGuardados: () => !secciones['.tab-btn[data-tab="guardados"]']!.hidden,
         /** Lo que se lee en Guardados. */
         guardados: () => `${listado.grid.innerHTML} ${listado.empty.innerHTML}`.trim(),
         calculadora,

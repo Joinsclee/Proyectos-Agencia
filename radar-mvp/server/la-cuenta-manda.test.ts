@@ -224,7 +224,7 @@ test('al caducar la sesión se cierra la ficha que enseña los números de su cu
   }
 });
 
-test('al caducar la sesión, Guardados ofrece entrar, también cuando se descubre al abrirlo', async () => {
+test('al caducar la sesión, de Guardados se pasa a Inicio, también cuando se descubre al abrirlo', async () => {
   for (const yaEstaba of [true, false]) {
     const beto = crearCuenta(LO_DE_BETO);
     const red = unaRed();
@@ -235,7 +235,7 @@ test('al caducar la sesión, Guardados ofrece entrar, también cuando se descubr
     void (yaEstaba ? p.corazon('banco', '9') : p.verGuardados());
     await asentar();
 
-    assert.equal(p.guardados(), 'Entra para ver tus guardados', yaEstaba ? 'ya estaba' : 'al abrirlo');
+    assert.deepEqual([p.pestana(), p.hayGuardados()], ['home', false], yaEstaba ? 'ya estaba' : 'al abrirlo');
   }
 });
 

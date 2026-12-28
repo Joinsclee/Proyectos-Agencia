@@ -256,7 +256,6 @@ RadarSesion.alCaducar = () => {
   renderAuthBar();
   renderRadarSetup();
   if (muestraLoSuyo) closeModal();
-  if (state.tab === 'guardados') void loadGuardados();
   void window.__radarAsistente?.iniciar(); // Se esconde, y con él la conversación.
   showToast('Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.');
 };
