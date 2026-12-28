@@ -46,11 +46,11 @@
   /** ¿Este plan puede adjuntar? Lo dice el servidor con la cuenta en mano. */
   let puedeAdjuntar = false;
   let limites = null;
-  /** Con qué sesión se abrió lo que se ve. Si cambia, la conversación no es de quien está ahora. */
-  let tokenDeLaConversacion = localStorage.getItem('radar_token');
+  /** De quién es lo que se ve. No se mira el token, que cambia cada hora aunque siga la misma persona. */
+  let personaDeLaConversacion = RadarSesion.persona();
 
   const $ = (id) => document.getElementById(id);
-  const conCuenta = () => !!localStorage.getItem('radar_token');
+  const conCuenta = () => !!RadarSesion.token();
 
   // ───────────────────────── historial local ─────────────────────────
 
@@ -294,12 +294,11 @@
     if (adjunto) cuerpo.adjunto = adjunto;
 
     try {
-      const res = await fetch('/api/asistente', {
+      const res = await RadarSesion.fetch('/api/asistente', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('radar_token')}`,
-        },
+        // El servidor espera hasta 90 s y contesta siempre. Más allá de eso, la respuesta se perdió.
+        plazo: 120_000,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cuerpo),
       });
       const data = await res.json();
@@ -451,15 +450,15 @@
    *
    * Se pregunta al servidor en vez de deducirlo de tener sesión: eso ya nos costó
    * una vez que una cuenta gratuita viera contenido de pago. `/api/account` es la
-   * autoridad.
+   * autoridad. Si no contesta, se deja adjuntar: el servidor lo vuelve a mirar al
+   * enviar, y es peor decirle a quien paga que eso es de pago.
    */
   async function esSuscrito() {
     try {
-      const r = await fetch('/api/account', { headers: { Authorization: `Bearer ${localStorage.getItem('radar_token')}` } });
-      const d = await r.json();
-      return d.account?.plan === 'pro';
+      const { account } = await RadarSesion.fetch('/api/account').then((r) => r.json());
+      return account.plan === 'pro';
     } catch {
-      return false;
+      return true;
     }
   }
 
@@ -468,14 +467,14 @@
     // misma pestaña— lo que se veía era de otra persona y se va. Es el único caso
     // en que el panel se vacía solo, y aquí sí es obligatorio: la conversación
     // puede llevar dentro qué está buscando y cuánto puede pagar.
-    const token = localStorage.getItem('radar_token');
-    if (token !== tokenDeLaConversacion) {
+    const persona = RadarSesion.persona();
+    if (persona !== personaDeLaConversacion) {
       limpiarConversacion();
-      tokenDeLaConversacion = token;
+      personaDeLaConversacion = persona;
     }
     if (!conCuenta()) { ocultarTodo(); return; }
     try {
-      const config = await fetch('/api/config').then((r) => r.json());
+      const config = await RadarSesion.fetch('/api/config').then((r) => r.json());
       disponible = config.asistenteReady === true;
     } catch {
       disponible = false;

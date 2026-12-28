@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { tokenDe } from './demo/pagina-de-prueba.js';
 
 const leer = (archivo: string) => readFile(new URL(`./public/${archivo}`, import.meta.url), 'utf8');
 const [app, sesion] = await Promise.all([leer('app.js'), leer('sesion.js')]);
@@ -33,9 +34,6 @@ const PAGINAS = {
 type Donde = keyof typeof PAGINAS;
 const DONDE = Object.keys(PAGINAS) as Donde[];
 
-/** Un token como los de Supabase: lo que dice quién es va dentro, en `sub`. */
-const tokenDe = (persona: string, vuelta = 1) =>
-  ['e30', Buffer.from(JSON.stringify({ sub: persona, vuelta, name: 'Íñigo Ñáñez' })).toString('base64url'), 'firma'].join('.');
 const sesionDe = (persona: string, vuelta = 1) => ({ radar_token: tokenDe(persona, vuelta), radar_refresh: `refresco-${persona}-${vuelta}` });
 
 type Contestar = (url: string, opciones?: { headers?: Record<string, string>; body?: string }) => Response | Promise<Response>;

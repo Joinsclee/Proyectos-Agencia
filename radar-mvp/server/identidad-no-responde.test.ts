@@ -14,7 +14,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
-import { abrirPagina, type Peticion } from './demo/pagina-de-prueba.js';
+import { abrirPagina } from './demo/pagina-de-prueba.js';
 
 process.env.VERCEL = '1';
 process.env.SUPABASE_URL = 'https://base-de-mentira.supabase.co';
@@ -81,6 +81,7 @@ const RENOVACIONES = {
 };
 
 type Contestar = (opciones: RequestInit) => Response | Promise<Response>;
+type Peticion = RequestInit & { plazo?: number };
 /** Lo que hace el Radar con un token que caducó: 401. Con cualquier otro contesta bien. */
 const segunElToken: Contestar = ({ headers }) => (
   Response.json({}, { status: (headers as Record<string, string>).Authorization === 'Bearer caducado' ? 401 : 200 })
@@ -283,11 +284,13 @@ test('la página de la cuenta solo pide iniciar sesión cuando la sesión no val
 });
 
 test('al panel de administración se le da más tiempo: hace cuentas sobre toda la base', async () => {
-  const plazos: unknown[] = [];
-  await abrirPagina({
-    html: 'admin.html', guiones: ['nombres.js', 'admin.js'], token: 'una-sesion',
-    responder: (_, { plazo }) => { plazos.push(plazo); return { status: 403, cuerpo: { ok: false } }; },
+  const { el, avanzar } = await abrirPagina({
+    html: 'admin.html', guiones: ['nombres.js', 'admin.js'], token: 'una-sesion', responder: () => new Promise(() => {}),
   });
+  const dice = () => el('admin-message').innerHTML;
 
-  assert.deepEqual(plazos, [120_000]);
+  await avanzar(60_000);
+  assert.doesNotMatch(dice(), /no contesta/);
+  await avanzar(60_000);
+  assert.match(dice(), /El servidor no contesta/);
 });

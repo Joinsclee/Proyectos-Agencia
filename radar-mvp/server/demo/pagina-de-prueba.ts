@@ -31,7 +31,7 @@ type Manejador = (evento: any) => unknown;
 /** Una etiqueta: lo que un guion de `public/` le pregunta y lo que le escribe. */
 export interface ElementoDePrueba {
   id: string; etiqueta: string; className: string; textContent: string; innerHTML: string;
-  href: string; value: string; title: string; hidden: boolean; checked: boolean; tabIndex: number;
+  href: string; value: string; title: string; hidden: boolean; disabled: boolean; checked: boolean; tabIndex: number;
   dataset: Record<string, string>;
   style: { setProperty(nombre: string, valor: string): void; removeProperty(nombre: string): void };
   /** Falso cuando lo quitaron de la página, a él o a quien lo contiene. */
@@ -99,7 +99,8 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
   const clases = () => uno.className.split(/\s+/).filter(Boolean);
   const uno: ElementoDePrueba = {
     id: escritos.id ?? '', etiqueta, className: escritos.class ?? '', textContent: '', href: escritos.href ?? '',
-    value: escritos.value ?? '', title: escritos.title ?? '', hidden: 'hidden' in escritos, checked: 'checked' in escritos,
+    value: escritos.value ?? '', title: escritos.title ?? '', hidden: 'hidden' in escritos, disabled: 'disabled' in escritos,
+    checked: 'checked' in escritos,
     tabIndex: 0, style: { setProperty() {}, removeProperty() {} }, manejadores: {}, padre,
     get isConnected() { return !quitado && (padre?.isConnected ?? true); },
     dataset: Object.fromEntries(Object.entries(escritos).filter(([a]) => a.startsWith('data-'))
@@ -140,8 +141,11 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
   return uno;
 }
 
-/** Lo que un guion dice al pedir algo; `plazo` es cuánto espera por la respuesta. */
-export type Peticion = RequestInit & { plazo?: number };
+export interface Respuesta { status?: number; cuerpo: unknown }
+
+/** Un token como los de Supabase: lo que dice quién es va dentro, en `sub`. */
+export const tokenDe = (persona: string, vuelta = 1): string =>
+  ['e30', Buffer.from(JSON.stringify({ sub: persona, vuelta, name: 'Íñigo Ñáñez' })).toString('base64url'), 'firma'].join('.');
 
 export interface OpcionesDePagina {
   /** El HTML del que salen los elementos. */
@@ -150,23 +154,32 @@ export interface OpcionesDePagina {
   guiones: string[];
   direccion?: string;
   token?: string | null;
+  /** Lo demás que ya había en el navegador. */
+  guardado?: Record<string, string>;
   /** Qué contesta el servidor a cada ruta. */
-  responder?: (ruta: string, peticion: Peticion) => { status?: number; cuerpo: unknown };
+  responder?: (ruta: string, peticion: RequestInit) => Respuesta | Promise<Respuesta>;
 }
 
-export async function abrirPagina({ html, guiones, direccion = '/', token = null, responder }: OpcionesDePagina) {
+export async function abrirPagina({ html, guiones, direccion = '/', token = null, guardado = {}, responder }: OpcionesDePagina) {
   const registro: Registro = { elementos: new Map(), activo: null, focos: [] };
   const { elementos } = registro;
-  for (const { etiqueta, atributos } of etiquetasDe(await leerPublico(html))) {
+  const pagina = await leerPublico(html);
+  const almacen = new Map(Object.entries({ ...(token ? { radar_token: token } : {}), ...guardado }));
+  for (const { etiqueta, atributos } of etiquetasDe(pagina)) {
     if (atributos.id) elementos.set(atributos.id, crearElemento(registro, etiqueta, atributos));
   }
   const peticiones: string[] = [];
   const pendientes: Array<{ cuando: number; f: () => void; n: number }> = [];
   let reloj = Date.UTC(2026, 11, 27, 15);
 
-  const pedir = async (ruta: string, peticion: Peticion = {}) => {
+  const pedir = async (ruta: string, peticion: RequestInit = {}) => {
     peticiones.push(ruta);
-    const { status = 200, cuerpo } = responder?.(ruta, peticion) ?? { status: 404, cuerpo: { ok: false } };
+    const cortada = new Promise<never>((_, cortar) => {
+      peticion.signal?.addEventListener('abort', () => cortar(peticion.signal?.reason));
+    });
+    const { status = 200, cuerpo } = await Promise.race([
+      responder?.(ruta, peticion) ?? { status: 404, cuerpo: { ok: false } }, cortada,
+    ]);
     return { ok: status < 400, status, json: async () => cuerpo };
   };
   const url = new URL(direccion, 'https://radar.example');
@@ -180,11 +193,14 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
       body: cuerpo,
       cookie: '',
     }),
-    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search },
-    localStorage: { getItem: (clave: string) => (clave === 'radar_token' ? token : null), setItem() {}, removeItem() {} },
-    RadarSesion: { fetch: pedir },
+    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, reload() {} },
+    localStorage: {
+      getItem: (clave: string) => almacen.get(clave) ?? null,
+      setItem(clave: string, valor: string) { almacen.set(clave, String(valor)); },
+      removeItem(clave: string) { almacen.delete(clave); },
+    },
     fetch: pedir,
-    URL, URLSearchParams, console,
+    URL, URLSearchParams, AbortController, atob, console,
     addEventListener() {},
     setTimeout: (f: () => void, espera = 0) => pendientes.push({ cuando: reloj + espera, f, n: pendientes.length }),
     clearTimeout(n: number) { const uno = pendientes[n - 1]; if (uno) uno.cuando = Infinity; },
@@ -192,7 +208,9 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   vm.runInContext(`window = globalThis; Date = class extends Date {
     constructor(...a) { super(...(a.length ? a : [Date.now()])); } static now() { return __ahora(); } };`,
   Object.assign(contexto, { __ahora: () => reloj }));
-  for (const guion of guiones) vm.runInContext(await leerPublico(guion), contexto, { filename: guion });
+  // La sesión va siempre que la página la cargue: lo que se pide pasa por ella.
+  const conSesion = pagina.includes('src="/sesion.js"') ? ['sesion.js', ...guiones] : guiones;
+  for (const guion of conSesion) vm.runInContext(await leerPublico(guion), contexto, { filename: guion });
 
   /** Deja que terminen las promesas que ya no esperan a nada. */
   const asentar = async () => { for (let i = 0; i < 12; i += 1) await new Promise((listo) => setImmediate(listo)); };
@@ -214,7 +232,7 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
     return suceso;
   };
   return {
-    peticiones,
+    peticiones, asentar,
     /** Cada vez que un guion mueve el foco, en orden. */
     focos: registro.focos,
     /** Dónde está el foco ahora. */
@@ -231,6 +249,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
     /** Pulsa una tecla donde esté el foco. */
     tecla: (key: string, extra: { shiftKey?: boolean } = {}) => lanzar('keydown', registro.activo ?? cuerpo, { key, shiftKey: false, ...extra }),
     contexto: contexto as Record<string, any>,
+    /** Lo que hay guardado en el navegador, que la prueba también puede cambiar. */
+    guardado: almacen,
     el: (id: string) => { const uno = elementos.get(id); if (!uno) throw new Error(`no hay #${id}`); return uno; },
     /** Mueve el reloj y corre, en orden, lo que venza por el camino. */
     async avanzar(ms: number) {

@@ -200,6 +200,8 @@
 
   window.RadarSesion = {
     fetch: pedir, renovar, token, cerrar, salir,
+    /** De quién es la sesión guardada. Sirve para saber si sigue delante la misma persona. */
+    persona: () => personaDe(token()),
     /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
     alCaducar() {},
     /** ¿Hay algo de antes de entrar que todavía no está en la cuenta? Vale lo que había al cargar. */
