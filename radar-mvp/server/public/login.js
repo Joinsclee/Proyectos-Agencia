@@ -4,36 +4,13 @@ const $ = (id) => document.getElementById(id);
 let mode = 'register';
 /** ¿Puede el servidor mandar el correo de recuperación? Lo dice `/api/config`. */
 let recuperacionDisponible = false;
-const guestFavorites = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem('radar_guest_favorites_v1') || '[]');
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
-})();
-const radarPreferences = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem('radar_preferences_v1') || 'null');
-    return value?.complete === true ? value : null;
-  } catch {
-    return null;
-  }
-})();
+/** Lo que se guardó en este navegador sin haber entrado. Pasa a la cuenta al entrar: lo hace el Radar. */
 const savedSimulations = (() => {
   try {
-    const value = JSON.parse(localStorage.getItem('radar_simulations_v1') || '[]');
+    const value = JSON.parse(localStorage.getItem('radar_guest_simulations_v1') || '[]');
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
-  }
-})();
-const radarAlertDraft = (() => {
-  try {
-    const value = JSON.parse(localStorage.getItem('radar_alert_v1') || 'null');
-    return value?.status === 'draft' ? value : null;
-  } catch {
-    return null;
   }
 })();
 
@@ -53,12 +30,13 @@ function pendingSubtitle(register) {
       ? 'Crea tu cuenta y te devolvemos a la ficha que estabas viendo.'
       : 'Ingresa y te devolvemos a la ficha que estabas viendo.';
   }
-  if (!guestFavorites.length && !radarPreferences && !savedSimulations.length && !radarAlertDraft) {
+  // Donde caducó la sesión de alguien, lo que haya puede ser suyo y no pasa a una cuenta nueva.
+  if (!savedSimulations.length || (register && localStorage.getItem('radar_cuenta_v1'))) {
     return register ? 'Empieza a ver las oportunidades antes que nadie.' : 'Ingresa para ver tus oportunidades.';
   }
   return register
-    ? 'Crea tu cuenta para continuar con el plan que ya preparaste.'
-    : 'Ingresa para continuar con tu Radar y tus guardados.';
+    ? 'Crea tu cuenta y pasa a ella lo que guardaste aquí.'
+    : 'Ingresa y pasa a tu cuenta lo que guardaste aquí.';
 }
 
 function renderPendingContext() {
@@ -72,20 +50,10 @@ function renderPendingContext() {
       ? `Ficha guardada: ${fichaPendiente.titulo}.`
       : 'Ficha guardada en este dispositivo.');
   }
-  const parts = [];
-  if (radarPreferences) {
-    const type = ({ apartment: 'apartamentos', house: 'casas', lot: 'lotes', commercial: 'locales' }[radarPreferences.type] || 'inmuebles');
-    const city = RadarNombres.ciudad(radarPreferences.city) || 'Colombia';
-    parts.push(`Radar de ${type} en ${city}`);
-  }
-  if (guestFavorites.length) parts.push(`${guestFavorites.length} guardado${guestFavorites.length === 1 ? '' : 's'}`);
-  if (savedSimulations.length) parts.push(`${savedSimulations.length === 1 ? '1 simulación' : `${savedSimulations.length} simulaciones`}`);
-  if (radarAlertDraft) parts.push('alerta semanal');
-  if (parts.length) {
-    const subject = parts.length > 2
-      ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}`
-      : parts.join(' y ');
-    frases.push(`Plan listo en este dispositivo: ${subject}.`);
+  if (savedSimulations.length) {
+    frases.push(savedSimulations.length === 1
+      ? 'Guardada en este dispositivo: 1 simulación.'
+      : `Guardadas en este dispositivo: ${savedSimulations.length} simulaciones.`);
   }
   if (!frases.length) {
     box.hidden = true;

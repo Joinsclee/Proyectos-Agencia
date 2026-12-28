@@ -188,13 +188,14 @@ test('un listado que falla al repetirlo es un fallo, no la vista de quien no tie
   await assert.rejects(listado, /502/);
 });
 
-/** Lo que una persona va dejando en el navegador y la aplicación sube a su cuenta al entrar. */
-const LO_DE_ANA = {
-  radar_guest_favorites_v1: '[{"kind":"banco","id":"1","property":{}}]',
-  radar_preferences_v1: '{"complete":true,"city":"cali","budget":"300"}',
-  radar_simulations_v1: '[{"key":"banco:1","kind":"banco","id":"1","base":300}]',
-  radar_alert_v1: '{"status":"draft","city":"cali"}',
+/** Lo que una persona va dejando en el navegador. Lo que llega a su cuenta lo prueba `la-cuenta-manda`. */
+const SIN_ENTRAR = {
+  radar_guest_simulations_v1: '[{"key":"banco:1","kind":"banco","id":"1","base":300}]',
   radar_setup_dismissed_v1: '1',
+};
+const LO_DE_ANA = {
+  ...SIN_ENTRAR,
+  radar_cuenta_v1: '{"de":"ana","updatedAt":"2026-12-01T10:00:00.000Z","preferences":{"complete":true,"city":"cali","budget":"300"}}',
 };
 const DEL_APARATO = { radar_onboarding_v1: '1' };
 const personal = (guardado: Record<string, string>) => Object.fromEntries(Object.keys(LO_DE_ANA).flatMap((k) => (k in guardado ? [[k, guardado[k]]] : [])));
@@ -208,18 +209,18 @@ test('lo que dejó una persona no pasa a la cuenta de la siguiente', () => {
   nav.guardar(sesionDe('beto'));
   nav.abrir('la aplicación');
 
-  assert.deepEqual(personal(nav.guardado()), {});
+  assert.deepEqual(personal(nav.guardado()), { radar_cuenta_v1: '{"de":"beto"}' });
   assert.equal(nav.guardado().radar_onboarding_v1, '1', 'lo que es del aparato se queda');
 });
 
 test('lo que alguien preparó antes de tener cuenta sí pasa a la suya', () => {
-  const nav = navegador(LO_DE_ANA);
+  const nav = navegador(SIN_ENTRAR);
   nav.abrir('la aplicación');
 
   nav.guardar(sesionDe('ana'));
   nav.abrir('la aplicación');
 
-  assert.deepEqual(personal(nav.guardado()), LO_DE_ANA);
+  assert.deepEqual(personal(nav.guardado()), { ...SIN_ENTRAR, radar_cuenta_v1: '{"de":"ana"}' });
 });
 
 test('cerrar sesión se lleva la sesión y lo personal', () => {

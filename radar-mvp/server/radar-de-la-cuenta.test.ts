@@ -36,7 +36,7 @@ for (const [como, listado] of Object.entries({ 'en camino': nunca, 'a la vista':
 test('la cuenta que falla y llega al volver a pedirla también trae Mi Radar, haya o no uno en este navegador', async () => {
   for (const radar of [undefined, miRadar('medellin', 'house')]) {
     let respuesta = paginaDeError;
-    const p = await abrirPanel({ radar, porSumar: true, cuenta: () => respuesta() });
+    const p = await abrirPanel({ radar, cuenta: () => respuesta() });
     await p.ir('portal');
     await alLlegar();
     respuesta = casasEnCalarca;
@@ -81,22 +81,20 @@ test('si al llegar la cuenta se está en otra sección, Mi Radar espera a que se
 });
 
 test('el Mi Radar de la cuenta sustituye al que había en este navegador, entero', async () => {
-  // Sin nada por sumar, el de aquí es una copia de otro día: lo pudo cambiar desde el teléfono.
-  for (const porSumar of [true, undefined] as const) {
-    const cuenta = enCamino();
-    const p = await abrirPanel({ radar: miRadar('medellin', 'house'), porSumar, cuenta: () => cuenta.respuesta });
-    await p.ir('portal');
-    // Con varios tipos no se pone ninguno: el de antes tampoco se puede quedar.
-    await cuenta.soltar(conCuenta(miRadar('calarca', 'house', 'apartment')));
-    assert.deepEqual(p.busquedas, ['tab=portal&city=medellin&type=house&priceMax=500', 'tab=portal&city=calarca&priceMax=500']);
-  }
+  // El de aquí es una copia de otro día: lo pudo cambiar desde el teléfono.
+  const cuenta = enCamino();
+  const p = await abrirPanel({ radar: miRadar('medellin', 'house'), cuenta: () => cuenta.respuesta });
+  await p.ir('portal');
+  // Con varios tipos no se pone ninguno: el de antes tampoco se puede quedar.
+  await cuenta.soltar(conCuenta(miRadar('calarca', 'house', 'apartment')));
+  assert.deepEqual(p.busquedas, ['tab=portal&city=medellin&type=house&priceMax=500', 'tab=portal&city=calarca&priceMax=500']);
 });
 
 const loMismo = { 'trae el mismo Mi Radar': miRadar('medellin', 'house'), 'no trae ninguno': null };
 for (const [que, preferencias] of Object.entries(loMismo)) {
   test(`si la cuenta ${que}, no se repite la búsqueda`, async () => {
     const cuenta = enCamino();
-    const p = await abrirPanel({ radar: miRadar('medellin', 'house'), porSumar: true, cuenta: () => cuenta.respuesta });
+    const p = await abrirPanel({ radar: miRadar('medellin', 'house'), cuenta: () => cuenta.respuesta });
     await p.ir('portal');
     await cuenta.soltar(conCuenta(preferencias));
     assert.deepEqual(p.busquedas, ['tab=portal&city=medellin&type=house&priceMax=500']);

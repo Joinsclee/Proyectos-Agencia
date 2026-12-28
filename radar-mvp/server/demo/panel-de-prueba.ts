@@ -61,8 +61,6 @@ interface Red {
   radar?: MiRadar;
   /** Con esto hay sesión, y su cuenta se pide al abrir la página. */
   cuenta?: Contestar;
-  /** Se acaba de entrar, y lo que se guardó aquí antes está por sumar a la cuenta. */
-  porSumar?: true;
   seccion?: Contestar<[fuente: string]>;
   barrios?: Contestar<[ciudad: string]>;
   /** El listado de esa búsqueda, si no vale el de siempre: una ficha, y el plan de arriba. */
@@ -108,22 +106,23 @@ const FUNCIONES = [
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
-  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'sumarLoDeAntes', 'enCola', 'subirALaCuenta',
+  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'ponerLoGuardado', 'pintarCorazones',
 ];
 const ASINCRONAS = [
-  'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'syncAccountContext', 'pedirLaCuenta',
-  'leerLaCuenta', 'subirLoCambiado', 'subir',
+  'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'pedirALaCuenta', 'pedirGuardados',
+  'leerLaCuenta',
 ];
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
-  'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'colaDeLaCuenta',
+  'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'favKey',
+  'corazones', 'deCamino', 'confirmados', 'marcar',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [
   'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'refrescarMiRadar', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
   'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'loadHome', 'renderAuthBar', 'paintFavs',
-  'syncGuestFavorites', 'writeStoredJson', 'persistSimulations', 'persistRadarAlert', 'darLaBienvenidaSiHaceFalta',
+  'sumarLoDeAntes', 'ponerGuestSimulations', 'darLaBienvenidaSiHaceFalta',
 ];
 
 export async function abrirPanel(red: Red = {}) {
@@ -151,8 +150,6 @@ export async function abrirPanel(red: Red = {}) {
   let reintentarLaCuenta = () => {};
   /** Lo que se lee encima del listado. */
   let resultado = '';
-  /** Lo que espera para subir a la cuenta. Aquí basta con que se acuerde: lo demás lo prueba `la-cuenta-manda`. */
-  let porSubir: Record<string, unknown> = {};
   /** La caja de búsqueda de la portada. */
   const caja = [...pagina.matchAll(new RegExp(DESPLEGABLE, 'g'))]
     .map(([, id, atributos, opciones]) => desplegable(id, opciones, atributos));
@@ -224,13 +221,10 @@ export async function abrirPanel(red: Red = {}) {
     setTimeout: (reintentar: () => void) => { reintentarLaCuenta = reintentar; },
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
     auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
-    RadarSesion: {
-      persona: () => 'quien-sea', porSumar: () => red.porSumar ?? false, yaSumado() {}, yaSubido() {},
-      porSubir: () => porSubir, apuntar: (clave: string, valor: unknown) => { porSubir = { ...porSubir, [clave]: valor }; },
-    },
-    savedSimulations: new Map(), radarAlertDraft: null, RADAR_PREFS_KEY: '',
+    RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {} },
+    savedSimulations: new Map(), radarAlert: null, guestSimulations: () => [],
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
-    guestFavorites: new Map(), favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },
+    favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },
     historial: {
       escribir: (busqueda: string, pasoNuevo: boolean) => { direcciones.push({ busqueda, pasoNuevo }); },
       alVolver: () => true,

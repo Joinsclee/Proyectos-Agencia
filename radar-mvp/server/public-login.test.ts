@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { abrirPagina } from './demo/pagina-de-prueba.js';
 
 type Listener = (...args: any[]) => void;
 
@@ -98,4 +99,23 @@ test('login permite contraseñas antiguas de menos de 8 caracteres', async () =>
   assert.equal(elements.password.attributes.autocomplete, 'current-password');
   assert.equal(elements.password.attributes.placeholder, 'Tu contraseña');
   assert.equal(elements.password.attributes.minlength, undefined);
+});
+
+test('la página de entrada nombra lo que pasa a la cuenta: las simulaciones guardadas sin haber entrado', async () => {
+  const guardadas = (cuantas: number) => JSON.stringify(Array.from({ length: cuantas }, (_, id) => ({ key: `banco:${id}`, kind: 'banco', id, base: 500 })));
+  for (const [guardado, crear, entrar, detalle] of [
+    [{}, 'Empieza a ver las oportunidades antes que nadie.', 'Ingresa para ver tus oportunidades.', ''],
+    [{ radar_guest_simulations_v1: 'esto no se lee' }, 'Empieza a ver las oportunidades antes que nadie.', 'Ingresa para ver tus oportunidades.', ''],
+    [{ radar_guest_simulations_v1: guardadas(1) }, 'Crea tu cuenta y pasa a ella lo que guardaste aquí.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardada en este dispositivo: 1 simulación.'],
+    [{ radar_guest_simulations_v1: guardadas(2) }, 'Crea tu cuenta y pasa a ella lo que guardaste aquí.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardadas en este dispositivo: 2 simulaciones.'],
+    // Aquí caducó la sesión de alguien: lo guardado después puede ser suyo, y no pasa a una cuenta nueva.
+    [{ radar_guest_simulations_v1: guardadas(1), radar_cuenta_v1: '{"de":"ana"}' }, 'Empieza a ver las oportunidades antes que nadie.', 'Ingresa y pasa a tu cuenta lo que guardaste aquí.', 'Guardada en este dispositivo: 1 simulación.'],
+  ] as Array<[Record<string, string>, string, string, string]>) {
+    const { el, pulsar } = await abrirPagina({ html: 'login.html', guiones: ['ficha-pendiente.js', 'login.js'], guardado });
+
+    assert.equal(el('subtitle').textContent, crear);
+    assert.deepEqual([el('pending-context').hidden, el('pending-context').textContent], [!detalle, detalle]);
+    pulsar(el('tab-login'));
+    assert.equal(el('subtitle').textContent, entrar);
+  }
 });

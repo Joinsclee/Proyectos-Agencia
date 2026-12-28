@@ -141,11 +141,9 @@ const ORDERS = {
 // los lee `RadarBuscador.aplicar` para poder contestar «hay 84» a quien encargó la
 // búsqueda desde fuera. Nulos mientras no se haya cargado nada.
 const state = { tab: 'home', page: 1, loading: false, loadSeq: 0, pageSize: PAGE_SIZE, total: null, mostrados: 0 };
-const GUEST_FAVS_KEY = 'radar_guest_favorites_v1';
-const RADAR_PREFS_KEY = 'radar_preferences_v1';
 const RADAR_SETUP_DISMISSED_KEY = 'radar_setup_dismissed_v1';
-const RADAR_SIMULATIONS_KEY = 'radar_simulations_v1';
-const RADAR_ALERT_KEY = 'radar_alert_v1';
+/** Las simulaciones de quien no ha entrado. Al entrar pasan a su cuenta. */
+const GUEST_SIMULATIONS_KEY = 'radar_guest_simulations_v1';
 /** Debe coincidir con CUPO_MENSUAL_FREE de server/cupo.ts. El servidor manda; esto es solo el texto. */
 const CUPO_FREE_MENSUAL = 20;
 // Expuesto para el recorrido guiado, que se carga después y lo necesita para no
@@ -164,30 +162,68 @@ function readStoredJson(key, fallback) {
     return fallback;
   }
 }
+/** Dice si pudo: con el navegador lleno no cabe nada más. */
 function writeStoredJson(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* almacenamiento no disponible */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
 
-// ---------- Auth + favoritos ----------
+// ---------- La sesión y lo guardado ----------
+/*
+ * LO QUE SE VE GUARDADO ESTÁ EN LA CUENTA, o en este dispositivo si no se ha entrado.
+ *
+ * Por eso un cambio se pone cuando la cuenta contesta que lo tiene, y si no pudo ser se dice. Antes se
+ * ponía aquí y se subía después: con la red cortada, dos aparatos o dos pestañas, una respuesta perdida
+ * o una sesión caducada, lo que llegaba tarde deshacía lo que esa persona había cambiado entre tanto,
+ * y nadie se enteraba de lo que no llegaba.
+ */
 /** El token no se copia aquí: el que vale es el guardado, que pueden renovar otra pestaña o una respuesta tardía. */
 const auth = { get token() { return RadarSesion.token(); }, user: null, account: null };
 const favKey = (kind, id) => `${kind}:${id}`;
-const guestFavorites = new Map(
-  (Array.isArray(readStoredJson(GUEST_FAVS_KEY, [])) ? readStoredJson(GUEST_FAVS_KEY, []) : [])
-    .filter((item) => item?.kind && item?.id && item?.property)
-    .map((item) => [favKey(item.kind, item.id), item]),
-);
-const savedSimulations = new Map(
-  (Array.isArray(readStoredJson(RADAR_SIMULATIONS_KEY, [])) ? readStoredJson(RADAR_SIMULATIONS_KEY, []) : [])
-    .filter((item) => item?.key && item?.kind && item?.id && Number(item?.base) > 0)
-    .map((item) => [String(item.key), item]),
-);
-let radarAlertDraft = (() => {
-  const value = readStoredJson(RADAR_ALERT_KEY, null);
-  return ['draft', 'active'].includes(value?.status) && typeof value?.city === 'string' ? value : null;
-})();
-const favSet = new Set(guestFavorites.keys()); // claves "kind:id"
-const propertyCache = new Map();
+const NO_SE_GUARDO = 'No se pudo guardar el cambio. Inténtalo de nuevo.';
+
+/** Los corazones encendidos: los de la cuenta y, encima, los que se acaban de tocar. */
+const favSet = new Set(); // claves "kind:id"
+let corazones = new Set();
+/** Los que van de camino a la cuenta, y cómo los quiere la persona. */
+const deCamino = new Map();
+/** Los que la cuenta ya confirmó, en orden: una lista que se pidió antes no los trae. */
+let confirmados = [];
+
+const savedSimulations = new Map();
+let radarPreferences = { complete: false };
+let radarAlert = null;
+
+/** Se leen cada vez: otra pestaña pudo guardar alguna. */
+function guestSimulations() {
+  const guardadas = readStoredJson(GUEST_SIMULATIONS_KEY, []);
+  return Array.isArray(guardadas)
+    ? guardadas.filter((una) => una?.key && una.kind && una.id && Number(una.base) > 0)
+    : [];
+}
+function ponerGuestSimulations(simulations) {
+  if (simulations.length) return writeStoredJson(GUEST_SIMULATIONS_KEY, simulations);
+  localStorage.removeItem(GUEST_SIMULATIONS_KEY);
+  return true;
+}
+/** Lo guardado que enseña la página, todo a la vez. */
+function ponerLoGuardado({ preferences, simulations, alerts }) {
+  radarPreferences = normalizeRadarPreferences(preferences);
+  radarAlert = alerts?.[0] ?? null;
+  savedSimulations.clear();
+  (simulations ?? []).forEach((una) => savedSimulations.set(String(una.key), una));
+}
+// Mientras la cuenta contesta, lo último que se supo de ella.
+ponerLoGuardado(auth.token ? RadarSesion.ultimaCuenta() ?? {} : { simulations: guestSimulations() });
+
+const marcar = (conjunto, clave, dentro) => { if (dentro) conjunto.add(clave); else conjunto.delete(clave); };
+function pintarCorazones() {
+  favSet.clear();
+  corazones.forEach((clave) => favSet.add(clave));
+  deCamino.forEach((dentro, clave) => marcar(favSet, clave, dentro));
+  paintFavs();
+  updateFavCount();
+}
+
 /** `fetch` con la sesión puesta. Renovarla cuando caduca, a la hora, es cosa de `sesion.js`. */
 const fetchConSesion = RadarSesion.fetch;
 
@@ -200,7 +236,15 @@ const fetchConSesion = RadarSesion.fetch;
  */
 RadarSesion.alCaducar = () => {
   auth.user = null;
+  auth.account = null;
+  corazones = new Set();
+  deCamino.clear();
+  pintarCorazones();
+  ponerLoGuardado({ simulations: guestSimulations() });
+  radarSetupState.open = false;
   renderAuthBar();
+  renderRadarSetup();
+  if (historial.capaActual()?.ventana === 'simulaciones') closeModal(); // Son las de la cuenta.
   showToast('Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.');
 };
 
@@ -224,6 +268,27 @@ async function pedirJSON(url, opciones) {
   return datos;
 }
 
+/**
+ * Le pide algo a la cuenta, o le manda un cambio.
+ *
+ * Devuelve `null` si mientras tanto se cerró la sesión o entró otra persona: ponerlo entonces dejaría
+ * en este navegador lo de quien ya se fue. Si el servidor no quiso, el error trae el porqué.
+ */
+async function pedirALaCuenta(url, cambio) {
+  const quien = RadarSesion.persona();
+  const res = await fetchConSesion(url, cambio && {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cambio),
+    keepalive: true, // Llega aunque se cierre la pestaña nada más pulsar.
+    plazo: 60_000, // Todos estos cambios se pueden repetir: dicen cómo queda cada cosa.
+  });
+  const datos = await res.json().catch(() => ({}));
+  if (RadarSesion.persona() !== quien) return null;
+  if (res.ok) return datos;
+  throw Object.assign(new Error('HTTP ' + res.status), { paraLaPersona: res.status < 500 ? datos.error : '' });
+}
+
 /** Cuánto se espera antes de volver a pedir una cuenta que no cargó. */
 const REINTENTOS_DE_LA_CUENTA = [5_000, 20_000, 60_000];
 
@@ -238,15 +303,10 @@ async function initAuth(intento = 0) {
     // página, así que es aquí donde se descubre que el token caducó mientras la
     // pestaña estaba cerrada. Antes se borraba la sesión al primer 401 sin
     // intentar renovarla, y entonces todo lo demás cargaba ya como anónimo.
-    const res = await fetchConSesion('/api/favorites');
-    if (res.status === 401) return;
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json();
+    const d = await pedirGuardados('/api/favorites');
+    if (!d) return;
     auth.user = d.user || null;
-    favSet.clear();
-    (d.favorites || []).forEach((f) => favSet.add(favKey(f.kind, f.id)));
-    await syncGuestFavorites();
-    await syncAccountContext();
+    if (auth.token) await leerLaCuenta();
   } catch {
     // No saber quién es no es lo mismo que no tener cuenta: sigue dentro y se vuelve a pedir.
     const espera = REINTENTOS_DE_LA_CUENTA[intento];
@@ -258,128 +318,72 @@ async function initAuth(intento = 0) {
   refrescarMiRadar();
   ponerRadarDeLaCuenta();
 }
-async function syncGuestFavorites() {
-  if (!auth.token || guestFavorites.size === 0) return;
-  let complete = true;
-  for (const item of guestFavorites.values()) {
-    const key = favKey(item.kind, item.id);
-    if (favSet.has(key)) continue;
-    try {
-      const response = await fetchConSesion('/api/favorites/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: item.kind, id: item.id }),
-      });
-      const data = await response.json();
-      if (response.ok && data.ok && data.favorited) favSet.add(key);
-      else complete = false;
-    } catch {
-      complete = false;
-    }
-  }
-  if (complete) {
-    guestFavorites.clear();
-    localStorage.removeItem(GUEST_FAVS_KEY);
-    showToast('Tus guardados de este dispositivo ya están sincronizados.');
-  }
+/** Los guardados de la cuenta. Los corazones que se tocaron mientras llegaba la lista van encima. */
+async function pedirGuardados(url) {
+  const antes = confirmados.length;
+  const datos = await pedirALaCuenta(url);
+  if (!datos) return null;
+  corazones = new Set((datos.favorites || []).map((f) => favKey(f.kind, f.id)));
+  confirmados.slice(antes).forEach(([clave, dentro]) => marcar(corazones, clave, dentro));
+  pintarCorazones();
+  return datos;
 }
-/**
- * La cuenta que contesta esa ruta. Nada, si mientras tanto se cerró la sesión o entró otra persona:
- * guardarla entonces dejaría en este navegador lo de quien ya se fue.
- */
-async function pedirLaCuenta(url, opciones) {
-  const quien = RadarSesion.persona();
-  const response = await fetchConSesion(url, opciones);
-  const { account } = response.ok ? await response.json() : {};
-  if (RadarSesion.persona() !== quien) return null;
-  if (!account) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
-  return account;
+async function leerLaCuenta() {
+  const datos = await pedirALaCuenta('/api/account');
+  if (!datos) return;
+  ponerLoDeLaCuenta(datos.account);
+  darLaBienvenidaSiHaceFalta();
+  void sumarLoDeAntes();
 }
-/**
- * Pone lo que tiene la cuenta, con lo que se cambió aquí y todavía no le ha llegado.
- *
- * MANDA LA CUENTA. Cada navegador le subía su copia entera al abrirse, y el que llevaba semanas sin
- * usarse deshacía lo que esa persona hubiera cambiado desde otro aparato, sin que nadie guardara nada.
- */
+/** Pone lo que acaba de contestar la cuenta. Dos respuestas se pueden cruzar: vale la última que escribió. */
 function ponerLoDeLaCuenta(account) {
-  const { preferences = account.preferences, alertDraft, ...cambiadas } = RadarSesion.porSubir();
-  const alerta = account.alerts?.[0];
+  if (Date.parse(auth.account?.updatedAt) > Date.parse(account.updatedAt)) return;
   auth.account = account;
-  radarPreferences = normalizeRadarPreferences(preferences);
-  writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
-  radarAlertDraft = alertDraft ?? (alerta ? { ...alerta, status: 'active' } : null);
-  persistRadarAlert();
-  savedSimulations.clear();
-  (account.simulations ?? []).forEach((item) => savedSimulations.set(String(item.key), item));
-  Object.entries(cambiadas).forEach(([key, item]) => {
-    if (item) savedSimulations.set(key, item);
-    else savedSimulations.delete(key);
-  });
-  persistSimulations();
+  RadarSesion.recordarCuenta(account);
+  ponerLoGuardado(account);
+  // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
+  // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
+  ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(String(key))));
   refrescarMiRadar();
 }
-/** Apunta lo que se guardó aquí antes de entrar. Si choca, manda la cuenta: puede ser de otra persona. */
-function sumarLoDeAntes({ preferences, simulations = [], alerts = [] }) {
-  const enLaCuenta = new Set(simulations.map(({ key }) => String(key)));
-  if (!preferences && radarPreferences.complete) RadarSesion.apuntar('preferences', radarPreferences);
-  if (!alerts.length && radarAlertDraft?.status === 'draft') RadarSesion.apuntar('alertDraft', radarAlertDraft);
-  savedSimulations.forEach((item, key) => { if (!enLaCuenta.has(key)) RadarSesion.apuntar(key, item); });
-  RadarSesion.yaSumado();
-}
-/** Una vez por visita: después, la cuenta llega con cada cambio que se sube. */
-async function leerLaCuenta() {
-  if (!auth.token || auth.account) return;
-  const account = await pedirLaCuenta('/api/account');
-  if (!account) return;
-  if (RadarSesion.porSumar()) sumarLoDeAntes(account);
-  ponerLoDeLaCuenta(account);
-  darLaBienvenidaSiHaceFalta();
-}
-async function subirLoCambiado() {
-  await leerLaCuenta(); // Lo de antes de entrar se suma con la cuenta delante.
-  const cambios = RadarSesion.porSubir();
-  if (auth.token && Object.keys(cambios).length) await subir(cambios);
-}
-async function subir(cambios) {
-  const { preferences, alertDraft, ...simulationChanges } = cambios;
-  let account;
+/** Pasa a la cuenta las simulaciones que se guardaron aquí antes de entrar. Si alguna choca, manda la cuenta. */
+async function sumarLoDeAntes() {
+  const deAntes = guestSimulations();
+  if (!deAntes.length) return;
   try {
-    account = await pedirLaCuenta('/api/account/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preferences, alertDraft, simulationChanges }),
-      plazo: 60_000, // Se puede repetir: deja cada cosa como quedó aquí.
-    });
+    const datos = await pedirALaCuenta('/api/account/sync', { guestSimulations: deAntes });
+    if (!datos) return;
+    ponerGuestSimulations([]);
+    ponerLoDeLaCuenta(datos.account);
+    showToast('Las simulaciones que guardaste en este dispositivo ya están en tu cuenta.');
   } catch (error) {
-    if (error.status !== 400) throw error;
-    // Hay algo que la cuenta no admite. De uno en uno, lo demás sí llega.
-    const sueltos = Object.entries(cambios);
-    if (sueltos.length > 1) {
-      for (const [clave, valor] of sueltos) await subir({ [clave]: valor });
-      return;
-    }
-    // Es este, y no lo va a admitir nunca: si siguiera apuntado, volvería a fallar en cada visita.
-    account = auth.account;
-    showToast('Un cambio no se pudo guardar en tu cuenta. Si tienes muchos guardados o simulaciones, quita alguno.');
+    showToast(error.paraLaPersona
+      || 'No pudimos pasar a tu cuenta las simulaciones de este dispositivo. Lo intentaremos la próxima vez.');
   }
-  if (!account) return;
-  RadarSesion.yaSubido(cambios);
-  ponerLoDeLaCuenta(account);
 }
-/** Con la cuenta, una cosa detrás de otra: así dos cambios seguidos llegan en su orden. */
-let colaDeLaCuenta = Promise.resolve();
-function enCola(trabajo) {
-  const esta = colaDeLaCuenta.then(trabajo);
-  colaDeLaCuenta = esta.catch(() => {});
-  return esta;
+/** Manda un cambio a la cuenta. Dice si quedó guardado; si no, ya se le ha contado a la persona. */
+async function guardarEnLaCuenta(cambio) {
+  try {
+    const datos = await pedirALaCuenta('/api/account/sync', cambio);
+    if (!datos) return false;
+    ponerLoDeLaCuenta(datos.account);
+    return true;
+  } catch (error) {
+    showToast(error.paraLaPersona || NO_SE_GUARDO);
+    return false;
+  }
 }
-/** Lo cambiado aquí, a la cuenta. Lo que no llegue sigue apuntado, y sube con el próximo cambio o la próxima visita. */
-function subirALaCuenta() {
-  return enCola(subirLoCambiado).catch(() => {});
-}
-async function syncAccountContext() {
-  await enCola(leerLaCuenta);
-  void subirALaCuenta();
+/** Guarda una simulación, o la borra si es `null`. Dice si quedó hecho. */
+async function cambiarSimulacion(key, simulacion) {
+  // Una pestaña que quedó de otra persona tampoco escribe aquí: al pedir, se vuelve a cargar.
+  if (auth.token || !RadarSesion.sigueSiendoSuya()) return guardarEnLaCuenta({ simulationChanges: { [key]: simulacion } });
+  const lasDemas = guestSimulations().filter((una) => String(una.key) !== key);
+  if (!ponerGuestSimulations(simulacion ? [...lasDemas, simulacion] : lasDemas)) {
+    showToast('No se pudo guardar en este dispositivo: no queda espacio en el navegador.');
+    return false;
+  }
+  ponerLoGuardado({ simulations: guestSimulations() });
+  return true;
 }
 
 /**
@@ -565,7 +569,7 @@ function invitarAPersonalizar() {
     document.querySelector('.tab-btn[data-tab="portal"]')?.click();
     setTimeout(() => {
       radarSetupState.open = true;
-      radarSetupState.step = 0;
+      radarSetupState.step = 1;
       renderRadarSetup();
       $('radar-setup')?.scrollIntoView({ block: 'center', behavior: suave() });
     }, 1400);
@@ -786,44 +790,6 @@ function aplicarVisibilidadDeCuenta() {
   }
 }
 function updateFavCount() { const c = $('c-guardados'); if (c) c.textContent = favSet.size; }
-function persistGuestFavorites() {
-  writeStoredJson(GUEST_FAVS_KEY, [...guestFavorites.values()]);
-}
-function favoriteSnapshot(kind, property) {
-  const featureData = property.features || {};
-  return {
-    id: property.id,
-    _kind: kind,
-    source: property.source,
-    type: property.type,
-    property_type: property.property_type,
-    city: property.city,
-    department: property.department,
-    zone: property.zone,
-    area_m2: property.area_m2,
-    price: property.price,
-    price_per_m2: property.price_per_m2,
-    minimum_bid: property.minimum_bid,
-    appraisal_value: property.appraisal_value,
-    minimum_bid_pct: property.minimum_bid_pct,
-    auction_date: property.auction_date,
-    auction_mode: property.auction_mode,
-    cuota_parte: property.cuota_parte,
-    image_url: property.image_url,
-    discount_pct: property.discount_pct,
-    is_opportunity: property.is_opportunity,
-    is_high: property.is_high,
-    _bloqueada: property._bloqueada,
-    last_seen_at: property.last_seen_at,
-    updated_at: property.updated_at,
-    features: {
-      bedrooms: featureData.bedrooms,
-      bathrooms: featureData.bathrooms,
-      garages: featureData.garages,
-      stratum: featureData.stratum,
-    },
-  };
-}
 function showToast(message) {
   const toast = $('toast');
   if (!toast) return;
@@ -853,54 +819,34 @@ function paintFavs() {
 }
 window.__toggleFav = async function (ev, kind, id) {
   ev.stopPropagation(); ev.preventDefault();
-  const k = favKey(kind, id);
-  const wasOn = favSet.has(k);
-  if (!auth.token) {
-    if (wasOn) {
-      favSet.delete(k);
-      guestFavorites.delete(k);
-      showToast('Quitado de tus guardados.');
-    } else {
-      const property = propertyCache.get(k);
-      if (!property) {
-        showToast('Abre de nuevo el inmueble para guardarlo.');
-        return;
-      }
-      favSet.add(k);
-      guestFavorites.set(k, { kind, id, property: favoriteSnapshot(kind, property) });
-      showToast('Guardado en este dispositivo. Puedes sincronizarlo al crear tu cuenta.');
-    }
-    persistGuestFavorites();
-    paintFavs();
-    updateFavCount();
-    renderRadarSetup();
-    if (state.tab === 'guardados') loadGuardados();
-    return;
-  }
-  const poner = (encendido) => { if (encendido) favSet.add(k); else favSet.delete(k); };
-  poner(!wasOn); // optimista
-  paintFavs(); updateFavCount();
-  try {
-    const res = await fetchConSesion('/api/favorites/toggle', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, id }),
-    });
-    // Un 401 que llega hasta aquí ya pasó por la renovación, y la sesión se cerró
-    // diciéndolo. Antes se echaba a la calle al PRIMER 401 sin intentarlo: a quien
-    // llevaba la pestaña abierta más de una hora, darle al corazón lo sacaba de la
-    // aplicación.
-    if (res.status === 401) { poner(wasOn); paintFavs(); updateFavCount(); return; }
-    const d = await res.json();
-    poner(d.ok ? d.favorited : wasOn);
-    if (!d.ok) showToast(d.error);
-  } catch {
-    // Apagarse sin decir nada parecía que el corazón no funcionaba.
-    poner(wasOn);
-    showToast('No se pudo guardar el cambio. Inténtalo de nuevo.');
-  }
-  paintFavs(); updateFavCount();
-  if (state.tab === 'guardados') loadGuardados(); // refresca la vista de guardados
+  if (!auth.token) return; // El corazón solo se ve con cuenta.
+  const clave = favKey(kind, id);
+  const yaVaUno = deCamino.has(clave);
+  deCamino.set(clave, !favSet.has(clave));
+  pintarCorazones(); // Se enciende al tocarlo.
+  // Dos a la vez podrían llegar cambiados: el que ya va mira, al volver, cómo se quiere ahora.
+  if (!yaVaUno) await llevarCorazon(clave, { kind, id });
 };
+async function llevarCorazon(clave, ficha) {
+  let guardado = false;
+  try {
+    for (let enviado; enviado !== deCamino.get(clave);) {
+      enviado = deCamino.get(clave);
+      const datos = await pedirALaCuenta('/api/favorites/toggle', { ...ficha, favorited: enviado });
+      if (!datos) return;
+      marcar(corazones, clave, datos.favorited);
+      confirmados = [...confirmados, [clave, datos.favorited]];
+    }
+    guardado = true;
+  } catch (error) {
+    // Apagarse sin decir nada parecía que el corazón no funcionaba.
+    showToast(error.paraLaPersona || NO_SE_GUARDO);
+  } finally {
+    deCamino.delete(clave);
+    pintarCorazones();
+  }
+  if (guardado && state.tab === 'guardados') loadGuardados();
+}
 document.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target.closest('.fav-btn[data-fav-kind]') : null;
   if (!target) return;
@@ -1644,7 +1590,7 @@ $('clear').addEventListener('click', () => {
   load(1);
 });
 
-// ---------- Mi Radar: preferencias antes del registro ----------
+// ---------- Mi Radar ----------
 function normalizeRadarPreferences(value) {
   if (!value || typeof value !== 'object' || value.complete !== true) return { complete: false };
   return {
@@ -1656,14 +1602,13 @@ function normalizeRadarPreferences(value) {
     // ser `string`, así que elegir «Casa» y pulsar guardar dejaba «Cualquier
     // tipo» sin decir nada—. Se arrastraba también a las alertas por correo, que
     // leen de aquí: la selección múltiple no llegaba a guardarse nunca.
-    // Se acepta la cadena porque es lo que hay en los navegadores de quienes
+    // Se acepta la cadena porque es lo que hay en las cuentas de quienes
     // guardaron sus preferencias antes del cambio.
     type: Array.isArray(value.type)
       ? value.type.filter((t) => typeof t === 'string' && t)
       : typeof value.type === 'string' ? value.type : '',
   };
 }
-let radarPreferences = normalizeRadarPreferences(readStoredJson(RADAR_PREFS_KEY, null));
 /**
  * ¿Ya se aplicó solo el Radar guardado en esta sesión?
  *
@@ -1685,6 +1630,9 @@ let entradaEnPortales = null;
 const radarSetupState = {
   open: false,
   step: 1,
+  /** La cuenta todavía no ha contestado. */
+  guardando: false,
+  activando: false,
   draft: {
     city: radarPreferences.city || 'bogota',
     budget: radarPreferences.complete ? radarPreferences.budget : '500',
@@ -1738,30 +1686,35 @@ function radarBudgetLabel(value) {
 function radarTypeLabel(value) {
   return RADAR_TYPES.find(([key]) => key === String(value || ''))?.[1] || 'Cualquier tipo';
 }
-function persistRadarAlert() {
-  if (radarAlertDraft) writeStoredJson(RADAR_ALERT_KEY, radarAlertDraft);
-  else localStorage.removeItem(RADAR_ALERT_KEY);
+/** El último paso. Se cierra cuando la cuenta lo tiene; si no pudo ser, sigue abierto con lo elegido. */
+async function guardarMiRadar() {
+  const preferences = normalizeRadarPreferences({ ...radarSetupState.draft, complete: true });
+  const { city, budget, type } = preferences;
+  radarSetupState.guardando = true;
+  renderRadarSetup();
+  const guardado = await guardarEnLaCuenta({
+    preferences,
+    // La alerta sigue a Mi Radar. Lleva su `id` para que no vuelva si se borró desde otro aparato.
+    ...(radarAlert && { alert: { id: radarAlert.id, city, budget, type, frequency: 'weekly' } }),
+  });
+  radarSetupState.guardando = false;
+  if (guardado) {
+    radarSetupState.open = false;
+    localStorage.removeItem(RADAR_SETUP_DISMISSED_KEY);
+  }
+  renderRadarSetup();
+  if (!guardado) return;
+  showToast('Tu Radar quedó guardado en tu cuenta.');
+  if (state.tab === 'portal') await aplicarRadar();
 }
-function prepareRadarAlert() {
-  if (!radarPreferences.complete) return;
-  radarAlertDraft = {
-    city: radarPreferences.city,
-    budget: radarPreferences.budget,
-    type: radarPreferences.type,
-    frequency: 'weekly',
-    status: 'draft',
-    createdAt: radarAlertDraft?.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  persistRadarAlert();
-  RadarSesion.apuntar('alertDraft', radarAlertDraft);
-}
-async function activateRadarAlert() {
-  prepareRadarAlert();
-  if (!auth.token) return false;
-  await subirALaCuenta();
-  renderAuthBar();
-  return radarAlertDraft?.status === 'active';
+async function activarAlerta() {
+  const { city, budget, type } = radarPreferences;
+  radarSetupState.activando = true;
+  renderRadarSetup();
+  const activada = await guardarEnLaCuenta({ alert: { city, budget, type, frequency: 'weekly' } });
+  radarSetupState.activando = false;
+  refrescarMiRadar();
+  if (activada) showToast('Alerta semanal guardada en tu cuenta.');
 }
 function setupProgress(step) {
   const value = step === 1 ? 50 : step === 2 ? 75 : 90;
@@ -1786,6 +1739,7 @@ function renderRadarSetup() {
 
   if (radarSetupState.open) {
     const step = radarSetupState.step;
+    const apagado = radarSetupState.guardando ? ' disabled' : '';
     let content = '';
     if (step === 1) {
       content = `<div class="setup-step">
@@ -1815,19 +1769,20 @@ function renderRadarSetup() {
             const elegidos = tiposDePreferencia(radarSetupState.draft.type);
             // «Cualquier tipo» es la lista vacía: se marca cuando no hay ninguno.
             const marcado = value === '' ? elegidos.length === 0 : elegidos.includes(value);
-            return `<button class="setup-choice ${marcado ? 'is-selected' : ''}" type="button" data-setup-multi="type" data-setup-value="${esc(value)}" aria-pressed="${marcado}">${esc(label)}</button>`;
+            return `<button class="setup-choice ${marcado ? 'is-selected' : ''}" type="button" data-setup-multi="type" data-setup-value="${esc(value)}" aria-pressed="${marcado}"${apagado}>${esc(label)}</button>`;
           }).join('')}
         </div>
       </div>`;
     }
+    const siguiente = radarSetupState.guardando ? 'Guardando…' : step === 3 ? 'Guardar y ver resultados' : 'Siguiente';
     root.innerHTML = `<div class="radar-setup-card is-flow">
       ${setupProgress(step)}
       ${content}
       <div class="setup-flow-actions">
-        <button class="setup-secondary" type="button" data-setup-close>Cancelar</button>
+        <button class="setup-secondary" type="button" data-setup-close${apagado}>Cancelar</button>
         <div>
-          ${step > 1 ? '<button class="setup-secondary" type="button" data-setup-back>Atrás</button>' : ''}
-          <button class="setup-primary" type="button" data-setup-next>${step === 3 ? 'Guardar y ver resultados' : 'Siguiente'}</button>
+          ${step > 1 ? `<button class="setup-secondary" type="button" data-setup-back${apagado}>Atrás</button>` : ''}
+          <button class="setup-primary" type="button" data-setup-next${apagado}>${siguiente}</button>
         </div>
       </div>
     </div>`;
@@ -1843,8 +1798,7 @@ function renderRadarSetup() {
     const simulationChip = savedSimulations.size
       ? `<button type="button" class="setup-chip setup-chip-accion" data-ver-simulaciones>${ic('chart')}${savedSimulations.size} simulación${savedSimulations.size === 1 ? '' : 'es'}</button>`
       : '';
-    const alertActive = radarAlertDraft?.status === 'active';
-    const alertChip = radarAlertDraft ? `<span class="setup-chip">${alertActive ? 'Alerta activa' : 'Alerta preparada'}</span>` : '';
+    const alertChip = radarAlert ? `<span class="setup-chip">${radarAlert.active ? 'Alerta activa' : 'Alerta en pausa'}</span>` : '';
     root.innerHTML = `<div class="radar-setup-card is-complete">
       <div class="setup-copy">
         <span class="setup-kicker">${ic('check')} Tu Radar está personalizado · 100%</span>
@@ -1865,13 +1819,15 @@ function renderRadarSetup() {
       <div class="setup-alert-row">
         <div>
           <strong>Alerta semanal</strong>
-          <span>${alertActive ? 'Guardada en tu cuenta y lista para el proceso de notificación.' : radarAlertDraft ? `Preparada en este dispositivo; ${auth.token ? 'todavía no ha llegado a tu cuenta.' : 'inicia sesión para guardarla en tu cuenta.'}` : 'Prepara el seguimiento de nuevas coincidencias con estas preferencias.'}</span>
+          <span>${!radarAlert
+            ? 'Activa el seguimiento de nuevas coincidencias con estas preferencias.'
+            : radarAlert.active
+              ? 'Guardada en tu cuenta y lista para el proceso de notificación.'
+              : 'En pausa: ahora mismo no envía correos.'}</span>
         </div>
-        ${alertActive
+        ${radarAlert
           ? '<a class="setup-alert-action" href="/cuenta">Administrar</a>'
-          : radarAlertDraft && !auth.token
-            ? '<a class="setup-alert-action" href="/login">Guardar en mi cuenta</a>'
-            : `<button class="setup-alert-action" type="button" data-setup-alert>${auth.token ? 'Activar seguimiento' : 'Preparar alerta'}</button>`}
+          : `<button class="setup-alert-action" type="button" data-setup-alert${radarSetupState.activando ? ' disabled' : ''}>${radarSetupState.activando ? 'Activando…' : 'Activar seguimiento'}</button>`}
       </div>
     </div>`;
     return;
@@ -2230,11 +2186,7 @@ $('radar-setup').addEventListener('click', async (event) => {
     return;
   }
   if (event.target.closest('[data-setup-alert]')) {
-    const active = await activateRadarAlert();
-    renderRadarSetup();
-    showToast(active
-      ? 'Alerta semanal guardada en tu cuenta.'
-      : `Alerta semanal preparada. ${auth.token ? 'Todavía no ha llegado a tu cuenta: vuelve a intentarlo en un momento.' : 'Inicia sesión para guardarla en tu cuenta.'}`);
+    await activarAlerta();
     return;
   }
   if (event.target.closest('[data-setup-next]')) {
@@ -2243,19 +2195,7 @@ $('radar-setup').addEventListener('click', async (event) => {
       renderRadarSetup();
       return;
     }
-    radarPreferences = normalizeRadarPreferences({ ...radarSetupState.draft, complete: true });
-    writeStoredJson(RADAR_PREFS_KEY, radarPreferences);
-    RadarSesion.apuntar('preferences', radarPreferences);
-    if (radarAlertDraft) {
-      prepareRadarAlert();
-    }
-    localStorage.removeItem(RADAR_SETUP_DISMISSED_KEY);
-    radarSetupState.open = false;
-    // Queda hecho desde ya: el listado y la cuenta pueden tardar, y el paso seguía ahí para volver a pulsarlo.
-    renderRadarSetup();
-    showToast('Tu Radar quedó personalizado en este dispositivo.');
-    void subirALaCuenta();
-    await aplicarRadar();
+    await guardarMiRadar();
   }
 });
 
@@ -2727,26 +2667,16 @@ async function loadGuardados() {
   if (!auth.token) {
     $('grid').innerHTML = '';
     clearLoadingSkeletons();
-    const props = [...guestFavorites.values()].map((item) => item.property);
-    renderCards(props);
-    setResultText(props.length + ' guardado' + (props.length === 1 ? '' : 's') + ' en este dispositivo');
-    $('empty').style.display = props.length === 0 ? 'block' : 'none';
-    $('empty').innerHTML = props.length === 0
-      ? emptyState('heart', 'Aún no has guardado inmuebles', 'Toca el corazón en cualquier oportunidad para compararla después.', 'saved')
-      : '';
+    $('empty').style.display = 'block';
+    $('empty').innerHTML = emptyState('heart', 'Entra para ver tus guardados', 'Con tu cuenta los tienes en cualquier dispositivo.', 'saved');
+    setResultText('');
     return;
   }
   let props = [];
   try {
-    const d = await fetchConSesion('/api/favorites?full=1').then((r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-    if (loadSeq !== state.loadSeq) return;
+    const d = await pedirGuardados('/api/favorites?full=1');
+    if (!d || loadSeq !== state.loadSeq) return;
     props = d.properties || [];
-    favSet.clear();
-    (d.favorites || []).forEach((f) => favSet.add(favKey(f.kind, f.id)));
-    updateFavCount();
   } catch (e) {
     if (loadSeq !== state.loadSeq) return;
     $('grid').innerHTML = '';
@@ -2818,7 +2748,6 @@ function renderCards(items, target = $('grid'), porApi = false) {
   const frag = document.createDocumentFragment();
   items.forEach((p) => {
     const kind = cardKind(p);
-    propertyCache.set(favKey(kind, p.id), p);
     const el = document.createElement('article');
     // El aura dorada de «Oportunidad Fuerte» rodea la tarjeta entera, así que la
     // clase va en el <article> y no dentro. Solo esa categoría la lleva: si la
@@ -3217,11 +3146,7 @@ window.__recalcGastos = function (input) {
   calc.querySelector('.calc-rows').innerHTML = rows;
   calc.querySelector('.calc-total').innerHTML = tot;
   calc.querySelector('.calc-grand').innerHTML = grand;
-  const saveButton = calc.querySelector('[data-save-simulation]');
-  if (saveButton) {
-    const key = favKey(calc.dataset.kind, calc.dataset.id);
-    saveButton.textContent = savedSimulations.has(key) ? 'Actualizar simulación' : 'Guardar simulación';
-  }
+  pintarBotonDeGuardar(calc);
   const rentResult = calc.querySelector('.rent-result');
   if (rentResult) {
     const rent = Number((calc.querySelector('[data-rent]')?.value || '').replace(/[^0-9]/g, '')) || 0;
@@ -3236,17 +3161,22 @@ window.__recalcRent = function (input) {
   const admin = Number((calc.querySelector('[data-admin]')?.value || '').replace(/[^0-9]/g, '')) || 0;
   const { acquisitionTotal } = renderCalc(valor, calc.dataset.mode);
   calc.querySelector('.rent-result').innerHTML = renderRentalYield(acquisitionTotal, rent, admin);
+  pintarBotonDeGuardar(calc);
 };
-function persistSimulations() {
-  writeStoredJson(RADAR_SIMULATIONS_KEY, [...savedSimulations.values()]);
+/** Lo que hay escrito en la calculadora, que es lo que se guarda. */
+function simulacionEscrita(calc) {
+  const numero = (campo) => Number((calc.querySelector(campo)?.value || '').replace(/[^0-9]/g, '')) || 0;
+  return { base: numero('.calc-input'), monthlyRent: numero('[data-rent]'), monthlyAdmin: numero('[data-admin]') };
 }
-/** Guarda una simulación, o la borra si no hay ninguna: aquí en el momento, y en la cuenta en cuanto se pueda. */
-function cambiarSimulacion(key, simulacion) {
-  if (simulacion) savedSimulations.set(key, simulacion);
-  else savedSimulations.delete(key);
-  persistSimulations();
-  RadarSesion.apuntar(key, simulacion);
-  void subirALaCuenta();
+/** «Guardada» solo si lo que hay escrito es lo que está guardado. */
+function pintarBotonDeGuardar(calc) {
+  const boton = calc.querySelector('[data-save-simulation]');
+  if (!boton) return;
+  const guardada = savedSimulations.get(favKey(calc.dataset.kind, calc.dataset.id));
+  const esLaEscrita = guardada && Object.entries(simulacionEscrita(calc)).every(([campo, valor]) => Number(guardada[campo] || 0) === valor);
+  boton.textContent = calc.dataset.guardando ? 'Guardando…'
+    : esLaEscrita ? 'Simulación guardada ✓'
+      : guardada ? 'Actualizar simulación' : 'Guardar simulación';
 }
 
 /**
@@ -3261,6 +3191,12 @@ function cambiarSimulacion(key, simulacion) {
  * rentabilidad— y la acción de volver a la ficha.
  */
 function abrirSimulaciones() {
+  pintarSimulaciones();
+  showModal('simulaciones');
+}
+/** Las que se están borrando: su botón lo dice mientras la cuenta contesta. */
+const borrando = new Set();
+function pintarSimulaciones() {
   const lista = [...savedSimulations.values()]
     .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
 
@@ -3287,7 +3223,7 @@ function abrirSimulaciones() {
       </div>
       <div class="sim-acciones">
         <button type="button" class="sim-abrir" data-sim-abrir data-kind="${esc(s.kind)}" data-id="${esc(s.id)}">Abrir la ficha</button>
-        <button type="button" class="sim-borrar" data-sim-borrar data-key="${esc(s.key)}">Borrar</button>
+        <button type="button" class="sim-borrar" data-sim-borrar data-key="${esc(s.key)}"${borrando.has(s.key) ? ' disabled>Borrando…' : '>Borrar'}</button>
       </div>
     </article>`;
   }).join('');
@@ -3298,19 +3234,28 @@ function abrirSimulaciones() {
       los tienes en cualquier dispositivo donde inicies sesión.</p>
     ${lista.length ? filas : '<p class="sim-vacio">Todavía no has guardado ninguna. En la calculadora de cualquier ficha, ajusta el valor y pulsa «Guardar simulación».</p>'}
   </div>`;
-  showModal('simulaciones');
+}
+/** Solo si es lo que hay abierto: mientras la cuenta contestaba se pudo pasar a otra cosa. */
+function repintarSimulaciones() {
+  if (historial.capaActual()?.ventana !== 'simulaciones') return;
+  pintarSimulaciones();
+  // Con la fila se va el botón que tenía el foco, y el teclado se quedaba detrás de la ventana.
+  if (!$('modal').contains(document.activeElement)) $('modal-close').focus({ preventScroll: true });
+}
+async function borrarSimulacion(key) {
+  borrando.add(key);
+  repintarSimulaciones();
+  await cambiarSimulacion(key, null);
+  borrando.delete(key);
+  repintarSimulaciones();
+  refrescarMiRadar();
 }
 
 document.addEventListener('click', (e) => {
   if (e.target.closest?.('[data-ver-simulaciones]')) { abrirSimulaciones(); return; }
 
   const borrar = e.target.closest?.('[data-sim-borrar]');
-  if (borrar) {
-    cambiarSimulacion(borrar.dataset.key, null);
-    abrirSimulaciones();   // se repinta la lista, no la página entera
-    renderRadarSetup();
-    return;
-  }
+  if (borrar) { void borrarSimulacion(borrar.dataset.key); return; }
 
   const abrir = e.target.closest?.('[data-sim-abrir]');
   if (abrir) void abrirFichaDeSimulacion(abrir.dataset.kind, abrir.dataset.id);
@@ -3334,38 +3279,47 @@ async function abrirFichaDeSimulacion(kind, id) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refs: [{ kind, id }] }),
+    plazo: 25_000, // Es una lectura, aunque vaya por POST.
   }).then((r) => {
     if (!r.properties?.length) throw new Error(FICHA_QUE_NO_ESTA);
     return { data: r.properties[0] };
   })));
 }
 
-function saveSimulation(calc) {
-  const input = calc.querySelector('.calc-input');
-  const valor = Number((input?.value || '').replace(/[^0-9]/g, '')) || 0;
-  if (!valor || !calc.dataset.kind || !calc.dataset.id) return;
-  const { expenses, acquisitionTotal } = renderCalc(valor, calc.dataset.mode);
-  const key = favKey(calc.dataset.kind, calc.dataset.id);
-  cambiarSimulacion(key, {
+async function saveSimulation(calc) {
+  const { kind, id, mode } = calc.dataset;
+  const escrita = simulacionEscrita(calc);
+  if (!escrita.base || !kind || !id || calc.dataset.guardando) return;
+  const { expenses, acquisitionTotal } = renderCalc(escrita.base, mode);
+  const key = favKey(kind, id);
+  const enLaCuenta = !!auth.token;
+  const estado = calc.querySelector('.calc-save-status');
+  // Sin apagar el botón: quien va con el teclado perdería el sitio.
+  calc.dataset.guardando = '1';
+  if (estado) estado.textContent = '';
+  pintarBotonDeGuardar(calc);
+  const guardada = await cambiarSimulacion(key, {
     key,
-    kind: calc.dataset.kind,
-    id: calc.dataset.id,
+    kind,
+    id,
     title: calc.dataset.title || 'Inmueble',
     city: calc.dataset.city || '',
-    mode: calc.dataset.mode || 'compra',
-    base: valor,
+    mode: mode || 'compra',
+    ...escrita,
     expenses: Math.round(expenses),
     acquisitionTotal: Math.round(acquisitionTotal),
-    monthlyRent: Number((calc.querySelector('[data-rent]')?.value || '').replace(/[^0-9]/g, '')) || 0,
-    monthlyAdmin: Number((calc.querySelector('[data-admin]')?.value || '').replace(/[^0-9]/g, '')) || 0,
     savedAt: new Date().toISOString(),
   });
-  const button = calc.querySelector('[data-save-simulation]');
-  if (button) button.textContent = 'Simulación guardada ✓';
-  const status = calc.querySelector('.calc-save-status');
-  if (status) status.textContent = 'Disponible en este dispositivo para retomarla después.';
-  renderRadarSetup();
-  showToast(auth.token ? 'Simulación guardada y sincronizándose con tu cuenta.' : 'Simulación guardada en este dispositivo.');
+  delete calc.dataset.guardando;
+  pintarBotonDeGuardar(calc);
+  if (!guardada) return;
+  refrescarMiRadar();
+  if (estado) {
+    estado.textContent = enLaCuenta
+      ? 'Guardada en tu cuenta: la tienes en cualquier dispositivo.'
+      : 'Guardada en este dispositivo. Al crear tu cuenta, pasa a ella.';
+  }
+  showToast(enLaCuenta ? 'Simulación guardada en tu cuenta.' : 'Simulación guardada en este dispositivo.');
 }
 // ── Análisis preliminar automático del aviso (pedido del cliente) ──
 // Rule-based: escanea la publicación + tipo + números y señala banderas para
@@ -3752,7 +3706,6 @@ const tarjetasDe = (clave) => [...document.querySelectorAll(`article.card[data-f
  * tarjeta actualizada es peor que no tocarla.
  */
 function refrescarTarjeta(kind, id, ficha) {
-  propertyCache.set(favKey(kind, id), ficha);
   // Sin cuenta llega igual de cerrada que estaba: la tarjeta ya lo dice.
   if (ficha._bloqueada) return;
   tarjetasDe(favKey(kind, id)).forEach((vieja) => {
@@ -3825,6 +3778,7 @@ window.__analyzeAI = async function (btn, kind, id) {
   wrap.innerHTML = '<div class="ai-loading"><span class="spinner"></span> Analizando contra el mercado de la zona…</div>';
   try {
     const res = await fetchConSesion('/api/analyze', {
+      plazo: 90_000, // El servidor espera a la IA 40 s.
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, id }),
     });

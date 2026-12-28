@@ -23,20 +23,21 @@
 (function () {
   'use strict';
 
-  /** De quién es lo personal que hay en este navegador. Sobrevive a la sesión, que puede caducar. */
-  const DUENO = 'radar_dueno';
-  /** Está puesta mientras lo que se guardó aquí antes de entrar no se haya sumado a la cuenta. */
-  const POR_SUMAR = 'radar_por_sumar';
-  /** Lo que su dueño cambió aquí y todavía no está en su cuenta: cómo quedó cada cosa, o `null` si la borró. */
-  const POR_SUBIR = 'radar_por_subir_v1';
+  /**
+   * Lo último que contestó la cuenta, para enseñar algo mientras contesta otra vez. NUNCA se le sube:
+   * la copia de un navegador que llevaba semanas sin usarse deshacía lo cambiado desde otro aparato.
+   *
+   * Lleva escrito `de` quién es, y eso se queda aunque la sesión caduque.
+   */
+  const CUENTA = 'radar_cuenta_v1';
   /** Lo que cada persona va dejando aquí. */
-  const LO_PERSONAL = [
-    'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
-    POR_SUBIR,
-  ];
+  const LO_PERSONAL = [CUENTA, 'radar_guest_simulations_v1', 'radar_setup_dismissed_v1'];
+  /** Lo que dejaba la versión anterior. No dice de quién es, así que se quita sin leerlo. */
+  const DE_ANTES = ['radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_simulations_v1', 'radar_alert_v1'];
 
-  /** Lo que se espera por una respuesta. */
+  /** Lo que se espera por una respuesta, y por la de un envío. */
   const PLAZO_MS = 25_000;
+  const PLAZO_DE_ENVIO_MS = 120_000;
 
   let renovando = null;
   /** Despierta a quien espera una renovación: vale la primera que llegue, aunque sea de un intento anterior. */
@@ -44,12 +45,15 @@
 
   const token = () => localStorage.getItem('radar_token');
 
-  /** Quién es la persona de un token, o `null` si no lo dice. Solo sirve para comparar: quien lo comprueba es el servidor. */
+  /**
+   * Quién es la persona de un token. Solo sirve para comparar: quien lo comprueba es el servidor.
+   * El de la demo no lo lleva dentro, y vale él mismo.
+   */
   function personaDe(t) {
     try {
-      return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || null;
+      return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || t;
     } catch {
-      return null;
+      return t;
     }
   }
 
@@ -59,18 +63,26 @@
   let persona = pintadaPara;
   const sigueSiendoSuya = () => personaDe(token()) === persona;
 
-  const olvidarLoPersonal = () => [...LO_PERSONAL, DUENO, POR_SUMAR].forEach((clave) => localStorage.removeItem(clave));
+  const olvidar = (claves) => claves.forEach((clave) => localStorage.removeItem(clave));
 
-  // Al cargar, antes de que nadie lea lo guardado. Sin dueño es de quien estuvo mirando sin
-  // cuenta, y pasa a quien entra: es lo que se le promete al registrarse. Pero también puede
-  // ser de quien usó antes este navegador, así que se suma a su cuenta y no la sustituye.
-  if (persona) {
-    const dueno = localStorage.getItem(DUENO);
-    if (dueno && dueno !== persona) olvidarLoPersonal();
-    try {
-      if (!dueno && LO_PERSONAL.some((clave) => localStorage.getItem(clave))) localStorage.setItem(POR_SUMAR, '1');
-      localStorage.setItem(DUENO, persona);
-    } catch { /* almacenamiento lleno: la próxima vez */ }
+  function leerCuenta() {
+    try { return JSON.parse(localStorage.getItem(CUENTA)); } catch { return null; }
+  }
+  /** Con el navegador lleno, al menos de quién es. Y en ningún caso la de otro día. */
+  function guardarCuenta(cuenta) {
+    localStorage.removeItem(CUENTA);
+    for (const una of [cuenta, { de: cuenta.de }]) {
+      try { localStorage.setItem(CUENTA, JSON.stringify(una)); return; } catch { /* no cabe */ }
+    }
+  }
+
+  // Al cargar, antes de que nadie lea lo guardado. Lo que haya sin dueño es de quien estuvo mirando
+  // sin cuenta, y pasa a quien entra: es lo que se le promete al registrarse.
+  olvidar(DE_ANTES);
+  const dueno = leerCuenta()?.de;
+  if (persona && dueno !== persona) {
+    if (dueno) olvidar(LO_PERSONAL);
+    guardarCuenta({ de: persona });
   }
 
   // Alguien entró o salió desde otra pestaña, o el navegador devolvió esta página tal como
@@ -85,9 +97,10 @@
     throw new Error('La sesión de este navegador ha cambiado');
   }
 
-  /** Quita una sesión que ya no vale. Si entre tanto entró otra persona, la suya se queda. */
+  /** Quita una sesión que ya no vale, y lo que se veía de su cuenta. Si entre tanto entró otra persona, lo suyo se queda. */
   function cerrar() {
-    if (sigueSiendoSuya()) {
+    if (persona && sigueSiendoSuya()) {
+      guardarCuenta({ de: persona });
       localStorage.removeItem('radar_token');
       localStorage.removeItem('radar_refresh');
     }
@@ -96,30 +109,16 @@
 
   /** «Cerrar sesión»: quien use después este navegador no encuentra nada de quien se va. */
   function salir() {
-    olvidarLoPersonal();
+    const esSuyo = sigueSiendoSuya();
     cerrar();
+    if (esSuyo) olvidar(LO_PERSONAL);
   }
 
-  function porSubir() {
-    try { return JSON.parse(localStorage.getItem(POR_SUBIR)) || {}; } catch { return {}; }
-  }
-  function dejarPorSubir(cambios) {
-    try { localStorage.setItem(POR_SUBIR, JSON.stringify(cambios)); } catch { /* almacenamiento lleno */ }
-  }
-
-  /**
-   * Apunta un cambio para la cuenta de su dueño, tenga o no la sesión abierta ahora mismo. Sin dueño
-   * no hace falta: al entrar se suma todo lo que haya. Y si ya es de otra persona, no es para la suya.
-   */
-  function apuntar(clave, valor) {
-    const dueno = localStorage.getItem(DUENO);
-    if (dueno && (!pintadaPara || dueno === pintadaPara)) dejarPorSubir({ ...porSubir(), [clave]: valor });
-  }
-
-  /** Quita lo que ya llegó a la cuenta. Lo que se volvió a cambiar por el camino sigue apuntado. */
-  function yaSubido(enviado) {
-    dejarPorSubir(Object.fromEntries(Object.entries(porSubir())
-      .filter(([clave, valor]) => JSON.stringify(valor) !== JSON.stringify(enviado[clave]))));
+  /** Apunta lo que acaba de contestar la cuenta. Otra pestaña puede tener una respuesta más nueva. */
+  function recordarCuenta({ updatedAt, preferences, simulations, alerts }) {
+    if (!persona || !sigueSiendoSuya()) return;
+    if (Date.parse(leerCuenta()?.updatedAt) > Date.parse(updatedAt)) return;
+    guardarCuenta({ de: persona, updatedAt, preferences, simulations, alerts });
   }
 
   /**
@@ -172,14 +171,16 @@
   /**
    * Una petición con ese token.
    *
-   * A una lectura se la deja de esperar: si la red se muere a mitad no avisa nadie, y la página se
-   * quedaba en «Cargando…». A un envío no, porque dejar de esperarlo no deshace lo que el servidor
-   * ya hizo. Quien sepa que lo suyo tarda más, o que puede repetirse, dice su `plazo`.
+   * Se la deja de esperar: si la red se muere a mitad no avisa nadie, y la página se quedaba en
+   * «Cargando…» o con el botón apagado. A un envío, más tarde: dejar de esperarlo no deshace lo que
+   * el servidor ya hizo. Quien sepa que lo suyo tarda más, o que puede repetirse, dice su `plazo`.
    */
   function enviar(url, { plazo, ...opciones }, t) {
-    const espera = plazo ?? (opciones.method ? null : PLAZO_MS);
     const corte = new AbortController();
-    if (espera) setTimeout(() => corte.abort(new Error('El servidor no contesta')), espera);
+    setTimeout(
+      () => corte.abort(new Error('El servidor no contesta')),
+      plazo ?? (opciones.method ? PLAZO_DE_ENVIO_MS : PLAZO_MS),
+    );
     return fetch(url, {
       ...opciones,
       signal: corte.signal,
@@ -227,9 +228,10 @@
     persona: () => personaDe(token()),
     /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
     alCaducar() {},
-    /** ¿Hay algo de antes de entrar que nadie ha sumado todavía? Lo puede haber hecho otra pestaña. */
-    porSumar: () => localStorage.getItem(POR_SUMAR) === '1',
-    yaSumado: () => localStorage.removeItem(POR_SUMAR),
-    porSubir, apuntar, yaSubido,
+    /** ¿Sigue delante la persona de esta página? Pudo salir, o entrar otra, desde otra pestaña. */
+    sigueSiendoSuya,
+    recordarCuenta,
+    /** Lo último que se supo de su cuenta. */
+    ultimaCuenta: () => (persona && leerCuenta()?.de === persona ? leerCuenta() : null),
   };
 }());

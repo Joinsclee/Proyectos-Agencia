@@ -118,24 +118,31 @@ export async function listFavorites(userId: string): Promise<FavRef[]> {
   }
 }
 
-/** Alterna un favorito (agrega si no está, quita si está). Devuelve el estado nuevo. Si no cabe, lanza `CuentaLlena`. */
-export function toggleFavorite(userId: string, kind: FavKind, id: string): Promise<{ favorited: boolean; favorites: FavRef[] }> {
+/**
+ * Deja un favorito como lo quiere la página. Las pestañas de antes no lo dicen: le da la vuelta.
+ * Devuelve cómo quedó. Si no cabe, lanza `CuentaLlena`.
+ */
+export function toggleFavorite(
+  userId: string, kind: FavKind, id: string, comoLoQuiere?: boolean,
+): Promise<{ favorited: boolean; favorites: FavRef[] }> {
   return enFila(userId, async () => {
     const { data, error } = await supabase.auth.admin.getUserById(userId);
     if (error || !data.user) throw new Error('usuario no encontrado');
     const cur = readFavs(data.user);
     const target = keyOf({ kind, id });
     const exists = cur.some((f) => keyOf(f) === target);
+    const favorited = comoLoQuiere ?? !exists;
+    if (favorited === exists) return { favorited, favorites: cur };
     const next = exists
       ? cur.filter((f) => keyOf(f) !== target)
       : [{ kind, id, at: new Date().toISOString() }, ...cur];
-    if (!exists) exigirQueQuepa({ ...data.user.user_metadata, favorites: next });
+    exigirQueQuepa(data.user.user_metadata, { ...data.user.user_metadata, favorites: next });
     const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
       // Solo esta clave: mandar las demás desharía lo que se haya guardado desde la lectura.
       user_metadata: { favorites: next },
     });
     if (upErr) throw new Error(upErr.message);
-    return { favorited: !exists, favorites: next };
+    return { favorited, favorites: next };
   });
 }
 

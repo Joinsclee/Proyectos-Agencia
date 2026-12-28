@@ -159,33 +159,38 @@ export const SimulationSchema = z.object({
 
 export type Simulation = z.infer<typeof SimulationSchema>;
 
-/** Lo que un navegador le sube a la cuenta: solo lo que se cambió en él. */
+/** Lo que un navegador le manda a la cuenta: lo que se cambió en él, o lo que se guardó antes de entrar. */
 export const AccountSyncSchema = z.object({
-  preferences: RadarPreferencesSchema.nullable().optional(),
+  preferences: RadarPreferencesSchema.optional(),
   /** Por su clave, cómo quedó cada simulación, o `null` si se borró. */
-  simulationChanges: z.record(z.string().min(1).max(200), SimulationSchema.nullable()).optional(),
-  alertDraft: RadarAlertInputSchema.extend({
-    status: z.literal('draft').optional(),
-    createdAt: z.string().datetime().optional(),
-    updatedAt: z.string().datetime().optional(),
-  }).nullable().optional(),
+  simulationChanges: z.record(z.string().min(1).max(200), SimulationSchema.nullable())
+    .refine((cambios) => Object.entries(cambios).every(([clave, una]) => !una || una.key === clave), 'Simulación inválida')
+    .optional(),
+  /** La alerta de Mi Radar. Con `id` es la que la página tenía a la vista; sin él, una nueva. */
+  alert: RadarAlertInputSchema.omit({ active: true }).optional(),
+  /** Las que se guardaron sin haber entrado. Pueden llevar meses en el navegador: las que ya no se entiendan se ignoran. */
+  guestSimulations: z.array(z.unknown()).transform((lista) => lista.flatMap((una) => {
+    const leida = SimulationSchema.safeParse(una);
+    return leida.success ? [leida.data] : [];
+  })).optional(),
 }).strict();
-
-/** Las simulaciones que guarda una cuenta. */
-const MAX_SIMULACIONES = 50;
 
 /**
  * Las simulaciones de la cuenta con lo que cambió un navegador. Llegaba su lista entera, y la de uno
  * que llevaba semanas cerrado borraba las que se hubieran guardado desde otro aparato.
- *
- * Si no caben todas, se quedan las últimas que se tocaron.
  */
 export function cambiarSimulaciones(
   guardadas: readonly Simulation[],
   cambios: Readonly<Record<string, Simulation | null>>,
 ): Simulation[] {
   const cambiadas = Object.values(cambios).filter((simulacion) => simulacion !== null);
-  return [...cambiadas, ...guardadas.filter(({ key }) => !Object.hasOwn(cambios, key))].slice(0, MAX_SIMULACIONES);
+  return [...cambiadas, ...guardadas.filter(({ key }) => !Object.hasOwn(cambios, key))];
+}
+
+/** Las de la cuenta con las que falten de otra lista. Si chocan se queda la de la cuenta, y repetirlo no cambia nada. */
+export function sumarSimulaciones(guardadas: readonly Simulation[], otras: readonly Simulation[]): Simulation[] {
+  const yaEstan = new Set(guardadas.map(({ key }) => key));
+  return [...otras.filter(({ key }) => !yaEstan.has(key)), ...guardadas];
 }
 
 export function commercialPlanFromMetadata(metadata: Record<string, unknown> | null | undefined): CommercialPlan {

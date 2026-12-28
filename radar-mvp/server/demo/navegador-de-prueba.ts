@@ -25,17 +25,13 @@ const PAGINAS = {
   'la aplicación': {
     guion: [
       sesion,
-      trozo('const GUEST_FAVS_KEY', '/** Debe coincidir con CUPO_MENSUAL_FREE'),
-      trozo('function readStoredJson', 'const favSet = new Set('),
-      trozo('const propertyCache', '/**\n * La bienvenida de una cuenta nueva.'),
-      trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
-      trozo('const radarSetupState', 'const RADAR_BUDGETS'),
-      trozo('function persistRadarAlert', '/**\n * Municipios que forman un mismo mercado'),
-      trozo('function persistSimulations', '/**\n * La lista de simulaciones guardadas'),
-      trozo('function saveSimulation', '// ── Análisis preliminar automático'),
+      trozo('const RADAR_SETUP_DISMISSED_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
+      trozo('function consumoDelPlan', 'function conectarMenuDeCuenta'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
+      trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
+      trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
       escucha("$('radar-setup').addEventListener('click'"),
-      escucha("document.addEventListener('click', (e) => {\n  if (e.target.closest?.('[data-ver-simulaciones]'))"),
+      trozo('window.__recalcGastos', '// ── Análisis preliminar automático'),
     ].join('\n'),
     pedir: 'fetchConSesion',
   },
@@ -59,15 +55,24 @@ export interface MiRadar { complete: true; city: string; budget: string; type: s
 /** Deja que terminen las respuestas que ya llegaron. */
 export const turno = (): Promise<void> => new Promise((listo) => { setImmediate(listo); });
 
+/** Un trozo de la página: lo que enseña y lo que hace al pulsar en él. */
+interface Caja { innerHTML: string; alPulsar(evento: object): unknown }
+
 export function navegador(inicial: Record<string, string> | Sesion) {
   const guardado = new Map<string, string>(Object.entries(inicial));
   const pestanas: Array<{ oyentes: Array<[string, (e: object) => void]> }> = [];
+  let capacidad = Infinity;
+  const ocupa = (cosas: Map<string, string>) => [...cosas].reduce((total, [k, v]) => total + k.length + v.length, 0);
   const almacen = (propia?: object) => {
     const avisar = (key: string) => pestanas.filter((p) => p !== propia)
       .forEach((p) => p.oyentes.filter(([tipo]) => tipo === 'storage').forEach(([, f]) => f({ key })));
     return {
       getItem: (k: string) => guardado.get(k) ?? null,
-      setItem: (k: string, v: string) => { guardado.set(k, String(v)); avisar(k); },
+      setItem: (k: string, v: string) => {
+        if (ocupa(new Map([...guardado, [k, String(v)]])) > capacidad) throw new Error('QuotaExceededError');
+        guardado.set(k, String(v));
+        avisar(k);
+      },
       removeItem: (k: string) => { if (guardado.delete(k)) avisar(k); },
     };
   };
@@ -78,25 +83,30 @@ export function navegador(inicial: Record<string, string> | Sesion) {
     guardar: (cosas: Record<string, string> | Sesion) => {
       Object.entries(cosas).forEach(([k, v]) => almacen().setItem(k, v));
     },
+    /** Desde ahora solo cabe algo si antes se quita otra cosa. */
+    llenar: () => { capacidad = ocupa(guardado); },
     abrir(donde: Donde, contestar: Contestar = () => Response.json({ ok: true })) {
       const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
       const avisos: string[] = [];
-      let bienvenidas = 0;
+      let [bienvenidas, pintadas, busquedas] = [0, 0, 0];
       /** Lo que la página dejó para dentro de un rato. */
       let relojes: Array<{ vence: () => void; ms: number }> = [];
-      /** Lo que hace la página al pulsar, según dónde escucha. */
-      const alPulsar: Record<string, (e: object) => unknown> = {};
-      const quienEscucha = (sitio: string) => ({
-        innerHTML: '',
-        addEventListener: (_: string, f: (e: object) => unknown) => { alPulsar[sitio] = f; },
-      });
-      const favSet = new Set<string>();
-      const tarjeta = { html: '', pintadas: 0 };
-      const miRadar = {
-        ...quienEscucha('Mi Radar'),
-        get innerHTML() { return tarjeta.html; },
-        set innerHTML(html: string) { tarjeta.html = html; tarjeta.pintadas += 1; },
+      /** Lo que hay abierto encima del listado. */
+      let capa: { ficha: null; ventana: string } | null = null;
+      const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
+      const [barra, miRadar, ventana] = [caja(), caja(), caja()];
+      const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
+      const elementos: Record<string, object> = {
+        authbar: barra,
+        'radar-setup': {
+          addEventListener: escuchando(miRadar),
+          get innerHTML() { return miRadar.innerHTML; },
+          set innerHTML(html: string) { miRadar.innerHTML = html; pintadas += 1; },
+        },
+        'modal-content': ventana,
+        modal: { contains: () => true },
       };
+      const estado = { tab: 'portal' };
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
@@ -107,39 +117,62 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
-        document: quienEscucha('la lista de simulaciones'),
-        $: (id: string) => (id === 'radar-setup' ? miRadar : null),
-        state: { tab: 'portal' }, favSet, RADAR_BUDGETS: [], RADAR_TYPES: [],
-        ic: () => '', esc: String, nombreCiudad: String, etiquetaDeTipos: String, radarBudgetLabel: String,
-        renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }),
+        document: { addEventListener: escuchando(ventana) },
+        $: (id: string) => elementos[id] ?? null,
+        state: estado,
+        historial: { capaActual: () => capa },
+        showModal: (cual: string) => { capa = { ficha: null, ventana: cual }; },
+        closeModal: () => { capa = null; },
+        ic: () => '', esc: String, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
+        renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }), renderRentalYield: () => '',
         showToast: (texto: string) => { avisos.push(texto); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
+        aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
-          'renderAuthBar', 'paintFavs', 'updateFavCount', 'ponerCiudadesDelRadar', 'ponerRadarDeLaCuenta', 'abrirSimulaciones',
+          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'aplicarVisibilidadDeCuenta',
         ].map((f) => [f, () => {}])),
-        // Trae el listado, que puede tardar o no llegar.
-        aplicarRadar: async () => { try { await contestar('/api/portal'); } catch { /* lo dice el listado */ } },
       });
       vm.runInContext('window = globalThis; class Element {}', contexto);
       vm.runInContext(PAGINAS[donde].guion, contexto);
       const correr = (codigo: string) => vm.runInContext(codigo, contexto);
-      /** Pulsa algo que la página reconoce por ese atributo. */
-      const pulsar = (sitio: string, atributo: string, dataset: Record<string, string> = {}) => {
-        const target = Object.assign(correr('new Element()'), {
-          closest: (selector: string) => (selector === `[${atributo}]` ? { dataset } : null),
+      /** Pulsa el botón que se está viendo con ese atributo. Si está apagado no pasa nada, como en un navegador. */
+      const pulsar = (en: Caja, atributo: string, valor = '') => {
+        const boton = [...en.innerHTML.matchAll(/<button\b[^>]*>/g)].map(([etiqueta]) => etiqueta)
+          .find((etiqueta) => etiqueta.includes(atributo) && etiqueta.includes(valor));
+        assert.ok(boton, `no se ve ningún botón con «${atributo}» ${valor}`);
+        if (/\sdisabled\b/.test(boton)) return undefined;
+        const dataset = Object.fromEntries([...boton.matchAll(/data-(\w+)="([^"]*)"/g)].map(([, dato, suyo]) => [dato, suyo]));
+        return en.alPulsar({
+          target: Object.assign(correr('new Element()'), {
+            closest: (selector: string) => (selector === `[${atributo}]` ? { dataset } : null),
+          }),
         });
-        return alPulsar[sitio]!({ target });
+      };
+      /** La calculadora de la ficha de un banco. */
+      const calculadora = (id: string) => {
+        const partes: Record<string, { value: string; textContent: string; innerHTML: string; closest(): object }> = Object.fromEntries([
+          '.calc-input', '[data-rent]', '[data-admin]', '[data-save-simulation]', '.calc-save-status',
+          '.calc-rows', '.calc-total', '.calc-grand', '.rent-result',
+        ].map((parte) => [parte, { value: '', textContent: '', innerHTML: '', closest: () => calc }]));
+        const calc = { dataset: { kind: 'banco', id }, querySelector: (parte: string) => partes[parte] ?? null };
+        return {
+          escribir(base: number) {
+            partes['.calc-input']!.value = String(base);
+            correr('window.__recalcGastos')(partes['.calc-input']);
+          },
+          escribirArriendo(alMes: number) {
+            partes['[data-rent]']!.value = String(alMes);
+            correr('window.__recalcRent')(partes['[data-rent]']);
+          },
+          guardar: () => { void correr('saveSimulation')(calc); },
+          boton: () => partes['[data-save-simulation]']!.textContent,
+          estado: () => partes['.calc-save-status']!.textContent,
+        };
       };
       return {
         avisos,
         recargas: () => pestana.recargas,
         bienvenidas: () => bienvenidas,
-        /** Pulsa el corazón de una ficha. */
-        corazon: (kind: string, id: string): Promise<void> => (
-          correr('window.__toggleFav')({ stopPropagation() {}, preventDefault() {} }, kind, id)
-        ),
-        /** Las fichas con el corazón encendido. */
-        encendidos: () => [...favSet],
         /** Pasa ese rato: corre lo que la página había dejado para entonces. */
         pasan(ms: number) {
           const vencidos = relojes.filter((reloj) => reloj.ms <= ms);
@@ -147,38 +180,61 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           vencidos.forEach(({ vence }) => vence());
         },
         suceso: (tipo: string, e: object) => pestana.oyentes.filter(([t]) => t === tipo).forEach(([, f]) => f(e)),
-        pedir: correr(`(url) => ${PAGINAS[donde].pedir}(url)`) as (url: string) => Promise<Response>,
+        /** Lo que la página dejó para después, de lo primero a lo último. */
+        esperas: () => relojes.map(({ ms }) => ms),
+        pedir: correr(`(url, opciones) => ${PAGINAS[donde].pedir}(url, opciones)`) as (url: string, opciones?: object) => Promise<Response>,
         /** Un listado o una ficha, que a una sesión caducada le contestan como a cualquiera. */
         listado: (url: string) => correr('pedirJSON')(url) as Promise<{ plan: string }>,
         salir: () => correr('RadarSesion.salir()'),
-        sincronizar: () => correr('syncAccountContext()') as Promise<void>,
         /** Lo que hace la página al cargar: saber quién es y pedir su cuenta. */
         cargar: () => correr('initAuth()') as Promise<void>,
 
-        /** «Guardar simulación» en la calculadora de una ficha de banco. */
-        guardarSimulacion: (id: string, base: number) => correr('saveSimulation')({
-          dataset: { kind: 'banco', id },
-          querySelector: (selector: string) => (selector === '.calc-input' ? { value: String(base) } : null),
-        }),
-        borrarSimulacion: (key: string) => pulsar('la lista de simulaciones', 'data-sim-borrar', { key }),
+        /** Pulsa el corazón de una ficha. */
+        corazon: (kind: string, id: string): Promise<void> => (
+          correr('window.__toggleFav')({ stopPropagation() {}, preventDefault() {} }, kind, id)
+        ),
+        calculadora,
+        /** «Guardar simulación» en la ficha de un banco. */
+        guardarSimulacion(id: string, base: number) {
+          const calc = calculadora(id);
+          calc.escribir(base);
+          calc.guardar();
+        },
+        abrirLista: () => correr('abrirSimulaciones()'),
+        cerrarVentana: () => { capa = null; },
+        borrarSimulacion(key: string) {
+          if (!capa) correr('abrirSimulaciones()');
+          pulsar(ventana, 'data-sim-borrar', key);
+        },
+        /** Lo que se lee en la ventana de las simulaciones. */
+        lista: () => (capa ? textoDe(ventana.innerHTML) : ''),
         /** «Guardar y ver resultados», con los tres pasos ya elegidos. */
         personalizar(radar: Omit<MiRadar, 'complete'>) {
-          correr(`Object.assign(radarSetupState, { open: true, step: 3, draft: ${JSON.stringify(radar)} })`);
-          return pulsar('Mi Radar', 'data-setup-next');
+          correr(`Object.assign(radarSetupState, { open: true, step: 3, draft: ${JSON.stringify(radar)} }); renderRadarSetup()`);
+          return pulsar(miRadar, 'data-setup-next');
         },
-        empezarAPersonalizar: () => pulsar('Mi Radar', 'data-setup-start'),
-        dejarDePersonalizar: () => pulsar('Mi Radar', 'data-setup-close'),
-        activarAlerta: () => pulsar('Mi Radar', 'data-setup-alert'),
-        /** Lo que enseña la página de lo que vive en la cuenta. */
+        pintarMiRadar: () => correr('renderRadarSetup()'),
+        guardarMiRadar: () => pulsar(miRadar, 'data-setup-next'),
+        empezarAPersonalizar: () => pulsar(miRadar, 'data-setup-start'),
+        dejarDePersonalizar: () => pulsar(miRadar, 'data-setup-close'),
+        activarAlerta: () => pulsar(miRadar, 'data-setup-alert'),
+        irA: (seccion: string) => { estado.tab = seccion; },
+        /** Las veces que se ha buscado con lo de Mi Radar. */
+        busquedas: () => busquedas,
+
+        /** Lo que enseña la página como guardado. */
         aLaVista: () => ({
           ciudad: correr('radarPreferences.city') as string | undefined,
           simulaciones: correr('[...savedSimulations.values()].map(({ key, base }) => `${key} ${base}`).sort().join()') as string,
-          alerta: correr('radarAlertDraft && `${radarAlertDraft.city} ${radarAlertDraft.status}`') as string | null,
+          alerta: correr("radarAlert && `${radarAlert.city} ${radarAlert.active ? 'activa' : 'en pausa'}`") as string | null,
+          corazones: correr('[...favSet].sort().join()') as string,
         }),
         /** Lo que se lee en la tarjeta de Mi Radar. */
-        tarjeta: () => textoDe(tarjeta.html),
-        /** Cuántas veces se ha pintado. Cada una quita el foco de lo que se estuviera usando en ella. */
-        pintadas: () => tarjeta.pintadas,
+        tarjeta: () => textoDe(miRadar.innerHTML),
+        /** Lo que se lee en la barra de la cuenta. */
+        barra: () => textoDe(barra.innerHTML),
+        /** Cuántas veces se ha pintado Mi Radar. Cada una quita el foco de lo que se estuviera usando en él. */
+        pintadas: () => pintadas,
       };
     },
   };

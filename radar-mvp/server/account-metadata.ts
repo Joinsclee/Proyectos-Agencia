@@ -139,9 +139,14 @@ export class CuentaLlena extends Error {
   }
 }
 
-/** Lanza `CuentaLlena` si lo guardado ya no cabe. Se pregunta al añadir: quitar se puede siempre. */
-export function exigirQueQuepa({ favorites, radar_simulations }: Record<string, unknown>): void {
-  if (Buffer.byteLength(JSON.stringify([favorites, radar_simulations])) > BYTES_PARA_LO_GUARDADO) throw new CuentaLlena();
+const loQueOcupa = ({ favorites, radar_simulations }: Record<string, unknown>): number => (
+  Buffer.byteLength(JSON.stringify([favorites, radar_simulations]))
+);
+
+/** Lanza `CuentaLlena` si se añade algo que ya no cabe. Quitar, o dejarlo como estaba, se puede siempre. */
+export function exigirQueQuepa(antes: Record<string, unknown>, despues: Record<string, unknown>): void {
+  const ocupa = loQueOcupa(despues);
+  if (ocupa > BYTES_PARA_LO_GUARDADO && ocupa > loQueOcupa(antes)) throw new CuentaLlena();
 }
 
 const PLANES_PAGOS = new Set(['pro', 'suscrito', 'premium']);

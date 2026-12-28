@@ -934,12 +934,13 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         if (!user) return sendJSON(res, 401, { ok: false, error: 'Inicia sesión para acceder a tus guardados y simulaciones' });
         if (path === '/api/favorites/toggle') {
           if (req.method !== 'POST') return sendJSON(res, 405, { ok: false, error: 'Método no permitido' });
-          const body = (await readJsonBody(req)) as { kind?: string; id?: string };
+          const body = (await readJsonBody(req)) as { kind?: string; id?: string; favorited?: unknown };
+          const comoLoQuiere = typeof body.favorited === 'boolean' ? body.favorited : undefined;
           if (!['portal', 'banco', 'remate'].includes(body.kind ?? '') || !body.id) {
             return sendJSON(res, 400, { ok: false, error: 'kind e id requeridos' });
           }
           try {
-            return sendJSON(res, 200, { ok: true, ...await toggleFavorite(user.id, body.kind as any, body.id) });
+            return sendJSON(res, 200, { ok: true, ...await toggleFavorite(user.id, body.kind as any, body.id, comoLoQuiere) });
           } catch (error) {
             if (error instanceof CuentaLlena) return sendJSON(res, 409, { ok: false, error: error.message });
             throw error;

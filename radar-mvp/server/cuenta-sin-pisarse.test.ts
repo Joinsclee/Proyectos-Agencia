@@ -23,6 +23,8 @@ const LAS_NUEVE = '2026-12-23T09:00:00.000Z';
 
 let propios: Bolsa;
 let delServidor: Bolsa;
+/** Las veces que se ha escrito en la cuenta: cada una le pone una fecha posterior. */
+let escrituras = 0;
 /** Lo que otra petición guarda justo después de que esta lea la cuenta. */
 let trasLeer: (() => void) | undefined;
 /** Lo que hace la persona mientras le sale el primer correo. */
@@ -35,7 +37,10 @@ let preguntasRecibidas = 0;
 
 const mezclar = (antes: Bolsa, cambios: Bolsa = {}): Bolsa =>
   Object.fromEntries(Object.entries({ ...antes, ...cambios }).filter(([, valor]) => valor !== null));
-const cuenta = () => ({ id: ID, email: 'persona@ejemplo.test', user_metadata: propios, app_metadata: delServidor });
+const cuenta = () => ({
+  id: ID, email: 'persona@ejemplo.test', user_metadata: propios, app_metadata: delServidor,
+  updated_at: new Date(Date.parse(ANTES) + escrituras).toISOString(),
+});
 
 const base = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url ?? '/', 'http://base.local');
@@ -46,6 +51,7 @@ const base = createServer(async (req, res) => {
     const cambios = JSON.parse(cuerpo);
     propios = mezclar(propios, cambios.user_metadata);
     delServidor = mezclar(delServidor, cambios.app_metadata);
+    escrituras += 1;
   }
   if (req.method === 'GET' && pathname.endsWith(ID) && fallosAlLeer > 0) {
     fallosAlLeer -= 1;
@@ -117,6 +123,8 @@ const aviso = (id: string, cambios: Partial<RadarAlert> = {}): RadarAlert => ({
 });
 const avisos = () => propios.radar_alerts as RadarAlert[];
 const favoritos = () => ((propios.favorites ?? []) as Array<{ id: string }>).map(({ id }) => id);
+const simulacion = (id: string, base = 500) => ({ key: `banco:${id}`, kind: 'banco', id, base });
+const simulaciones = () => ((propios.radar_simulations ?? []) as Array<{ key: string; base: number }>).map(({ key, base }) => `${key} ${base}`);
 
 beforeEach(() => {
   propios = { radar_alerts: [aviso('aviso-1')], favorites: [{ kind: 'portal', id: 'ficha-1', at: ANTES }] };
@@ -138,7 +146,6 @@ test('un favorito guardado mientras sale un aviso no se pierde', async () => {
 });
 
 test('dos aparatos guardan cada uno lo suyo a la vez, y la cuenta se queda con lo de los dos', async () => {
-  const simulacion = (id: string) => ({ key: `banco:${id}`, kind: 'banco', id, base: 500 });
   propios = { ...propios, radar_simulations: [simulacion('1'), simulacion('2')] };
 
   const respuestas = await Promise.all([
@@ -148,9 +155,93 @@ test('dos aparatos guardan cada uno lo suyo a la vez, y la cuenta se queda con l
   ]);
 
   assert.deepEqual(respuestas.map(({ status }) => status), [200, 200, 200]);
-  const claves = (propios.radar_simulations as Array<{ key: string }>).map(({ key }) => key).sort();
-  assert.deepEqual(claves, ['banco:2', 'banco:3', 'banco:4']);
+  assert.deepEqual(simulaciones().sort(), ['banco:2 500', 'banco:3 500', 'banco:4 500']);
   assert.equal((propios.radar_preferences as { city: string }).city, 'cali');
+});
+
+test('las simulaciones de antes de entrar se suman a la cuenta una sola vez, y las que ya estaban se quedan como estaban', async () => {
+  propios = { ...propios, radar_simulations: [simulacion('1')] };
+  const guestSimulations = [simulacion('1', 300), simulacion('2', 300)];
+
+  // Dos pestañas abiertas a la vez, o la misma que lo repite porque no le llegó la respuesta.
+  const respuestas = await Promise.all([pedir('/api/account/sync', { guestSimulations }), pedir('/api/account/sync', { guestSimulations })]);
+
+  assert.deepEqual(respuestas.map(({ status }) => status), [200, 200]);
+  assert.deepEqual(simulaciones(), ['banco:2 300', 'banco:1 500']);
+});
+
+test('una simulación de antes de entrar que ya no se entiende no impide que lleguen las demás', async () => {
+  const respuesta = await pedir('/api/account/sync', { guestSimulations: [{ key: 'banco:2' }, 'nada', simulacion('3')] });
+
+  assert.equal(respuesta.status, 200);
+  assert.deepEqual(simulaciones(), ['banco:3 500']);
+});
+
+test('la cuenta enseña todas sus simulaciones y dice de cuándo es', async () => {
+  propios = { ...propios, radar_simulations: Array.from({ length: 60 }, (_, id) => simulacion(String(id))) };
+
+  const antes = await (await pedir('/api/account')).json();
+  const despues = await (await pedir('/api/account/sync', { simulationChanges: { 'banco:60': simulacion('60') } })).json();
+
+  assert.deepEqual([antes.account.simulations.length, despues.account.simulations.length], [60, 61]);
+  assert.ok(Date.parse(despues.account.updatedAt) > Date.parse(antes.account.updatedAt));
+});
+
+/** Lo que manda la página al cambiar Mi Radar: también la alerta que tenía a la vista. */
+const cambiarMiRadar = (city: string, id: string) => pedir('/api/account/sync', {
+  preferences: { complete: true, city, budget: '500', type: [] },
+  alert: { id, city, budget: '500', type: [], frequency: 'weekly' },
+});
+
+test('cambiar Mi Radar cambia su alerta, y si estaba en pausa sigue en pausa', async () => {
+  propios.radar_alerts = [aviso('aviso-1', { active: false }), aviso('aviso-2', { city: 'cali' })];
+
+  assert.equal((await cambiarMiRadar('medellin', 'aviso-1')).status, 200);
+
+  assert.deepEqual(avisos().map(({ id, city, active }) => [id, city, active]), [['aviso-1', 'medellin', false], ['aviso-2', 'cali', true]]);
+});
+
+test('cambiar Mi Radar no trae de vuelta la alerta que se borró en otro aparato', async () => {
+  propios.radar_alerts = [];
+
+  assert.equal((await cambiarMiRadar('medellin', 'aviso-1')).status, 200);
+
+  assert.deepEqual(avisos(), []);
+  assert.equal((propios.radar_preferences as { city: string }).city, 'medellin');
+});
+
+test('activar el seguimiento crea la alerta; si el plan no da para otra se dice, y la que hay no cambia', async () => {
+  delServidor = {};
+  propios.radar_alerts = [];
+  const activar = (city: string) => pedir('/api/account/sync', { alert: { city, budget: '500', type: [], frequency: 'weekly' } });
+
+  const [primera, segunda] = [await activar('cali'), await activar('pasto')];
+
+  assert.deepEqual([primera.status, segunda.status], [200, 400]);
+  assert.match((await segunda.json()).error, /Tu plan permite una alerta/);
+  assert.deepEqual(avisos().map(({ city, active }) => [city, active]), [['cali', true]]);
+});
+
+test('pedir otra vez el mismo seguimiento no crea otra alerta: activa la que estaba en pausa, y si ya lo está no toca nada', async () => {
+  propios.radar_alerts = [aviso('aviso-1', { city: 'medellin', budget: '500', type: ['lot', 'house'], active: false })];
+  const [alert, antes] = [{ city: 'Medellín', budget: '500', type: ['house', 'lot'], frequency: 'weekly' }, escrituras];
+
+  for (const cuerpo of [{ alert }, { alert }]) assert.equal((await pedir('/api/account/sync', cuerpo)).status, 200);
+  assert.equal((await pedir('/api/account/alerts', { ...alert, active: true })).status, 200);
+
+  assert.deepEqual(avisos().map(({ id, active }) => [id, active]), [['aviso-1', true]]);
+  assert.equal(escrituras, antes + 1);
+});
+
+test('pulsar un corazón otra vez, porque no se supo si llegó, lo deja como se pidió', async () => {
+  const pulsar = async (favorited?: boolean) => (await (await pedir('/api/favorites/toggle', { kind: 'portal', id: 'ficha-9', favorited })).json()).favorited;
+
+  assert.deepEqual([await pulsar(true), await pulsar(true)], [true, true]);
+  assert.deepEqual(favoritos(), ['ficha-9', 'ficha-1']);
+  assert.deepEqual([await pulsar(false), await pulsar(false)], [false, false]);
+  assert.deepEqual(favoritos(), ['ficha-1']);
+  // Una pestaña abierta con la versión anterior no dice cómo lo quiere: le da la vuelta.
+  assert.deepEqual([await pulsar(), await pulsar()], [true, false]);
 });
 
 test('lo que la persona cambia en sus avisos mientras salen se respeta', async () => {

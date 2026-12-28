@@ -48,7 +48,7 @@ test('muro: las dos formas de pedir con sesión la mandan de verdad', async () =
   const mandadas: unknown[] = [];
   const contexto = vm.createContext({
     atob, AbortController, setTimeout() {}, addEventListener() {},
-    localStorage: { getItem: (clave: string) => (clave === 'radar_token' ? 'la-sesion' : null), setItem() {} },
+    localStorage: { getItem: (clave: string) => (clave === 'radar_token' ? 'la-sesion' : null), setItem() {}, removeItem() {} },
     fetch: async (_: string, { headers }: { headers: Record<string, string> }) => {
       mandadas.push(headers.Authorization);
       return Response.json({ plan: 'suscrito' });

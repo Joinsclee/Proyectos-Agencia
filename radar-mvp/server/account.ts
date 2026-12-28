@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
 import { CuentaLlena, exigirQueQuepa, metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
@@ -25,8 +26,10 @@ import {
   readDeliveryHistory,
   readSubscriptionAudit,
   subscriptionStatusFromMetadata,
+  sumarSimulaciones,
   type RadarAlert,
   type RadarAlertInput,
+  type Simulation,
   type SubscriptionAuditEvent,
 } from './commercial.js';
 
@@ -44,13 +47,18 @@ type CuentaCruda = {
   email?: string;
   user_metadata?: Metadata | null;
   app_metadata?: Metadata | null;
+  updated_at?: string;
 };
+
+const listaDe = <T>(valor: unknown): T[] => (Array.isArray(valor) ? valor : []);
 
 function publicAccount(user: CuentaCruda) {
   const metadata = metadatosDeCuenta(user) as Metadata;
   const plan = entitledPlanFromMetadata(metadata);
   return {
     id: user.id,
+    // Con esto la página reconoce una respuesta que se cruzó con otra más nueva.
+    updatedAt: user.updated_at,
     email: user.email ?? '',
     name: typeof metadata.name === 'string' ? metadata.name : undefined,
     plan,
@@ -70,7 +78,7 @@ function publicAccount(user: CuentaCruda) {
     // quien miró el Radar como visitante y luego se registró tenía el recorrido
     // marcado como visto y se quedaba sin bienvenida. Ver `server/bienvenida.ts`.
     hitos: leerHitos(metadata),
-    simulations: Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations.slice(0, 50) : [],
+    simulations: listaDe<Simulation>(metadata.radar_simulations),
     alerts: readAlerts(metadata),
     deliveryHistory: readDeliveryHistory(metadata),
     subscriptionHistory: readSubscriptionAudit(metadata)
@@ -112,7 +120,9 @@ function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadat
   return enFila(userId, async () => {
     const user = await adminUser(userId);
     const antes = metadatosDeCuenta(user) as Metadata;
-    const { userMetadata, appMetadata } = separarMetadatos(antes, updater(structuredClone(antes)));
+    const despues = updater(structuredClone(antes));
+    exigirQueQuepa(antes, despues);
+    const { userMetadata, appMetadata } = separarMetadatos(antes, despues);
     if (!Object.keys({ ...userMetadata, ...appMetadata }).length) return publicAccount(user);
     const { data, error } = await supabase.auth.admin.updateUserById(userId, {
       user_metadata: userMetadata,
@@ -308,40 +318,27 @@ export async function syncAccount(userId: string, input: unknown) {
   try {
     return { ok: true as const, account: await aplicarCambios(userId, parsed.data) };
   } catch (error) {
-    if (error instanceof CuentaLlena) return { ok: false as const, error: error.message };
+    if (error instanceof CuentaLlena || error instanceof LimiteDeAlertas) return { ok: false as const, error: error.message };
     throw error;
   }
 }
 
-function aplicarCambios(userId: string, { preferences, simulationChanges, alertDraft }: z.infer<typeof AccountSyncSchema>) {
+function aplicarCambios(
+  userId: string,
+  { preferences, simulationChanges, guestSimulations, alert: alerta }: z.infer<typeof AccountSyncSchema>,
+) {
   return updateMetadata(userId, (metadata) => {
     if (preferences) metadata.radar_preferences = preferences;
     if (simulationChanges) {
-      const guardadas = Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations : [];
-      metadata.radar_simulations = cambiarSimulaciones(guardadas, simulationChanges);
-      if (Object.values(simulationChanges).some(Boolean)) exigirQueQuepa(metadata);
+      metadata.radar_simulations = cambiarSimulaciones(listaDe<Simulation>(metadata.radar_simulations), simulationChanges);
     }
-    if (alertDraft) {
-      const plan = entitledPlanFromMetadata(metadata);
-      const current = readAlerts(metadata);
-      const alertInput = RadarAlertInputSchema.parse({
-        id: alertDraft.id,
-        city: alertDraft.city,
-        budget: alertDraft.budget,
-        type: alertDraft.type,
-        frequency: alertDraft.frequency,
-        active: true,
-      });
-      const now = new Date().toISOString();
-      const primary: RadarAlert = {
-        ...current[0],
-        ...alertInput,
-        id: current[0]?.id ?? randomUUID(),
-        active: true,
-        createdAt: current[0]?.createdAt ?? now,
-        updatedAt: now,
-      };
-      metadata.radar_alerts = [primary, ...current.slice(1)].slice(0, maxAlertsForPlan(plan));
+    if (guestSimulations) {
+      metadata.radar_simulations = sumarSimulaciones(listaDe<Simulation>(metadata.radar_simulations), guestSimulations);
+    }
+    if (alerta) {
+      const guardada = readAlerts(metadata).find(({ id }) => id === alerta.id);
+      // La que se borró en otro aparato no vuelve, y la que está en pausa sigue en pausa.
+      if (guardada || !alerta.id) metadata.radar_alerts = conAlerta(metadata, { ...alerta, active: guardada?.active ?? true });
     }
     return metadata;
   });
@@ -371,21 +368,31 @@ export async function saveAlert(userId: string, input: unknown) {
 
 function guardarAlerta(userId: string, alerta: RadarAlertInput) {
   return updateMetadata(userId, (metadata) => {
-    const current = readAlerts(metadata);
-    const maximo = maxAlertsForPlan(entitledPlanFromMetadata(metadata));
-    const existing = alerta.id ? current.find((alert) => alert.id === alerta.id) : undefined;
-    if (!existing && current.length >= maximo) throw new LimiteDeAlertas(maximo);
-    const now = new Date().toISOString();
-    const next: RadarAlert = {
-      ...existing,
-      ...alerta,
-      id: existing?.id ?? randomUUID(),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    };
-    metadata.radar_alerts = [next, ...current.filter((alert) => alert.id !== next.id)];
+    metadata.radar_alerts = conAlerta(metadata, alerta);
     return metadata;
   });
+}
+
+const buscanLoMismo = (una: RadarAlertInput, otra: RadarAlertInput): boolean => (
+  una.city === otra.city && una.budget === otra.budget && isDeepStrictEqual([...una.type].sort(), [...otra.type].sort())
+);
+
+/** Las alertas de la cuenta con esa cambiada o añadida. Pedir otra vez la misma, sin decir cuál es, no crea otra. */
+function conAlerta(metadata: Metadata, alerta: RadarAlertInput): RadarAlert[] {
+  const current = readAlerts(metadata);
+  const maximo = maxAlertsForPlan(entitledPlanFromMetadata(metadata));
+  const existing = current.find((una) => (alerta.id ? una.id === alerta.id : buscanLoMismo(una, alerta)));
+  if (existing && !alerta.id && existing.active === alerta.active) return current;
+  if (!existing && current.length >= maximo) throw new LimiteDeAlertas(maximo);
+  const now = new Date().toISOString();
+  const next: RadarAlert = {
+    ...existing,
+    ...alerta,
+    id: existing?.id ?? randomUUID(),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
+  return [next, ...current.filter((alert) => alert.id !== next.id)];
 }
 
 export async function deleteAlert(userId: string, alertId: string) {

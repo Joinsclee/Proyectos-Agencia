@@ -2306,6 +2306,9 @@ body.cookies-mapas .mapa-bloqueado { display: none; }
 .sim-abrir:hover { filter: brightness(1.08); }
 .sim-borrar { border: 1px solid #e3d4ee; background: transparent; color: #6b7280; }
 .sim-borrar:hover { border-color: var(--red); color: var(--red); }
+/* Apagados mientras contesta la cuenta: que se note que ya se pulsaron. */
+.setup-primary:disabled, .setup-secondary:disabled, .setup-choice:disabled, .setup-alert-action:disabled,
+.calc-save:disabled, .sim-borrar:disabled { opacity: .6; cursor: default; transform: none; }
 .setup-chip-accion {
   border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
   font-family: inherit; min-height: 32px;

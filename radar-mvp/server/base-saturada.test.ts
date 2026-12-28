@@ -137,7 +137,7 @@ function pagina(guion: string, { servidorDice, ...alrededor }: Record<string, un
     : new Promise((_, cortar) => { if (opciones.signal?.aborted) cortar(opciones.signal.reason); }));
   const contexto: Record<string, any> = {
     $, esc: String, Number, URLSearchParams, encodeURIComponent, AbortController,
-    addEventListener() {}, localStorage: { getItem: () => null },
+    addEventListener() {}, localStorage: { getItem: () => null, removeItem() {} },
     setTimeout: (vence: () => void, ms: number) => { plazos.push(ms); vence(); },
     AbortSignal: { timeout: (ms: number) => { plazos.push(ms); return AbortSignal.abort(new DOMException('sin respuesta', 'TimeoutError')); } },
     fetch: pedir,
@@ -178,18 +178,36 @@ test('si el arriendo no llega, la calculadora sigue sin él', async () => {
   assert.deepEqual(recibido, [{ available: false, reason: 'source_unavailable', n: 0 }]);
 });
 
-test('una ficha que no llega se dice, y no se da por retirada', async () => {
-  const avisos: string[] = [];
-  const capa = { ficha: { kind: 'portal', id: FICHA.id } };
-  const { contexto, plazos } = pagina(trozo('const FICHA_QUE_NO_ESTA', 'async function abrirFicha('), {
-    favKey: (kind: string, id: string) => `${kind}:${id}`,
-    historial: { capaActual: () => capa, volver() {} },
-    showToast: (texto: string) => { avisos.push(texto); },
-  });
-  await sinColgarse(contexto.ensenarFicha(capa, contexto.pedirFicha(capa.ficha)));
+const capa = { ficha: { kind: 'portal', id: FICHA.id } };
+for (const [desde, abrir] of Object.entries({
+  'el listado': (web: Record<string, any>) => web.ensenarFicha(capa, web.pedirFicha(capa.ficha)),
+  'las simulaciones guardadas': (web: Record<string, any>) => web.abrirFichaDeSimulacion('portal', FICHA.id),
+})) {
+  test(`una ficha que no llega desde ${desde} se dice, y no se da por retirada`, async () => {
+    const avisos: string[] = [];
+    const { contexto, plazos } = pagina([
+      trozo('const FICHA_QUE_NO_ESTA', 'async function abrirFicha('),
+      trozo('async function abrirFichaDeSimulacion(', 'async function saveSimulation('),
+    ].join('\n'), {
+      favKey: (kind: string, id: string) => `${kind}:${id}`,
+      auth: { token: 'la-sesion-de-ana' },
+      historial: { abrir: () => capa, capaActual: () => capa, volver() {} },
+      showToast: (texto: string) => { avisos.push(texto); },
+    });
+    await sinColgarse(abrir(contexto));
 
-  assert.deepEqual(plazos, [PACIENCIA_MS]);
-  assert.deepEqual(avisos, ['No se pudo abrir la ficha. Inténtalo de nuevo.']);
+    assert.deepEqual(plazos, [PACIENCIA_MS]);
+    assert.deepEqual(avisos, ['No se pudo abrir la ficha. Inténtalo de nuevo.']);
+  });
+}
+
+test('un análisis con IA que no llega se dice, en vez de quedarse en «Analizando…»', async () => {
+  const caja = { innerHTML: '' };
+  const { contexto, plazos } = pagina(trozo('window.__analyzeAI', 'function gastosSection('), {});
+  await sinColgarse(contexto.__analyzeAI({ closest: () => caja }, 'banco', FICHA.id));
+
+  assert.deepEqual(plazos, [90_000], 'la IA tarda más que la base');
+  assert.match(caja.innerHTML, /No se pudo conectar con el análisis/);
 });
 
 for (const [cual, servidorDice] of Object.entries({
@@ -198,8 +216,11 @@ for (const [cual, servidorDice] of Object.entries({
 })) {
   test(`si el servidor ${cual}, los guardados no se dan por perdidos`, async () => {
     const corazones = new Set([`portal:${FICHA.id}`]);
-    const { contexto, plazos, $ } = pagina(trozo('async function loadGuardados(', 'function renderPager('), {
-      servidorDice, state: { loadSeq: 0 }, favSet: corazones, auth: { token: 'la-sesion-de-ana' },
+    const { contexto, plazos, $ } = pagina([
+      trozo('async function pedirGuardados(', 'async function leerLaCuenta('),
+      trozo('async function loadGuardados(', 'function renderPager('),
+    ].join('\n'), {
+      servidorDice, state: { loadSeq: 0 }, corazones, confirmados: [], auth: { token: 'la-sesion-de-ana' },
       setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {}, renderCards() {},
       emptyState: (_icono: string, titulo: string) => titulo, botonReintentar: () => 'Reintentar',
     });
@@ -207,7 +228,7 @@ for (const [cual, servidorDice] of Object.entries({
 
     assert.deepEqual(plazos, [PACIENCIA_MS]);
     assert.equal($('empty').innerHTML, 'No se pudo cargar');
-    assert.equal(corazones.size, 1, 'los corazones siguen como estaban');
+    assert.equal(contexto.corazones, corazones, 'los corazones siguen como estaban');
   });
 }
 

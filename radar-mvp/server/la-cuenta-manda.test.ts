@@ -1,484 +1,725 @@
 /**
- * Lo que vive en la cuenta y además se guarda en el navegador: Mi Radar, las simulaciones y la alerta.
+ * Lo guardado: los corazones, las simulaciones, Mi Radar y su alerta.
  *
- * MANDA LA CUENTA. Cada navegador le subía su copia entera al abrirse, y el que llevaba semanas sin
- * usarse deshacía lo que esa persona hubiera cambiado desde el teléfono, sin que nadie guardara nada.
- * Ahora solo sube lo que se cambió en él, y se queda apuntado hasta que llega.
+ * LO QUE SE VE GUARDADO, LO ESTÁ: en la cuenta o, si nadie ha entrado, en este dispositivo. Cada
+ * navegador llevaba su copia y se la subía a la cuenta en cuanto podía. Con dos aparatos, dos pestañas o
+ * un envío que no contestaba, una copia atrasada deshacía lo último que esa persona había cambiado.
+ *
+ * La página es la de verdad y le contesta el servidor de verdad; detrás hay una base inventada.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { AccountSyncSchema, cambiarSimulaciones, type Simulation } from './commercial.js';
+import { after, test } from 'node:test';
 import {
-  navegador, sesionDe, turno, type Contestar, type MiRadar, type Navegador, type Pestana,
+  alRadar, asentar, cerrar, crearCuenta, simulacion, type ALaVista, type Guardado,
+} from './demo/cuentas-de-prueba.js';
+import {
+  navegador, sesionDe, type Contestar, type MiRadar, type Navegador, type Pestana,
 } from './demo/navegador-de-prueba.js';
 
-interface Cuenta { preferences: MiRadar | null; simulations: Simulation[]; alerts: Array<{ city: string }> }
+after(cerrar);
 
-const simulacion = (id: string, base = 500): Simulation => ({ key: `banco:${id}`, kind: 'banco', id, base });
-const radarEn = (city: string): MiRadar => ({ complete: true, city, budget: '900', type: [] });
-const LO_DE_BETO = (): Cuenta => ({
-  preferences: radarEn('bogota'), simulations: [simulacion('9')], alerts: [{ city: 'bogota' }],
+const DESDE = '2026-12-01T10:00:00.000Z';
+const miRadar = (city: string): MiRadar => ({ complete: true, city, budget: '900', type: [] });
+const alerta = (city: string, active = true) => ({
+  id: 'alerta-1', city, budget: '900', type: [], frequency: 'weekly' as const, active, createdAt: DESDE, updatedAt: DESDE,
 });
+const LO_DE_BETO: Guardado = {
+  radar_preferences: miRadar('bogota'),
+  radar_simulations: [simulacion('9')],
+  radar_alerts: [alerta('bogota')],
+  favorites: [{ kind: 'banco', id: '9', at: DESDE }],
+};
+const NADA: ALaVista = { ciudad: undefined, simulaciones: '', alerta: null, corazones: '' };
 
-/** La cuenta en el servidor, con el esquema y la mezcla de verdad, y lo que le mandan. */
-function servidorCon(cuenta: Cuenta) {
-  const envios: string[] = [];
-  const contestar: Contestar = (url, opciones) => {
-    if (url === '/api/account/sync') {
-      envios.push(opciones!.body!);
-      const pedido = AccountSyncSchema.safeParse(JSON.parse(opciones!.body!));
-      if (!pedido.success) return Response.json({ ok: false, error: 'Datos inválidos' }, { status: 400 });
-      const { preferences, simulationChanges, alertDraft } = pedido.data;
-      if (preferences) cuenta.preferences = preferences;
-      if (simulationChanges) cuenta.simulations = cambiarSimulaciones(cuenta.simulations, simulationChanges);
-      if (alertDraft) cuenta.alerts = [alertDraft];
-    }
-    return Response.json({ ok: true, account: cuenta });
-  };
-  return { contestar, envios };
-}
-const enLaCuenta = ({ preferences, simulations, alerts }: Cuenta) => ({
-  ciudad: preferences?.city,
-  simulaciones: simulations.map(({ key, base }) => `${key} ${base}`).sort().join(),
-  alerta: alerts[0] ? `${alerts[0].city} active` : null,
-});
-
-/** Deja que termine todo lo que ya tiene respuesta. */
-const asentar = async () => { for (let i = 0; i < 25; i += 1) await turno(); };
-/** Abre el Radar y espera a la cuenta, como al cargar la página. */
-async function abrir(nav: Navegador, contestar: Contestar): Promise<Pestana> {
-  const pestana = nav.abrir('la aplicación', contestar);
-  await pestana.sincronizar();
+/** Abre el Radar y espera a que esté todo. */
+async function abrir(nav: Navegador, red: Contestar = alRadar): Promise<Pestana> {
+  const pestana = nav.abrir('la aplicación', red);
+  void pestana.cargar();
   await asentar();
   return pestana;
 }
+/** Una red que la prueba estropea y arregla. */
+function unaRed() {
+  let actual = alRadar;
+  return {
+    contestar: ((url, opciones) => actual(url, opciones)) as Contestar,
+    estropear: (como: Contestar) => { actual = como; },
+    arreglar: () => { actual = alRadar; },
+  };
+}
+const sesionCaducada: Contestar = () => Response.json({ ok: false }, { status: 401 });
+/** Una red que retiene las respuestas hasta que la prueba las suelta, en el orden que quiera. */
+function retenida() {
+  const pendientes: Array<{ url: string; soltar(): Promise<void> }> = [];
+  const contestar: Contestar = async (url, opciones) => {
+    const respuesta = await alRadar(url, opciones);
+    return new Promise((listo) => { pendientes.push({ url, soltar: () => { listo(respuesta); return asentar(); } }); });
+  };
+  return { contestar, pendientes };
+}
 
-/** El computador que Beto no abre desde hace semanas. */
-const elDeBeto = () => navegador({
-  ...sesionDe('beto'),
-  radar_dueno: 'beto',
-  radar_preferences_v1: JSON.stringify(radarEn('cali')),
+test('una copia vieja del navegador solo sirve para enseñar algo mientras contesta la cuenta', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  await abrir(nav);
+  beto.cambiarDesdeElTelefono(() => ({ radar_preferences: miRadar('cali'), radar_simulations: [], radar_alerts: [] }));
+  const [enLaCuenta, escrituras] = [beto.tiene(), beto.escrituras()];
+
+  const p = nav.abrir('la aplicación', alRadar);
+  assert.deepEqual([p.aLaVista().ciudad, p.aLaVista().simulaciones], ['bogota', 'banco:9 500']);
+  void p.cargar();
+  await asentar();
+
+  assert.deepEqual(p.aLaVista(), enLaCuenta);
+  assert.deepEqual([beto.tiene(), beto.escrituras()], [enLaCuenta, escrituras], 'abrir el Radar no cambia nada');
+  assert.equal(nav.abrir('la aplicación').aLaVista().ciudad, 'cali', 'y la próxima vez, ya de entrada');
+});
+
+/** Lo que dejaba la versión anterior. No dice de quién es. */
+const DE_ANTES = {
+  radar_guest_favorites_v1: '[{"kind":"banco","id":"1","property":{}}]',
+  radar_preferences_v1: JSON.stringify(miRadar('cali')),
   radar_simulations_v1: JSON.stringify([simulacion('1')]),
-  radar_alert_v1: JSON.stringify({ status: 'active', city: 'cali' }),
+  radar_alert_v1: '{"status":"draft","city":"cali","budget":"900","type":[],"frequency":"weekly"}',
+};
+test('lo que dejó la versión anterior ni se enseña ni llega a ninguna cuenta: puede ser de otra persona', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const enLaCuenta = beto.tiene();
+  const [sinEntrar, conSesion] = [navegador(DE_ANTES), navegador({ ...DE_ANTES, ...sesionDe(beto.id) })];
+
+  assert.deepEqual((await abrir(sinEntrar)).aLaVista(), NADA);
+  assert.deepEqual(sinEntrar.guardado(), {});
+
+  assert.deepEqual((await abrir(conSesion)).aLaVista(), enLaCuenta);
+  assert.deepEqual([beto.tiene(), beto.escrituras()], [enLaCuenta, 0]);
 });
 
-test('abrir un navegador con una copia vieja no cambia nada de la cuenta, y enseña lo que hay en ella', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar, envios } = servidorCon(cuenta);
-  const nav = elDeBeto();
-
-  const p = await abrir(nav, contestar);
-
-  assert.deepEqual(cuenta, LO_DE_BETO());
-  assert.deepEqual(envios, []);
-  assert.deepEqual(p.aLaVista(), enLaCuenta(cuenta));
-  assert.deepEqual(nav.abrir('la aplicación').aLaVista(), enLaCuenta(cuenta), 'y la próxima vez, ya de entrada');
-});
-
-test('la alerta que se borró en Mi cuenta deja de salir como activa', async () => {
-  const p = await abrir(elDeBeto(), servidorCon({ ...LO_DE_BETO(), alerts: [] }).contestar);
-
-  assert.equal(p.aLaVista().alerta, null);
-});
-
-/** Lo que Beto puede cambiar aquí, y cómo queda su cuenta. */
-const CAMBIOS: Record<string, { hacer(p: Pestana): unknown; queda: Partial<ReturnType<typeof enLaCuenta>> }> = {
+interface Cambio {
+  hacer(p: Pestana): unknown;
+  /** Lo que cambia en la cuenta. */
+  queda: Partial<ALaVista>;
+  /** Lo que tenía antes, si no vale lo de siempre. */
+  antes?: Guardado;
+}
+const CAMBIOS: Record<string, Cambio> = {
   'guarda una simulación': { hacer: (p) => p.guardarSimulacion('5', 700), queda: { simulaciones: 'banco:5 700,banco:9 500' } },
   'cambia la que tenía': { hacer: (p) => p.guardarSimulacion('9', 800), queda: { simulaciones: 'banco:9 800' } },
   'borra la última que le quedaba': { hacer: (p) => p.borrarSimulacion('banco:9'), queda: { simulaciones: '' } },
   'vuelve a personalizar su Radar': {
-    hacer: (p) => p.personalizar({ city: 'medellin', budget: '300', type: ['house'] }),
-    queda: { ciudad: 'medellin', alerta: 'medellin active' },
+    hacer: (p) => { void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] }); },
+    queda: { ciudad: 'medellin', alerta: 'medellin activa' },
+  },
+  'activa la alerta': {
+    hacer: (p) => { void p.activarAlerta(); }, queda: { alerta: 'bogota activa' }, antes: { ...LO_DE_BETO, radar_alerts: [] },
+  },
+  'guarda un inmueble': { hacer: (p) => { void p.corazon('banco', '5'); }, queda: { corazones: 'banco:5,banco:9' } },
+  'quita un inmueble': { hacer: (p) => { void p.corazon('banco', '9'); }, queda: { corazones: '' } },
+};
+/** Por qué un cambio puede no saberse guardado. */
+const TROPIEZOS: Record<string, Contestar> = {
+  'no hay red': () => { throw new TypeError('Failed to fetch'); },
+  'el servidor no puede': () => new Response('<html>', { status: 502 }),
+  'nadie contesta': () => new Promise(() => {}),
+  'la respuesta se pierde cuando ya estaba hecho': async (url, opciones) => {
+    await alRadar(url, opciones);
+    throw new TypeError('Failed to fetch');
   },
 };
-for (const [que, { hacer, queda }] of Object.entries(CAMBIOS)) {
-  const deseada = { ...enLaCuenta(LO_DE_BETO()), ...queda };
-  /** Lo mismo, con lo que guardó entre tanto desde el teléfono. */
-  const conLoDelTelefono = {
-    ...deseada, simulaciones: [...deseada.simulaciones.split(',').filter(Boolean), 'banco:7 500'].sort().join(),
-  };
+const y = (lista: string, otra: string): string => [...lista.split(',').filter(Boolean), otra].sort().join();
+for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS)) {
+  test(`si ${que}, queda en la cuenta y se ve`, async () => {
+    const beto = crearCuenta(antes);
+    const deseado = { ...beto.tiene(), ...queda };
+    const p = await abrir(navegador(sesionDe(beto.id)));
 
-  test(`si ${que}, llega a la cuenta`, async () => {
-    const cuenta = LO_DE_BETO();
-    const p = await abrir(elDeBeto(), servidorCon(cuenta).contestar);
-
-    await hacer(p);
+    hacer(p);
     await asentar();
 
-    assert.deepEqual(enLaCuenta(cuenta), deseada);
-    assert.deepEqual(p.aLaVista(), deseada);
+    assert.deepEqual(beto.tiene(), deseado);
+    assert.deepEqual(p.aLaVista(), deseado);
   });
 
-  test(`si ${que} y no hay red, se ve aquí y llega al volver a abrir el Radar`, async () => {
-    const cuenta = LO_DE_BETO();
-    const { contestar } = servidorCon(cuenta);
-    const nav = elDeBeto();
-    let hayRed = true;
-    const red: Contestar = (url, opciones) => {
-      if (!hayRed) throw new TypeError('Failed to fetch');
-      return contestar(url, opciones);
-    };
-    const p = await abrir(nav, red);
+  for (const [porque, tropiezo] of Object.entries(TROPIEZOS)) {
+    test(`si ${que} y ${porque}, se dice, no se da por hecho y se puede repetir`, async () => {
+      const beto = crearCuenta(antes);
+      const alAbrir = beto.tiene();
+      const red = unaRed();
+      const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
 
-    hayRed = false;
-    await hacer(p);
+      red.estropear(tropiezo);
+      hacer(p);
+      await asentar();
+      p.pasan(60_000);
+      await asentar();
+      assert.deepEqual(p.avisos, ['No se pudo guardar el cambio. Inténtalo de nuevo.']);
+      assert.deepEqual(p.aLaVista(), alAbrir);
+
+      red.arreglar();
+      beto.cambiarDesdeElTelefono(({ radar_simulations = [], favorites = [] }) => ({
+        radar_simulations: [...radar_simulations, simulacion('7')], favorites: [...favorites, { kind: 'portal', id: '7', at: DESDE }],
+      }));
+      hacer(p);
+      await asentar();
+      const deseado = { ...alAbrir, ...queda };
+      assert.deepEqual(beto.tiene(), {
+        ...deseado, simulaciones: y(deseado.simulaciones, 'banco:7 500'), corazones: y(deseado.corazones, 'portal:7'),
+      }, 'sin deshacer lo que se guardó entre tanto desde el teléfono');
+      assert.equal(p.avisos.filter((aviso) => /No se pudo/.test(aviso)).length, 1);
+    });
+  }
+
+  test(`si ${que} con la sesión caducada, se dice, y no queda nada suyo a la vista ni en el navegador`, async () => {
+    const beto = crearCuenta(antes);
+    const enLaCuenta = beto.tiene();
+    const red = unaRed();
+    const nav = navegador(sesionDe(beto.id));
+    const p = await abrir(nav, red.contestar);
+
+    red.estropear(sesionCaducada);
+    hacer(p);
     await asentar();
-    assert.deepEqual(enLaCuenta(cuenta), enLaCuenta(LO_DE_BETO()));
-    const { ciudad, simulaciones } = p.aLaVista();
-    assert.deepEqual({ ciudad, simulaciones }, { ciudad: deseada.ciudad, simulaciones: deseada.simulaciones });
 
-    cuenta.simulations = [...cuenta.simulations, simulacion('7')];
-    hayRed = true;
-    const otraVez = await abrir(nav, red);
-
-    assert.deepEqual(enLaCuenta(cuenta), conLoDelTelefono);
-    assert.deepEqual(otraVez.aLaVista(), conLoDelTelefono);
-  });
-
-  test(`si ${que} con la sesión caducada, llega al volver a entrar`, async () => {
-    const cuenta = LO_DE_BETO();
-    const { contestar } = servidorCon(cuenta);
-    const nav = elDeBeto();
-    let caducada = false;
-    const red: Contestar = (url, opciones) => (caducada ? Response.json({ ok: false }, { status: 401 }) : contestar(url, opciones));
-    const p = await abrir(nav, red);
-    caducada = true;
-    await p.pedir('/api/account');
-    assert.equal(nav.guardado().radar_token, undefined);
-
-    await hacer(p);
-    await asentar();
-    cuenta.simulations = [...cuenta.simulations, simulacion('7')];
-    caducada = false;
-    nav.guardar(sesionDe('beto', 2));
-    await abrir(nav, red);
-
-    assert.deepEqual(enLaCuenta(cuenta), conLoDelTelefono);
+    assert.deepEqual(p.avisos, ['Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.']);
+    assert.deepEqual([p.aLaVista(), p.tarjeta(), p.lista()], [NADA, '', '']);
+    assert.match(p.barra(), /Ingresar/);
+    assert.deepEqual(nav.guardado(), { radar_cuenta_v1: JSON.stringify({ de: beto.id }) });
+    assert.deepEqual(beto.tiene(), enLaCuenta);
   });
 }
 
-test('lo que se guarda sin sesión donde ya entró su dueño también le llega', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const nav = elDeBeto();
-  ['radar_token', 'radar_refresh'].forEach((clave) => nav.otraPestana.removeItem(clave));
-  nav.abrir('la aplicación').guardarSimulacion('5', 700);
-
-  nav.guardar(sesionDe('beto', 2));
-  await abrir(nav, contestar);
-
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700,banco:9 500');
-});
-
-test('activar la alerta la deja en la cuenta, y si no llega se dice', async () => {
-  const cuenta = { ...LO_DE_BETO(), alerts: [] };
-  const { contestar } = servidorCon(cuenta);
-  let falla = true;
-  const red: Contestar = (url, opciones) => (
-    falla && url === '/api/account/sync' ? new Response('<html>', { status: 502 }) : contestar(url, opciones)
-  );
-  const p = await abrir(elDeBeto(), red);
-
-  await p.activarAlerta();
-  assert.equal(p.aLaVista().alerta, 'bogota draft');
-  // Ya tiene la sesión iniciada: pedirle que entre no arregla nada.
-  assert.doesNotMatch(`${p.avisos.at(-1)} ${p.tarjeta()}`, /inicia sesión/i);
-  assert.match(p.avisos.at(-1)!, /todavía no/i);
-
-  falla = false;
-  await p.activarAlerta();
-  assert.deepEqual(enLaCuenta(cuenta), p.aLaVista());
-  assert.match(p.avisos.at(-1)!, /guardada en tu cuenta/i);
-  assert.match(p.tarjeta(), /Alerta activa/);
-});
-
-test('dos cambios seguidos llegan en su orden, y ninguno se ve deshecho mientras tanto', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const enEspera: Array<() => void> = [];
-  const p = await abrir(elDeBeto(), (url, opciones) => (url === '/api/account/sync'
-    ? new Promise((listo) => { enEspera.push(() => listo(contestar(url, opciones))); })
-    : contestar(url, opciones)));
-
-  p.guardarSimulacion('5', 600);
-  await asentar();
-  p.guardarSimulacion('5', 700);
-  p.borrarSimulacion('banco:9');
-  await asentar();
-  assert.equal(enEspera.length, 1, 'el segundo espera a que llegue el primero');
-
-  enEspera.shift()!();
-  await asentar();
-  assert.equal(p.aLaVista().simulaciones, 'banco:5 700', 'la respuesta del primero no trae todavía lo demás');
-
-  while (enEspera.length) { enEspera.shift()!(); await asentar(); }
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700');
-});
-
-test('un envío que se queda a medias no deja esperando para siempre a los que vienen detrás', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  let sePierde = false;
-  const p = await abrir(elDeBeto(), (url, opciones) => (sePierde ? new Promise(() => {}) : contestar(url, opciones)));
-  sePierde = true;
-  p.guardarSimulacion('5', 700);
-  await asentar();
-  sePierde = false;
-  p.guardarSimulacion('6', 100);
-  await asentar();
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:9 500');
-
-  p.pasan(60_000);
-  await asentar();
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700,banco:6 100,banco:9 500');
-});
-
-test('al terminar de personalizar se ve hecho y sube a la cuenta sin esperar al listado', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const p = await abrir(elDeBeto(), (url, opciones) => (url === '/api/portal' ? new Promise(() => {}) : contestar(url, opciones)));
-
-  void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
-  await asentar();
-
-  assert.match(p.avisos.join(), /quedó personalizado/);
-  assert.match(p.tarjeta(), /medellin/i);
-  assert.equal(enLaCuenta(cuenta).ciudad, 'medellin');
-});
-
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const nav = elDeBeto();
-  const [vieja, otra] = [await abrir(nav, contestar), await abrir(nav, contestar)];
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  const [vieja, otra] = [await abrir(nav), await abrir(nav)];
 
   otra.borrarSimulacion('banco:9');
-  await otra.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
+  void otra.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
   await asentar();
   vieja.guardarSimulacion('5', 700);
   await asentar();
 
-  assert.deepEqual(enLaCuenta(cuenta), { ciudad: 'medellin', simulaciones: 'banco:5 700', alerta: 'medellin active' });
-  assert.deepEqual(vieja.aLaVista(), enLaCuenta(cuenta));
+  const enLaCuenta = { ...beto.tiene(), ciudad: 'medellin', simulaciones: 'banco:5 700', alerta: 'medellin activa' };
+  assert.deepEqual(beto.tiene(), enLaCuenta);
+  assert.deepEqual(vieja.aLaVista(), enLaCuenta);
+});
+
+test('dos respuestas que se cruzan dejan lo último, en la página y en el navegador', async () => {
+  for (const pestanas of ['la misma pestaña', 'dos pestañas']) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const nav = navegador(sesionDe(beto.id));
+    const { contestar, pendientes } = retenida();
+    const red = unaRed();
+    const una = await abrir(nav, red.contestar);
+    const otra = pestanas === 'dos pestañas' ? await abrir(nav, red.contestar) : una;
+    red.estropear(contestar);
+
+    una.guardarSimulacion('5', 700);
+    await asentar();
+    otra.borrarSimulacion('banco:9');
+    await asentar();
+    await pendientes[1]!.soltar();
+    await pendientes[0]!.soltar();
+
+    assert.equal(beto.tiene().simulaciones, 'banco:5 700');
+    assert.deepEqual(otra.aLaVista(), beto.tiene(), pestanas);
+    assert.deepEqual(nav.abrir('la aplicación').aLaVista().simulaciones, 'banco:5 700', 'ni la próxima vez');
+  }
+});
+
+test('la alerta que se borró en otro aparato no vuelve por cambiar Mi Radar, y la que está en pausa sigue en pausa', async () => {
+  for (const [desdeElTelefono, queda] of [[[], null], [[alerta('bogota', false)], 'medellin en pausa']] as const) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const p = await abrir(navegador(sesionDe(beto.id)));
+    assert.match(p.tarjeta(), /Alerta activa/);
+    beto.cambiarDesdeElTelefono(() => ({ radar_alerts: [...desdeElTelefono] }));
+
+    void p.personalizar({ city: 'medellin', budget: '300', type: [] });
+    await asentar();
+
+    assert.deepEqual([beto.tiene().alerta, p.aLaVista().alerta], [queda, queda]);
+    assert.match(p.tarjeta(), queda ? /Alerta en pausa/ : /Activar seguimiento/);
+    assert.doesNotMatch(p.tarjeta(), /Alerta activa/);
+  }
+});
+
+test('con el navegador lleno lo que se guarda llega igual a la cuenta', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador({ ...sesionDe(beto.id), radar_onboarding_v1: '1' });
+  nav.llenar();
+  const p = await abrir(nav);
+  assert.deepEqual(p.aLaVista(), beto.tiene());
+
+  p.guardarSimulacion('5', 700);
+  await asentar();
+
+  assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 500');
+  assert.deepEqual(p.aLaVista(), beto.tiene());
+});
+
+test('si en el navegador ya no cabe la cuenta, no se queda dentro la de otro día', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  const p = await abrir(nav);
+  nav.llenar();
+
+  p.guardarSimulacion('5', 700);
+  await asentar();
+
+  assert.deepEqual(nav.abrir('la aplicación').aLaVista(), NADA);
+});
+
+test('lo que no cabe en la cuenta se rechaza diciendo cómo hacer sitio', async () => {
+  const favorites = Array.from({ length: 300 }, (_, n) => ({ kind: 'portal', id: `${n}-4444-4444-8444-444444444444`, at: DESDE }));
+  const beto = crearCuenta({ ...LO_DE_BETO, favorites });
+  const p = await abrir(navegador(sesionDe(beto.id)));
+  const antes = p.aLaVista();
+
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  void p.corazon('banco', '5');
+  await asentar();
+
+  const llena = 'Tu cuenta está llena. Quita algún guardado o alguna simulación para añadir más.';
+  assert.deepEqual(p.avisos, [llena, llena]);
+  assert.deepEqual(p.aLaVista(), antes);
+});
+
+// ---------- Sin haber entrado ----------
+
+test('las simulaciones de quien no ha entrado se quedan en este dispositivo, también las de otra pestaña', async () => {
+  const nav = navegador({});
+  const [una, otra] = [await abrir(nav), await abrir(nav)];
+
+  una.guardarSimulacion('1', 100);
+  otra.guardarSimulacion('2', 200);
+  await asentar();
+  una.guardarSimulacion('3', 300);
+  await asentar();
+
+  const todas = 'banco:1 100,banco:2 200,banco:3 300';
+  assert.equal(una.aLaVista().simulaciones, todas);
+  assert.equal((await abrir(nav)).aLaVista().simulaciones, todas);
+  assert.equal(una.avisos.at(-1), 'Simulación guardada en este dispositivo.');
+});
+
+test('sin haber entrado y con el navegador lleno, se dice que no cabe', async () => {
+  const nav = navegador({ radar_onboarding_v1: '1' });
+  const p = await abrir(nav);
+  nav.llenar();
+
+  p.guardarSimulacion('1', 100);
+  await asentar();
+
+  assert.deepEqual(p.avisos, ['No se pudo guardar en este dispositivo: no queda espacio en el navegador.']);
+  assert.equal(p.aLaVista().simulaciones, '');
+});
+
+/** Un navegador donde alguien guardó estas dos sin haber entrado. */
+async function conDosSimulaciones(): Promise<Navegador> {
+  const nav = navegador({});
+  const p = await abrir(nav);
+  p.guardarSimulacion('9', 100);
+  p.guardarSimulacion('1', 100);
+  await asentar();
+  return nav;
+}
+
+test('al entrar, las de este dispositivo pasan a la cuenta y no le cambian nada', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = await conDosSimulaciones();
+
+  nav.guardar(sesionDe(beto.id));
+  const p = await abrir(nav);
+
+  assert.equal(beto.tiene().simulaciones, 'banco:1 100,banco:9 500', 'si chocan, manda la cuenta');
+  assert.deepEqual(p.aLaVista(), beto.tiene());
+  assert.deepEqual(p.avisos, ['Las simulaciones que guardaste en este dispositivo ya están en tu cuenta.']);
+  const escrituras = beto.escrituras();
+  assert.deepEqual((await abrir(nav)).avisos, []);
+  assert.equal(beto.escrituras(), escrituras, 'y solo pasan una vez');
+});
+
+test('si no se pudieron pasar se dice, siguen aquí, y pasan la próxima vez sin deshacer lo que cambió entre tanto', async () => {
+  for (const [porque, tropiezo] of Object.entries(TROPIEZOS)) {
+    const beto = crearCuenta({ ...LO_DE_BETO, radar_simulations: [] });
+    const nav = await conDosSimulaciones();
+    nav.guardar(sesionDe(beto.id));
+    const p = await abrir(nav, (url, opciones) => (url === '/api/account/sync' ? tropiezo : alRadar)(url, opciones));
+    assert.equal(p.aLaVista().ciudad, 'bogota', 'la cuenta se ve sin esperarlas');
+    p.pasan(60_000);
+    await asentar();
+    assert.deepEqual(p.avisos, ['No pudimos pasar a tu cuenta las simulaciones de este dispositivo. Lo intentaremos la próxima vez.'], porque);
+
+    beto.cambiarDesdeElTelefono(({ radar_simulations = [] }) => ({
+      radar_simulations: [...radar_simulations.filter(({ id }) => id !== '1'), simulacion('1', 777)],
+    }));
+    await abrir(nav);
+
+    assert.equal(beto.tiene().simulaciones, 'banco:1 777,banco:9 100', porque);
+  }
+});
+
+test('una que ya pasó sin que se supiera no vuelve después de borrarla', async () => {
+  const beto = crearCuenta({});
+  const nav = await conDosSimulaciones();
+  nav.guardar(sesionDe(beto.id));
+  const red = unaRed();
+  red.estropear((url, opciones) => (url === '/api/account/sync' ? TROPIEZOS['la respuesta se pierde cuando ya estaba hecho']! : alRadar)(url, opciones));
+  const p = await abrir(nav, red.contestar);
+  red.arreglar();
+
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  p.borrarSimulacion('banco:1');
+  await asentar();
+  await abrir(nav);
+
+  assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 100');
+});
+
+test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y no de quien entre después', async () => {
+  for (const quienEntra of ['su dueño', 'otra persona']) {
+    const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
+    const nav = navegador(sesionDe(ana.id));
+    const red = unaRed();
+    const p = await abrir(nav, red.contestar);
+    red.estropear(sesionCaducada);
+    await p.pedir('/api/account');
+    p.guardarSimulacion('5', 700);
+    await asentar();
+    assert.equal(p.aLaVista().simulaciones, 'banco:5 700');
+
+    nav.guardar(sesionDe(quienEntra === 'su dueño' ? ana.id : beto.id, 2));
+    await abrir(nav);
+
+    assert.equal(ana.tiene().simulaciones, quienEntra === 'su dueño' ? 'banco:5 700' : '');
+    assert.equal(beto.tiene().simulaciones, 'banco:9 500');
+  }
+});
+
+// ---------- Quién está delante ----------
+
+test('la copia de una persona no se le enseña a la siguiente ni un momento', async () => {
+  const [ana, beto] = [crearCuenta({ radar_preferences: miRadar('cali'), radar_simulations: [simulacion('1')] }), crearCuenta({})];
+  const nav = navegador(sesionDe(ana.id));
+  await abrir(nav);
+
+  nav.guardar(sesionDe(beto.id));
+  const p = nav.abrir('la aplicación', alRadar);
+
+  assert.deepEqual(p.aLaVista(), NADA);
+  void p.cargar();
+  await asentar();
+  assert.deepEqual(beto.tiene(), NADA);
 });
 
 test('si la cuenta contesta cuando ya no hay nadie, o hay otra persona, no deja aquí nada de su dueño', async () => {
-  for (const quienSigue of ['nadie', 'ana']) {
-    const { contestar } = servidorCon(LO_DE_BETO());
-    const nav = navegador(sesionDe('beto'));
-    let soltar = () => {};
-    const p = nav.abrir('la aplicación', (url, opciones) => (url.startsWith('/api/account')
-      ? new Promise((listo) => { soltar = () => listo(contestar(url, opciones)); })
-      : contestar(url, opciones)));
-    p.sincronizar().catch(() => { /* la página se está yendo */ });
+  for (const quienSigue of ['nadie', 'otra persona']) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const nav = navegador(sesionDe(beto.id));
+    const { contestar, pendientes } = retenida();
+    const red = unaRed();
+    const p = await abrir(nav, red.contestar);
+    red.estropear(contestar);
+    p.guardarSimulacion('5', 700);
     await asentar();
 
     if (quienSigue === 'nadie') p.salir();
-    else { nav.guardar(sesionDe(quienSigue)); nav.abrir('la aplicación'); }
+    else { nav.guardar(sesionDe('ana')); nav.abrir('la aplicación'); }
     const antes = nav.guardado();
-    soltar();
-    await asentar();
+    await pendientes[0]!.soltar();
 
     assert.deepEqual(nav.guardado(), antes, `sigue ${quienSigue}`);
   }
 });
 
-test('lo que la cuenta no admite se dice, y no deja atascado lo que venga detrás', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const nav = elDeBeto();
-  const p = await abrir(nav, contestar);
-  await p.personalizar({ city: 'medellin', budget: '300', type: ['un tipo que ya no existe'] });
-  await asentar();
-  assert.match(p.avisos.at(-1)!, /no se pudo guardar/i);
-  assert.equal(p.aLaVista().ciudad, 'bogota', 'se vuelve a ver lo que hay en la cuenta');
+test('lo que se pulse en una pestaña que quedó de otra persona no es de quien venga después', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const enLaCuenta = beto.tiene();
+  for (const loQuePaso of ['entró Beto', 'cerró la sesión en otra pestaña']) {
+    const ana = crearCuenta({});
+    const nav = navegador(sesionDe(ana.id));
+    const [deAna, otra] = [await abrir(nav), await abrir(nav)];
+    if (loQuePaso === 'entró Beto') nav.guardar(sesionDe(beto.id));
+    else otra.salir();
+    const antes = nav.guardado();
 
-  p.guardarSimulacion('5', 700);
-  await asentar();
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700,banco:9 500');
+    deAna.guardarSimulacion('5', 700); // Se está volviendo a cargar, pero todavía responde.
+    void deAna.corazon('banco', '5');
+    await asentar();
+
+    assert.ok(deAna.recargas() > 0);
+    assert.deepEqual(nav.guardado(), antes, loQuePaso);
+    assert.deepEqual([beto.tiene(), ana.tiene()], [enLaCuenta, NADA], loQuePaso);
+  }
 });
 
-test('lo que la cuenta no admite no se lleva por delante lo demás que estaba por subir', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  let hayRed = true;
-  const p = await abrir(elDeBeto(), (url, opciones) => {
-    if (!hayRed) throw new TypeError('Failed to fetch');
-    return contestar(url, opciones);
-  });
-  hayRed = false;
+test('«Cerrar sesión» en una pestaña que quedó de otra persona no borra lo de quien entró después', async () => {
+  const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
+  const nav = navegador(sesionDe(ana.id));
+  const deAna = await abrir(nav);
+  nav.guardar(sesionDe(beto.id));
+  await abrir(nav);
+  const antes = nav.guardado();
+
+  deAna.salir();
+
+  assert.deepEqual(nav.guardado(), antes);
+});
+
+test('en la demo, donde la sesión no dice de quién es, también se guarda y se recuerda', async () => {
+  const ana = crearCuenta(LO_DE_BETO);
+  const nav = navegador({ radar_token: 'demo-radar-crece:ana', radar_refresh: 'demo-radar-crece:ana' });
+  const comoAna: Contestar = (url, opciones) => (
+    alRadar(url, { ...opciones, headers: { ...opciones?.headers, Authorization: `Bearer ${sesionDe(ana.id).radar_token}` } })
+  );
+  const p = await abrir(nav, comoAna);
+
   p.guardarSimulacion('5', 700);
-  await p.personalizar({ city: 'medellin', budget: '300', type: ['un tipo que ya no existe'] });
-  p.borrarSimulacion('banco:9');
   await asentar();
 
-  hayRed = true;
-  p.guardarSimulacion('6', 100);
+  assert.equal(ana.tiene().simulaciones, 'banco:5 700,banco:9 500');
+  assert.equal(nav.abrir('la aplicación').aLaVista().simulaciones, 'banco:5 700,banco:9 500');
+});
+
+// ---------- Los corazones ----------
+
+test('un corazón que se toca mientras llega la lista se queda como se tocó', async () => {
+  for (const loPrimero of ['la lista', 'el corazón']) {
+    const beto = crearCuenta(LO_DE_BETO);
+    const { contestar, pendientes } = retenida();
+    const p = navegador(sesionDe(beto.id)).abrir('la aplicación', contestar);
+    void p.cargar();
+    await asentar();
+    void p.corazon('banco', '5');
+    await asentar();
+    assert.deepEqual(pendientes.map(({ url }) => url), ['/api/favorites', '/api/favorites/toggle']);
+
+    const [lista, corazon] = pendientes;
+    await (loPrimero === 'la lista' ? lista! : corazon!).soltar();
+    assert.match(p.aLaVista().corazones, /banco:5/);
+    await (loPrimero === 'la lista' ? corazon! : lista!).soltar();
+
+    assert.equal(p.aLaVista().corazones, 'banco:5,banco:9', `llega antes ${loPrimero}`);
+    assert.equal(beto.tiene().corazones, 'banco:5,banco:9');
+  }
+});
+
+test('si se arrepiente antes de que conteste, queda lo último que quiso', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(contestar);
+
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '5');
+  await asentar();
+  assert.equal(p.aLaVista().corazones, 'banco:9');
+  assert.equal(pendientes.length, 1, 'el segundo espera: a la vez podrían llegar cambiados');
+  await pendientes[0]!.soltar();
+  assert.equal(p.aLaVista().corazones, 'banco:9', 'ni se enciende un momento');
+  await pendientes[1]!.soltar();
+
+  assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones, p.avisos], ['banco:9', 'banco:9', []]);
+});
+
+test('quitar un corazón que ya se quitó en otro aparato no lo vuelve a poner', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const p = await abrir(navegador(sesionDe(beto.id)));
+  beto.cambiarDesdeElTelefono(() => ({ favorites: [] }));
+
+  await p.corazon('banco', '9');
+
+  assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones], ['', '']);
+});
+
+// ---------- La calculadora y la lista ----------
+
+test('la calculadora solo dice «guardada» de los números que lo están', async () => {
+  const beto = crearCuenta({});
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(contestar);
+  const calc = p.calculadora('5');
+  calc.escribir(700);
+  assert.equal(calc.boton(), 'Guardar simulación');
+
+  calc.guardar();
+  calc.guardar();
+  await asentar();
+  assert.deepEqual([calc.boton(), calc.estado(), p.avisos], ['Guardando…', '', []]);
+  calc.escribir(800);
+  assert.equal(calc.boton(), 'Guardando…');
+  assert.equal(pendientes.length, 1, 'el segundo toque no manda otra');
+  await pendientes[0]!.soltar();
+  assert.equal(calc.boton(), 'Actualizar simulación', 'los números cambiaron por el camino');
+  assert.deepEqual(p.avisos, ['Simulación guardada en tu cuenta.']);
+
+  calc.escribir(700);
+  assert.equal(calc.boton(), 'Simulación guardada ✓');
+  assert.match(calc.estado(), /en tu cuenta/);
+  calc.escribirArriendo(3);
+  assert.equal(calc.boton(), 'Actualizar simulación');
+});
+
+test('si no se pudo guardar, la calculadora vuelve a ofrecerlo', async () => {
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(crearCuenta({}).id)), red.contestar);
+  red.estropear(TROPIEZOS['no hay red']!);
+  const calc = p.calculadora('5');
+  calc.escribir(700);
+
+  calc.guardar();
   await asentar();
 
-  assert.match(p.avisos.at(-1)!, /no se pudo guardar/i);
-  assert.deepEqual(enLaCuenta(cuenta), { ...enLaCuenta(LO_DE_BETO()), simulaciones: 'banco:5 700,banco:6 100' });
-  assert.deepEqual(p.aLaVista(), enLaCuenta(cuenta));
+  assert.deepEqual([calc.boton(), calc.estado()], ['Guardar simulación', '']);
+});
+
+test('la lista dice cuál se está borrando, y no se repinta encima de lo que se haya abierto después', async () => {
+  const beto = crearCuenta({ radar_simulations: [simulacion('1'), simulacion('2')] });
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(contestar);
+
+  p.borrarSimulacion('banco:1');
+  p.borrarSimulacion('banco:1');
+  p.borrarSimulacion('banco:2');
+  await asentar();
+  assert.equal(p.lista().match(/Borrando…/g)?.length, 2);
+  assert.equal(pendientes.length, 2, 'el segundo toque no manda otra');
+  await pendientes[0]!.soltar();
+  assert.equal(p.lista().match(/Borrando…/g)?.length, 1, 'la otra sigue en camino');
+
+  p.cerrarVentana();
+  await pendientes[1]!.soltar();
+  assert.equal(p.lista(), '');
+  p.abrirLista();
+  assert.match(p.lista(), /Todavía no has guardado ninguna/);
+});
+
+// ---------- Mi Radar ----------
+
+test('mientras se guarda, Mi Radar lo dice y no se puede pulsar dos veces', async () => {
+  const beto = crearCuenta({ ...LO_DE_BETO, radar_alerts: [] });
+  const { contestar, pendientes } = retenida();
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(contestar);
+
+  void p.activarAlerta();
+  assert.match(p.tarjeta(), /Activando…/);
+  void p.activarAlerta();
+  await asentar();
+  assert.equal(pendientes.length, 1);
+  await pendientes[0]!.soltar();
+  assert.match(p.tarjeta(), /Alerta activa.*Administrar/);
+  assert.deepEqual(p.avisos, ['Alerta semanal guardada en tu cuenta.']);
+
+  void p.personalizar({ city: 'medellin', budget: '300', type: [] });
+  assert.match(p.tarjeta(), /Guardando…/);
+  void p.guardarMiRadar();
+  p.dejarDePersonalizar();
+  await asentar();
+  assert.equal(pendientes.length, 2);
+  await pendientes[1]!.soltar();
+  assert.match(p.tarjeta(), /medellin/);
+  assert.deepEqual(p.avisos.slice(1), ['Tu Radar quedó guardado en tu cuenta.']);
+});
+
+test('Mi Radar se aplica al quedar guardado, y solo si se sigue en Portales', async () => {
+  for (const [seccion, busquedas] of [['portal', 1], ['bancos', 0]] as const) {
+    const { contestar, pendientes } = retenida();
+    const red = unaRed();
+    const p = await abrir(navegador(sesionDe(crearCuenta({}).id)), red.contestar);
+    red.estropear(contestar);
+
+    void p.personalizar({ city: 'medellin', budget: '300', type: [] });
+    p.irA(seccion);
+    await asentar();
+    assert.equal(p.busquedas(), 0);
+    await pendientes[0]!.soltar();
+
+    assert.equal(p.busquedas(), busquedas, seccion);
+  }
+});
+
+test('si Mi Radar no se pudo guardar, sigue abierto con lo elegido', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(TROPIEZOS['el servidor no puede']!);
+
+  void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
+  await asentar();
+  assert.match(p.tarjeta(), /Paso 3 de 3.*Guardar y ver resultados/);
+  assert.equal(p.busquedas(), 0);
+
+  red.arreglar();
+  void p.guardarMiRadar();
+  await asentar();
+  assert.deepEqual([beto.tiene().ciudad, p.aLaVista().ciudad], ['medellin', 'medellin']);
 });
 
 test('la cuenta que llega con «Personalizar» abierto no lo vuelve a pintar', async () => {
-  const p = elDeBeto().abrir('la aplicación', servidorCon(LO_DE_BETO()).contestar);
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  await abrir(nav);
+  beto.cambiarDesdeElTelefono(() => ({ radar_preferences: miRadar('cali') }));
+  const { contestar, pendientes } = retenida();
+  const p = nav.abrir('la aplicación', contestar);
+  p.pintarMiRadar();
+  void p.cargar();
+  await asentar();
   p.empezarAPersonalizar();
   const antes = p.pintadas();
 
-  await p.cargar();
-  await asentar();
+  while (pendientes.length) await pendientes.shift()!.soltar();
   assert.equal(p.pintadas(), antes, 'se perdería el foco de lo que se está eligiendo');
 
   p.dejarDePersonalizar();
-  assert.match(p.tarjeta(), /bogota/i, 'al cerrarlo se ve lo que trajo la cuenta');
+  assert.match(p.tarjeta(), /cali/, 'al cerrarlo se ve lo que trajo la cuenta');
 });
 
-test('la bienvenida sale una vez, también si lo que había que subir no llega', async () => {
-  for (const estado of [200, 503]) {
-    const { contestar } = servidorCon({ preferences: null, simulations: [], alerts: [] });
-    const p = await abrir(
-      navegador({ ...sesionDe('ana'), radar_simulations_v1: JSON.stringify([simulacion('1')]) }),
-      (url, opciones) => (url === '/api/account/sync' && estado !== 200 ? new Response('', { status: estado }) : contestar(url, opciones)),
-    );
-    assert.equal(p.bienvenidas(), 1);
+// ---------- Al entrar ----------
+
+test('la bienvenida sale una vez, también si lo de este dispositivo no pudo pasar', async () => {
+  for (const tropiezo of [alRadar, TROPIEZOS['el servidor no puede']!]) {
+    const nav = await conDosSimulaciones();
+    nav.guardar(sesionDe(crearCuenta({}).id));
+    const p = await abrir(nav, (url, opciones) => (url === '/api/account/sync' ? tropiezo : alRadar)(url, opciones));
 
     p.guardarSimulacion('5', 700);
     await asentar();
+
     assert.equal(p.bienvenidas(), 1);
   }
 });
 
-test('si la cuenta no se puede leer se sabe, para volver a pedirla', async () => {
-  const p = elDeBeto().abrir('la aplicación', () => new Response('<html>', { status: 502 }));
+test('la cuenta que no carga se vuelve a pedir, y mientras se ve lo último que se supo de ella', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const nav = navegador(sesionDe(beto.id));
+  await abrir(nav);
+  const red = unaRed();
+  red.estropear((url, opciones) => (url === '/api/account' ? TROPIEZOS['el servidor no puede']! : alRadar)(url, opciones));
 
-  await assert.rejects(p.sincronizar());
-  assert.equal(p.aLaVista().ciudad, 'cali', 'mientras, se sigue viendo lo de este navegador');
-});
+  const p = await abrir(nav, red.contestar);
+  assert.deepEqual(p.aLaVista(), beto.tiene());
+  assert.deepEqual(p.avisos, ['No pudimos cargar tu cuenta. Lo intentamos de nuevo en unos segundos.']);
 
-/** Lo que alguien preparó aquí antes de tener la sesión iniciada. */
-const SIN_DUENO = {
-  radar_guest_favorites_v1: '[]',
-  radar_preferences_v1: JSON.stringify(radarEn('cali')),
-  radar_simulations_v1: JSON.stringify([simulacion('1', 300)]),
-  radar_alert_v1: JSON.stringify({ status: 'draft', city: 'cali', budget: '900', type: [], frequency: 'weekly' }),
-};
-
-test('lo que había sin dueño se suma a la cuenta de quien entra, y no le quita nada', async () => {
-  const cuenta = LO_DE_BETO();
-  // La versión anterior no apuntaba de quién era: puede ser de Ana, que ya se fue.
-  const nav = navegador({ ...SIN_DUENO, ...sesionDe('beto') });
-
-  const p = await abrir(nav, servidorCon(cuenta).contestar);
-
-  assert.deepEqual(enLaCuenta(cuenta), { ciudad: 'bogota', simulaciones: 'banco:1 300,banco:9 500', alerta: 'bogota active' });
-  assert.deepEqual(p.aLaVista(), enLaCuenta(cuenta));
-});
-
-test('lo que se guardó aquí mirando sin cuenta no cambia lo que ya tenía quien entra', async () => {
-  const cuenta = LO_DE_BETO();
-  const nav = navegador({});
-  const sinCuenta = nav.abrir('la aplicación');
-  sinCuenta.guardarSimulacion('9', 300);
-  sinCuenta.guardarSimulacion('1', 300);
-
-  nav.guardar(sesionDe('beto'));
-  await abrir(nav, servidorCon(cuenta).contestar);
-
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:9 500');
-});
-
-test('lo que no llegó a la cuenta de una persona no acaba en la de la siguiente', async () => {
-  for (const cierraLaSesion of [true, false]) {
-    const cuenta = LO_DE_BETO();
-    const nav = navegador(sesionDe('ana'));
-    const p = nav.abrir('la aplicación', () => { throw new TypeError('Failed to fetch'); });
-    p.guardarSimulacion('5', 700);
-    await asentar();
-    if (cierraLaSesion) p.salir();
-
-    nav.guardar(sesionDe('beto'));
-    await abrir(nav, servidorCon(cuenta).contestar);
-
-    assert.deepEqual(cuenta, LO_DE_BETO(), cierraLaSesion ? 'cerrando la sesión' : 'entrando encima');
-  }
-});
-
-test('lo que se pulse en una pestaña que quedó de otra persona no llega a la cuenta de quien entró después', async () => {
-  const cuenta = LO_DE_BETO();
-  const nav = navegador(sesionDe('ana'));
-  const deAna = nav.abrir('la aplicación');
-  nav.guardar(sesionDe('beto'));
-  const deBeto = await abrir(nav, servidorCon(cuenta).contestar);
-
-  deAna.guardarSimulacion('5', 700); // Se está volviendo a cargar, pero todavía responde.
-  deBeto.guardarSimulacion('6', 100);
+  beto.cambiarDesdeElTelefono(() => ({ radar_preferences: miRadar('cali') }));
+  red.arreglar();
+  p.pasan(5_000);
   await asentar();
-
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:6 100,banco:9 500');
-});
-
-test('quien crea su cuenta se lleva todo lo que preparó sin ella', async () => {
-  const cuenta: Cuenta = { preferences: null, simulations: [], alerts: [] };
-
-  await abrir(navegador({ ...SIN_DUENO, ...sesionDe('ana') }), servidorCon(cuenta).contestar);
-
-  assert.deepEqual(enLaCuenta(cuenta), { ciudad: 'cali', simulaciones: 'banco:1 300', alerta: 'cali active' });
-});
-
-test('si no se pudo sumar, se suma la próxima vez y sin pisar lo que haya cambiado entre tanto', async () => {
-  for (const fallo of ['/api/account', '/api/account/sync']) {
-    const cuenta = LO_DE_BETO();
-    const { contestar } = servidorCon(cuenta);
-    const nav = navegador({ ...SIN_DUENO, ...sesionDe('beto') });
-    let falla = true;
-    const red: Contestar = (url, opciones) => (
-      falla && url === fallo ? Response.json({ ok: false }, { status: 503 }) : contestar(url, opciones)
-    );
-
-    await abrir(nav, red).catch(() => { /* la cuenta no contesta */ });
-    assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:9 500', fallo);
-
-    falla = false;
-    cuenta.simulations = [...cuenta.simulations, simulacion('7')]; // Guardada entre tanto desde otro aparato.
-    await abrir(nav, red);
-    assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:7 500,banco:9 500', fallo);
-  }
-});
-
-test('si no se pudo leer al abrir, se lee con el primer cambio, y se suma lo que hubiera de antes', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  let falla = true;
-  const p = navegador({ ...SIN_DUENO, ...sesionDe('beto') })
-    .abrir('la aplicación', (url, opciones) => (falla ? new Response('', { status: 503 }) : contestar(url, opciones)));
-  await assert.rejects(p.sincronizar());
-
-  falla = false;
-  p.guardarSimulacion('5', 700);
-  await asentar();
-
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:5 700,banco:9 500');
-  assert.equal(p.bienvenidas(), 1);
-});
-
-test('una pestaña que se abrió antes de sumar tampoco pisa la cuenta', async () => {
-  const cuenta = LO_DE_BETO();
-  const { contestar } = servidorCon(cuenta);
-  const nav = navegador({ ...SIN_DUENO, ...sesionDe('beto') });
-  const [una, otra] = [nav.abrir('la aplicación', contestar), nav.abrir('la aplicación', contestar)];
-
-  await una.sincronizar();
-  una.borrarSimulacion('banco:1');
-  await asentar();
-  await otra.sincronizar();
-
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:9 500', 'lo que ya se sumó y se borró no vuelve');
+  assert.equal(p.aLaVista().ciudad, 'cali');
+  assert.deepEqual([p.bienvenidas(), p.avisos.length], [1, 1]);
 });
 
 test('una cuenta que llega sin sus listas se enseña igual', async () => {
   const p = await abrir(navegador(sesionDe('ana')), () => Response.json({ ok: true, account: { plan: 'free' } }));
 
-  assert.deepEqual(p.aLaVista(), { ciudad: undefined, simulaciones: '', alerta: null });
+  assert.deepEqual(p.aLaVista(), NADA);
   assert.equal(p.bienvenidas(), 1);
 });

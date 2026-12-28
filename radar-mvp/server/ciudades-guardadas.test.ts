@@ -42,7 +42,8 @@ test('la ciudad se guarda escrita como en los inmuebles', () => {
     assert.equal(RadarAlertInputSchema.parse(pedida(elegida)).city, enLaBase, `alerta «${elegida}»`);
     assert.equal(RadarPreferencesSchema.parse(preferencias(elegida)).city, enLaBase, `preferencias «${elegida}»`);
   }
-  assert.equal(AccountSyncSchema.parse({ alertDraft: pedida('Itagüí') }).alertDraft?.city, 'itagui');
+  const { active: _, ...deLaPagina } = pedida('Itagüí');
+  assert.equal(AccountSyncSchema.parse({ alert: deLaPagina }).alert?.city, 'itagui');
 });
 
 test('una ciudad que solo existe mal escrita en los inmuebles se guarda igual de mal', () => {

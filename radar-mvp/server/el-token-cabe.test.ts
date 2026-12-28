@@ -127,7 +127,7 @@ for (const [porque, contestar, aviso] of [
 
     await pagina.corazon('portal', '7');
 
-    assert.deepEqual([pagina.encendidos(), pagina.avisos], [[], [aviso]]);
+    assert.deepEqual([pagina.aLaVista().corazones, pagina.avisos], ['', [aviso]]);
   });
 }
 
