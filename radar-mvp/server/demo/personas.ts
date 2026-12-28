@@ -24,6 +24,8 @@ export interface CuentaDemo {
   id: string;
   email: string;
   created_at: string;
+  /** Cuándo cambió por última vez. La página se queda con la respuesta más nueva. */
+  updated_at: string;
   user_metadata: Record<string, unknown>;
   app_metadata: Record<string, unknown>;
 }
@@ -75,9 +77,10 @@ export function cuentasDeLaDemo(ahora: Date = new Date()): Record<Persona, Cuent
   const preferencias = { city: 'medellin', budget: '400', type: ['apartment', 'house'], complete: true };
   const alerta = {
     id: 'alerta-de-muestra',
-    city: 'medellin',
-    budget: '400',
-    type: ['apartment'],
+    // Lo mismo que su Radar: es su alerta.
+    city: preferencias.city,
+    budget: preferencias.budget,
+    type: preferencias.type,
     frequency: 'weekly',
     active: true,
     createdAt: haceDias(12),
@@ -106,6 +109,7 @@ export function cuentasDeLaDemo(ahora: Date = new Date()): Record<Persona, Cuent
     id: ID_DE_PERSONA[persona],
     email: `${persona}${DOMINIO}`,
     created_at: haceDias(20),
+    updated_at: haceDias(12),
     user_metadata: { favorites: [], onboarding_hitos: [...HITOS], ...propios },
     app_metadata: { provider: 'email', ...delServidor },
   });

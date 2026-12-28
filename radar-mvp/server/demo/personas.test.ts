@@ -72,6 +72,21 @@ test('gastar una ficha en una cuenta no toca a las demás', async () => {
   assert.equal(await cupoDe('nueva'), 0);
 });
 
+test('cada cambio en una cuenta de la demo es más nuevo que el anterior', async () => {
+  // La página se queda con la respuesta más nueva: sin fecha, una atrasada volvía a enseñar lo de antes.
+  const { admin } = crearClienteDemo().auth;
+  for (const id of [cuentasDeLaDemo().gratis.id, 'la-demo-sin-elegir']) {
+    const fechas = [(await admin.getUserById(id)).data.user.updated_at];
+    for (const name of ['Ana', 'Beto', 'Ceci']) {
+      fechas.push((await admin.updateUserById(id, { user_metadata: { name } })).data.user.updated_at);
+    }
+
+    assert.deepEqual(fechas, [...new Set(fechas)].sort());
+    assert.equal((await admin.getUserById(id)).data.user.updated_at, fechas.at(-1), 'leerla no la cambia');
+    assert.ok(fechas.every((fecha) => Date.parse(fecha) > 0));
+  }
+});
+
 test('en «elegir», la web trata a cada cuenta como a una de verdad', async (t) => {
   const servidor = await arrancarServidor('elegir');
   t.after(() => servidor.parar());

@@ -299,6 +299,17 @@ export function crearClienteDemo(tablas?: Tablas) {
   // cliente y no del módulo para que una prueba no le herede el cupo a la otra.
   let cuentas: Record<Persona, CuentaDemo> = cuentasDeLaDemo();
   const cuentaPorId = (id: string) => Object.values(cuentas).find((cuenta) => cuenta.id === id);
+  /** La fecha de un cambio: siempre posterior a la del anterior, aunque caigan en el mismo milisegundo. */
+  let ultimoCambio = Date.now();
+  const alCambiar = (): string => {
+    ultimoCambio = Math.max(ultimoCambio + 1, Date.now());
+    return new Date(ultimoCambio).toISOString();
+  };
+  /** Quien mira la demo sin elegir cuenta. */
+  let cambioDeLaDemo = alCambiar();
+  const usuarioDeLaDemo = (id: string) => (
+    { id, email: 'demo@radarcrece.co', updated_at: cambioDeLaDemo, user_metadata: metadatosDemo, app_metadata: metadatosDemo }
+  );
   const sesionDe = (persona: Persona | null) => (persona
     ? {
         data: {
@@ -345,10 +356,7 @@ export function crearClienteDemo(tablas?: Tablas) {
       // devuelva 500 y deje la barra diciendo «Ingresar» con la sesión puesta.
       admin: {
         getUserById: async (id: string) => ({
-          data: {
-            user: cuentaPorId(id)
-              ?? { id, email: 'demo@radarcrece.co', user_metadata: metadatosDemo, app_metadata: metadatosDemo },
-          },
+          data: { user: cuentaPorId(id) ?? usuarioDeLaDemo(id) },
           error: null,
         }),
         updateUserById: async (id: string, cambios: any) => {
@@ -356,6 +364,7 @@ export function crearClienteDemo(tablas?: Tablas) {
           if (cuenta) {
             const nueva: CuentaDemo = {
               ...cuenta,
+              updated_at: alCambiar(),
               user_metadata: { ...cuenta.user_metadata, ...cambios?.user_metadata },
               app_metadata: { ...cuenta.app_metadata, ...cambios?.app_metadata },
             };
@@ -365,10 +374,8 @@ export function crearClienteDemo(tablas?: Tablas) {
             return { data: { user: nueva }, error: null };
           }
           Object.assign(metadatosDemo, cambios?.user_metadata ?? {}, cambios?.app_metadata ?? {});
-          return {
-            data: { user: { id, email: 'demo@radarcrece.co', user_metadata: metadatosDemo, app_metadata: metadatosDemo } },
-            error: null,
-          };
+          cambioDeLaDemo = alCambiar();
+          return { data: { user: usuarioDeLaDemo(id) }, error: null };
         },
         listUsers: async () => ({ data: { users: Object.values(cuentas) }, error: null }),
         createUser: async () => ({ data: { user: null }, error: { message: 'demo: sin registro' } }),
