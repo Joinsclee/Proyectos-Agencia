@@ -199,7 +199,6 @@ async function init() {
     RadarSesion.fetch('/api/config'),
   ]);
   if (response.status === 401) {
-    localStorage.removeItem('radar_token');
     document.getElementById('signed-out').hidden = false;
     return;
   }
@@ -284,8 +283,7 @@ document.getElementById('alerts-list').addEventListener('click', async (event) =
 });
 
 document.getElementById('logout').addEventListener('click', () => {
-  localStorage.removeItem('radar_token');
-  localStorage.removeItem('radar_refresh');
+  RadarSesion.salir();
   location.href = '/';
 });
 

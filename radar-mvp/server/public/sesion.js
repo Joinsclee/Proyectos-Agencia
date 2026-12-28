@@ -14,17 +14,75 @@
  * «Ingresar» ya estando dentro no piensa «se me caducó el token»: piensa que la
  * herramienta le echó.
  *
- * Va en su propio archivo y con nombre propio porque `app.js` ya define
- * `fetchConSesion` en el ámbito global que comparten estos scripts clásicos: dos
- * definiciones del mismo nombre serían un choque silencioso el día que alguien
- * cargue los dos en la misma página.
+ * También la carga la aplicación. Aquí se decide todo lo que toca la sesión guardada,
+ * porque el almacenamiento es uno solo para todas las pestañas y para quien venga
+ * detrás: entre que una página pide algo y le contestan, puede haber entrado otra
+ * persona. Va con nombre propio porque `app.js` define `fetchConSesion` en el ámbito
+ * global que comparten estos scripts clásicos.
  */
 (function () {
   'use strict';
 
+  /** De quién es lo personal que hay en este navegador. Sobrevive a la sesión, que puede caducar. */
+  const DUENO = 'radar_dueno';
+  /** Lo que cada persona va dejando aquí y la aplicación sube a su cuenta al entrar. */
+  const LO_PERSONAL = [
+    'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
+  ];
+
   let renovando = null;
 
   const token = () => localStorage.getItem('radar_token');
+
+  /** Quién es la persona de un token, o `null` si no lo dice. Solo sirve para comparar: quien lo comprueba es el servidor. */
+  function personaDe(t) {
+    try {
+      return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Para quién se pintó esta página. */
+  let persona = personaDe(token());
+  const sigueSiendoSuya = () => personaDe(token()) === persona;
+
+  const olvidarLoPersonal = () => [...LO_PERSONAL, DUENO].forEach((clave) => localStorage.removeItem(clave));
+
+  // Al cargar, antes de que nadie lea lo guardado. Sin dueño es de quien estuvo mirando sin
+  // cuenta, y pasa a quien entra: es lo que se le promete al registrarse.
+  if (persona) {
+    const dueno = localStorage.getItem(DUENO);
+    if (dueno && dueno !== persona) olvidarLoPersonal();
+    try { localStorage.setItem(DUENO, persona); } catch { /* almacenamiento lleno: la próxima vez */ }
+  }
+
+  // Alguien entró o salió desde otra pestaña, o el navegador devolvió esta página tal como
+  // estaba al pulsar «atrás»: lo que enseña ya no es de quien está delante.
+  window.addEventListener('storage', () => { if (!sigueSiendoSuya()) location.reload(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && !sigueSiendoSuya()) location.reload(); });
+
+  /** Ni la respuesta ni la petición de una persona valen para la sesión de otra. */
+  function exigirQueSigaSiendoSuya() {
+    if (sigueSiendoSuya()) return;
+    location.reload();
+    throw new Error('La sesión de este navegador ha cambiado');
+  }
+
+  /** Quita una sesión que ya no vale. Si entre tanto entró otra persona, la suya se queda. */
+  function cerrar() {
+    if (sigueSiendoSuya()) {
+      localStorage.removeItem('radar_token');
+      localStorage.removeItem('radar_refresh');
+    }
+    persona = null;
+  }
+
+  /** «Cerrar sesión»: quien use después este navegador no encuentra nada de quien se va. */
+  function salir() {
+    olvidarLoPersonal();
+    cerrar();
+  }
 
   /**
    * Canjea el token de refresco. Una sola renovación en vuelo a la vez.
@@ -39,6 +97,7 @@
    * credenciales ahí echaría a quien las tiene bien.
    */
   async function renovar() {
+    exigirQueSigaSiendoSuya();
     const refresh = localStorage.getItem('radar_refresh');
     if (!refresh) return false;
     if (renovando) return renovando;
@@ -49,9 +108,13 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken: refresh }),
         });
+        const d = r.ok ? await r.json() : null;
+        // De aquí al final no se espera a nada: nadie puede cambiar la sesión por el medio.
+        exigirQueSigaSiendoSuya();
+        // Otra pestaña de la misma persona se adelantó, y la buena es la suya.
+        if (localStorage.getItem('radar_refresh') !== refresh) return true;
         if (r.status === 401) return false;
-        if (!r.ok) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
-        const d = await r.json();
+        if (!d) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
         localStorage.setItem('radar_token', d.token);
         if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
         return true;
@@ -70,6 +133,7 @@
    */
   async function pedir(url, opciones = {}) {
     const con = () => {
+      exigirQueSigaSiendoSuya();
       const t = token();
       return fetch(url, {
         ...opciones,
@@ -84,10 +148,9 @@
     }
     // El refresco tampoco vale: esta sesión sí está muerta. Se limpia para que la
     // página siguiente no vuelva a intentarlo con las mismas credenciales.
-    localStorage.removeItem('radar_token');
-    localStorage.removeItem('radar_refresh');
+    cerrar();
     return res;
   }
 
-  window.RadarSesion = { fetch: pedir, renovar, token };
+  window.RadarSesion = { fetch: pedir, renovar, token, cerrar, salir };
 }());

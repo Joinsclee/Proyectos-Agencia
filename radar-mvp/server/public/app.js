@@ -193,38 +193,13 @@ const authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` 
  * «te quedan 18 de 20 fichas» a «crea tu cuenta gratis», estando registrado.
  *
  * Devuelve `true` si hay sesión utilizable después de intentarlo y `false` si ya no
- * se puede renovar. Solo un 401 dice eso último. Cualquier otro fallo es del servicio o
- * de la red y sale como excepción, igual que un `fetch` sin conexión: borrar las
- * credenciales ahí echaría a quien las tiene bien.
+ * se puede renovar. Si no se pudo saber, falla igual que un `fetch` sin conexión. El
+ * canje vive en `sesion.js`, que es quien sabe de quién es la sesión guardada.
  */
-let renovando = null;
 async function renovarSesion() {
-  const refresh = localStorage.getItem('radar_refresh');
-  if (!refresh) return false;
-  // Una sola renovación en vuelo: al caducar, TODAS las peticiones de la página
-  // fallan a la vez —listado, favoritos, cuenta— y cada una pediría la suya.
-  // Además el token de refresco es de un solo uso: la segunda petición llegaría
-  // con uno ya gastado y cerraría la sesión de verdad.
-  if (renovando) return renovando;
-  renovando = (async () => {
-    try {
-      const r = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: refresh }),
-      });
-      if (r.status === 401) return false;
-      if (!r.ok) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
-      const d = await r.json();
-      auth.token = d.token;
-      localStorage.setItem('radar_token', d.token);
-      if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
-      return true;
-    } finally {
-      renovando = null;
-    }
-  })();
-  return renovando;
+  const renovada = await RadarSesion.renovar();
+  if (renovada) auth.token = RadarSesion.token();
+  return renovada;
 }
 
 /**
@@ -237,8 +212,7 @@ async function renovarSesion() {
 function sesionCaducada() {
   auth.token = null;
   auth.user = null;
-  localStorage.removeItem('radar_token');
-  localStorage.removeItem('radar_refresh');
+  RadarSesion.cerrar();
   renderAuthBar();
   showToast('Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.');
 }
@@ -293,7 +267,10 @@ async function pedirJSON(url, opciones = {}) {
   return datos;
 }
 
-async function initAuth() {
+/** Cuánto se espera antes de volver a pedir una cuenta que no cargó. */
+const REINTENTOS_DE_LA_CUENTA = [5_000, 20_000, 60_000];
+
+async function initAuth(intento = 0) {
   renderAuthBar();
   // En demo se sigue aunque no haya token: el servidor responde como si fuera
   // un suscriptor, y cortar aquí dejaría la aplicación pintada como anónima
@@ -306,13 +283,19 @@ async function initAuth() {
     // intentar renovarla, y entonces todo lo demás cargaba ya como anónimo.
     const res = await fetchConSesion('/api/favorites');
     if (res.status === 401) { sesionCaducada(); return; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
     auth.user = d.user || null;
     favSet.clear();
     (d.favorites || []).forEach((f) => favSet.add(favKey(f.kind, f.id)));
     await syncGuestFavorites();
     await syncAccountContext();
-  } catch (e) { /* sin red: queda anónimo */ }
+  } catch {
+    // No saber quién es no es lo mismo que no tener cuenta: sigue dentro y se vuelve a pedir.
+    const espera = REINTENTOS_DE_LA_CUENTA[intento];
+    if (auth.token && espera) setTimeout(() => initAuth(intento + 1), espera);
+    if (auth.token && intento === 0) showToast('No pudimos cargar tu cuenta. Lo intentamos de nuevo en unos segundos.');
+  }
   renderAuthBar();
   paintFavs();
   renderRadarSetup();
@@ -615,8 +598,10 @@ function consumoDelPlan() {
  */
 function renderAuthBar() {
   const el = $('authbar'); if (!el) return;
-  if (auth.user) {
-    const who = auth.user.name || (auth.user.email || '').split('@')[0];
+  // Basta con la sesión: hasta que el servidor dice de quién es, «Ingresar» sería mentira.
+  if (auth.user || auth.token) {
+    const who = auth.user?.name || (auth.user?.email || '').split('@')[0];
+    const titulo = who ? `Tu cuenta: ${who}` : 'Tu cuenta';
     const plan = auth.account?.plan === 'pro' ? '<span class="auth-plan">Pro</span>' : '';
     // El consumo va a su hueco propio de la barra, no aquí dentro: ver el
     // comentario de `#consumo-slot` en index.html.
@@ -625,9 +610,9 @@ function renderAuthBar() {
     el.innerHTML = `
       <div class="menu-cuenta">
         <button class="auth-icono" id="auth-menu-btn" aria-haspopup="true" aria-expanded="false"
-                aria-label="Tu cuenta: ${esc(who)}" title="${esc(who)}">${ic('user')}${plan}</button>
+                aria-label="${esc(titulo)}" title="${esc(who || titulo)}">${ic('user')}${plan}</button>
         <div class="menu-cuenta-panel" id="auth-menu" hidden>
-          <span class="menu-cuenta-quien">${esc(who)}</span>
+          <span class="menu-cuenta-quien">${esc(who || titulo)}</span>
           <a class="menu-cuenta-op" href="/cuenta">${ic('user')} Perfil</a>
           <!-- «Tu plan», no «Planes». La reunión estuvo a punto de retirarlo
                entero —«¿y por qué no quitamos planes? Es que no hay planes en
@@ -643,9 +628,7 @@ function renderAuthBar() {
     conectarMenuDeCuenta();
     // En demo no se pinta «Cerrar sesión»: no hay sesión que cerrar, y pulsarlo
     // recargaría a la misma pantalla dejando al que enseña con cara de tonto.
-    $('auth-logout')?.addEventListener('click', () => {
-      localStorage.removeItem('radar_token'); localStorage.removeItem('radar_refresh'); location.reload();
-    });
+    $('auth-logout')?.addEventListener('click', () => { RadarSesion.salir(); location.reload(); });
   } else if (window.__radarModoDemo) {
     // Modo demo: no hay sesión que iniciar. El servidor ya trata a cualquiera
     // como suscriptor, así que un botón de «Ingresar» llevaría a un formulario

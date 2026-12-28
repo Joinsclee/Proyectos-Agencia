@@ -5,9 +5,8 @@
  * valiera. El navegador intentaba renovarla, fallaba por lo mismo y borraba las
  * credenciales: a quien la tenía bien le tocaba volver a entrar.
  *
- * El servidor se prueba por dentro (`VERCEL=1` lo importa sin abrir puerto) y las dos
- * copias de la renovación, la de la aplicación y la de las demás páginas, se ejecutan
- * con un navegador de mentira.
+ * El servidor se prueba por dentro (`VERCEL=1` lo importa sin abrir puerto) y lo que hace
+ * el navegador, en la aplicación y en las demás páginas, con uno de mentira.
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -70,17 +69,18 @@ test('una sesión que el servicio rechaza sigue siendo un 401', async () => {
 });
 
 const leer = (archivo: string) => readFile(new URL(`./public/${archivo}`, import.meta.url), 'utf8');
-const app = await leer('app.js');
+const [app, sesion] = await Promise.all([leer('app.js'), leer('sesion.js')]);
 const RENOVACIONES = {
-  'la aplicación': { guion: app.slice(app.indexOf('let renovando = null;'), app.indexOf('async function initAuth')), pedir: 'fetchConSesion' },
-  'las demás páginas': { guion: await leer('sesion.js'), pedir: 'window.RadarSesion.fetch' },
+  'la aplicación': { guion: `${sesion}\n${app.slice(app.indexOf('async function renovarSesion'), app.indexOf('async function initAuth'))}`, pedir: 'fetchConSesion' },
+  'las demás páginas': { guion: sesion, pedir: 'RadarSesion.fetch' },
 };
 
 /** Pide la cuenta con el token ya caducado. El Radar contesta eso a la renovación. */
 function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar: number) {
   const guardado = new Map([['radar_token', 'caducado'], ['radar_refresh', 'refresco']]);
   const contexto = vm.createContext({
-    window: {},
+    atob,
+    addEventListener() {},
     auth: { token: 'caducado' },
     authHeaders: () => ({}),
     renderAuthBar() {},
@@ -92,7 +92,7 @@ function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar
     },
     fetch: async (url: string) => Response.json({ ok: false }, { status: url === '/api/auth/refresh' ? alRenovar : 401 }),
   });
-  vm.runInContext(guion, contexto);
+  vm.runInContext(`window = globalThis;\n${guion}`, contexto);
   const pedirCuenta = vm.runInContext(pedir, contexto) as (url: string) => Promise<Response>;
   return { pedirCuenta: () => pedirCuenta('/api/account'), guardado: () => Object.fromEntries(guardado) };
 }
@@ -117,3 +117,62 @@ for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
     assert.deepEqual(guardado(), {});
   });
 }
+
+/** La portada al arrancar con una sesión guardada, hasta donde le toca a la cuenta. */
+async function portada(contestar: () => Response) {
+  const barra = { innerHTML: '' };
+  const esperas: Array<{ f: () => void; ms: number }> = [];
+  const avisos: string[] = [];
+  const favSet = new Set(['banco:guardado-sin-cuenta']);
+  const contexto = vm.createContext({
+    favSet,
+    auth: { token: 'vigente', user: null, account: null },
+    $: (id: string) => (id === 'authbar' ? barra : null),
+    fetchConSesion: async () => contestar(),
+    showToast: (texto: string) => { avisos.push(texto); },
+    setTimeout: (f: () => void, ms: number) => { esperas.push({ f, ms }); },
+    favKey: (kind: string, id: string) => `${kind}:${id}`,
+    ...Object.fromEntries(['esc', 'ic'].map((f) => [f, String])),
+    ...Object.fromEntries(['paintFavs', 'renderRadarSetup', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
+      'aplicarVisibilidadDeCuenta', 'updateFavCount', 'sesionCaducada'].map((f) => [f, () => {}])),
+  });
+  const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
+  vm.runInContext(`window = globalThis;
+    ${trozo('const REINTENTOS_DE_LA_CUENTA', 'async function syncGuestFavorites')}
+    ${trozo('function renderAuthBar', 'function conectarMenuDeCuenta')}`, contexto);
+  await vm.runInContext('initAuth()', contexto);
+  return {
+    barra: () => barra.innerHTML,
+    guardados: () => [...favSet],
+    avisos,
+    esperas,
+    async pasaElTiempo() { esperas.shift()?.f(); await new Promise((listo) => setImmediate(listo)); },
+  };
+}
+const CUENTA_DE_ANA = { ok: true, user: { name: 'Ana Prueba' }, favorites: [{ kind: 'banco', id: '7' }] };
+
+test('si no se puede cargar la cuenta al entrar, no se enseña a la persona como desconectada', async () => {
+  let respuesta = () => Response.json({ ok: false }, { status: 503 });
+  const pagina = await portada(() => respuesta());
+
+  assert.doesNotMatch(pagina.barra(), /Ingresar/);
+  assert.match(pagina.barra(), /Cerrar sesión/);
+  assert.deepEqual(pagina.guardados(), ['banco:guardado-sin-cuenta']);
+  assert.match(pagina.avisos.join(), /No pudimos cargar tu cuenta/);
+
+  respuesta = () => Response.json(CUENTA_DE_ANA);
+  await pagina.pasaElTiempo();
+  assert.match(pagina.barra(), /Ana Prueba/);
+  assert.deepEqual(pagina.guardados(), ['banco:7']);
+  assert.equal(pagina.esperas.length, 0);
+});
+
+test('la cuenta que no carga se vuelve a pedir unas pocas veces, cada vez más espaciadas', async () => {
+  const pagina = await portada(() => Response.json({ ok: false }, { status: 503 }));
+  const esperas: number[] = [];
+  while (pagina.esperas.length && esperas.length < 10) { esperas.push(pagina.esperas[0]!.ms); await pagina.pasaElTiempo(); }
+
+  assert.ok(esperas.length >= 2 && esperas.length <= 5, `${esperas.length} intentos`);
+  assert.deepEqual(esperas, [...esperas].sort((a, b) => a - b));
+  assert.equal(pagina.avisos.length, 1, 'se dice una vez, no en cada intento');
+});
