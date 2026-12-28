@@ -56,6 +56,7 @@ import { parseHito } from './bienvenida.js';
 import { auditoriaHabilitada, detalleDeComparables } from './comparables-detalle.js';
 import { esWord, textoDeWord } from './asistente-word.js';
 import { CUERPO_CORRIENTE, pedirSitio, pesoDeclarado, siSeVa } from './adjuntos-en-curso.js';
+import { CuentaLlena } from './account-metadata.js';
 import { getUserFromToken, listFavorites, toggleFavorite, favoriteProperties, propiedadesPorReferencia } from './favorites.js';
 import {
   activarPlanDemo,
@@ -937,8 +938,12 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           if (!['portal', 'banco', 'remate'].includes(body.kind ?? '') || !body.id) {
             return sendJSON(res, 400, { ok: false, error: 'kind e id requeridos' });
           }
-          const r = await toggleFavorite(user.id, body.kind as any, body.id);
-          return sendJSON(res, 200, { ok: true, ...r });
+          try {
+            return sendJSON(res, 200, { ok: true, ...await toggleFavorite(user.id, body.kind as any, body.id) });
+          } catch (error) {
+            if (error instanceof CuentaLlena) return sendJSON(res, 409, { ok: false, error: error.message });
+            throw error;
+          }
         }
         if (path === '/api/favorites') {
           const full = url.searchParams.get('full') === '1';
@@ -1446,7 +1451,13 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
   }
 }
 
-const server = createServer(manejarPeticion);
+/**
+ * La sesión de Supabase lleva dentro lo que guarda la cuenta, así que crece con el uso. Con los 16 KB
+ * que Node admite de serie, quien más usaba el Radar acababa recibiendo un 431 en todas las páginas.
+ * Supabase no pasa de unos 56, y aquí cabe eso y el resto de la cabecera.
+ */
+const CABECERA_MAXIMA = 64 * 1024;
+const server = createServer({ maxHeaderSize: CABECERA_MAXIMA }, manejarPeticion);
 
 /** Ciudades con más inventario: se precargan sus comparables para que la primera
  *  ficha abra al instante en vez de esperar a que se cargue el baseline. */

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
-import { metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
+import { CuentaLlena, exigirQueQuepa, metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
 import { consumirCupo, estadoCupo, leerCupo, type ResultadoConsumo } from './cupo.js';
 import { metricasOperacion, oportunidadesPorZona } from './queries.js';
 import { guardarParametrosGastos } from './parametros-gastos.js';
@@ -72,7 +72,7 @@ function publicAccount(user: CuentaCruda) {
     hitos: leerHitos(metadata),
     simulations: Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations.slice(0, 50) : [],
     alerts: readAlerts(metadata),
-    deliveryHistory: readDeliveryHistory(metadata).slice(0, 20),
+    deliveryHistory: readDeliveryHistory(metadata),
     subscriptionHistory: readSubscriptionAudit(metadata)
       .slice(0, 20)
       .map(({ actorUserId: _actorUserId, ...event }) => event),
@@ -305,21 +305,31 @@ export async function syncAccount(userId: string, input: unknown) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
   }
 
-  const account = await updateMetadata(userId, (metadata) => {
-    if (parsed.data.preferences) metadata.radar_preferences = parsed.data.preferences;
-    if (parsed.data.simulationChanges) {
+  try {
+    return { ok: true as const, account: await aplicarCambios(userId, parsed.data) };
+  } catch (error) {
+    if (error instanceof CuentaLlena) return { ok: false as const, error: error.message };
+    throw error;
+  }
+}
+
+function aplicarCambios(userId: string, { preferences, simulationChanges, alertDraft }: z.infer<typeof AccountSyncSchema>) {
+  return updateMetadata(userId, (metadata) => {
+    if (preferences) metadata.radar_preferences = preferences;
+    if (simulationChanges) {
       const guardadas = Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations : [];
-      metadata.radar_simulations = cambiarSimulaciones(guardadas, parsed.data.simulationChanges);
+      metadata.radar_simulations = cambiarSimulaciones(guardadas, simulationChanges);
+      if (Object.values(simulationChanges).some(Boolean)) exigirQueQuepa(metadata);
     }
-    if (parsed.data.alertDraft) {
+    if (alertDraft) {
       const plan = entitledPlanFromMetadata(metadata);
       const current = readAlerts(metadata);
       const alertInput = RadarAlertInputSchema.parse({
-        id: parsed.data.alertDraft.id,
-        city: parsed.data.alertDraft.city,
-        budget: parsed.data.alertDraft.budget,
-        type: parsed.data.alertDraft.type,
-        frequency: parsed.data.alertDraft.frequency,
+        id: alertDraft.id,
+        city: alertDraft.city,
+        budget: alertDraft.budget,
+        type: alertDraft.type,
+        frequency: alertDraft.frequency,
         active: true,
       });
       const now = new Date().toISOString();
@@ -335,7 +345,6 @@ export async function syncAccount(userId: string, input: unknown) {
     }
     return metadata;
   });
-  return { ok: true as const, account };
 }
 
 /** No es un fallo: la cuenta ya tiene todas las alertas de su plan. */

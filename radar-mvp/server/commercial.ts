@@ -234,6 +234,9 @@ export function readAlerts(metadata: Record<string, unknown> | null | undefined)
     .slice(0, 5);
 }
 
+/** Las revisiones que guarda una cuenta: las que se enseñan. Cada una viaja en el token (`exigirQueQuepa`). */
+export const MAX_REVISIONES = 20;
+
 export function readDeliveryHistory(
   metadata: Record<string, unknown> | null | undefined,
 ): RadarDeliveryRecord[] {
@@ -242,7 +245,7 @@ export function readDeliveryHistory(
     .map((item) => RadarDeliveryRecordSchema.safeParse(item))
     .filter((result) => result.success)
     .map((result) => result.data)
-    .slice(0, 50);
+    .slice(0, MAX_REVISIONES);
 }
 
 export function readSubscriptionAudit(

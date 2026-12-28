@@ -8,6 +8,7 @@ import { enFila } from './fila-por-cuenta.js';
 import {
   isAlertDue,
   readAlerts,
+  MAX_REVISIONES,
   readDeliveryHistory,
   type RadarAlert,
   type RadarDeliveryRecord,
@@ -575,7 +576,7 @@ async function anotarEnvios(userId: string, revisados: RadarAlert[], entregas: R
     return { ...alert, ...Object.fromEntries(CAMPOS_DEL_ENVIO.map((campo) => [campo, revisado[campo]])) };
   });
   const { error: alEscribir } = await supabase.auth.admin.updateUserById(userId, {
-    user_metadata: { radar_alerts: alerts, radar_alert_deliveries: [...entregas, ...anteriores].slice(0, 50) },
+    user_metadata: { radar_alerts: alerts, radar_alert_deliveries: [...entregas, ...anteriores].slice(0, MAX_REVISIONES) },
   });
   if (alEscribir) throw alEscribir;
 }

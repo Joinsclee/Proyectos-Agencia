@@ -360,7 +360,7 @@ async function subir(cambios) {
     }
     // Es este, y no lo va a admitir nunca: si siguiera apuntado, volvería a fallar en cada visita.
     account = auth.account;
-    showToast('Un cambio no se pudo guardar en tu cuenta.');
+    showToast('Un cambio no se pudo guardar en tu cuenta. Si tienes muchos guardados o simulaciones, quita alguno.');
   }
   if (!account) return;
   RadarSesion.yaSubido(cambios);
@@ -877,7 +877,8 @@ window.__toggleFav = async function (ev, kind, id) {
     if (state.tab === 'guardados') loadGuardados();
     return;
   }
-  if (wasOn) favSet.delete(k); else favSet.add(k); // optimista
+  const poner = (encendido) => { if (encendido) favSet.add(k); else favSet.delete(k); };
+  poner(!wasOn); // optimista
   paintFavs(); updateFavCount();
   try {
     const res = await fetchConSesion('/api/favorites/toggle', {
@@ -888,11 +889,15 @@ window.__toggleFav = async function (ev, kind, id) {
     // diciéndolo. Antes se echaba a la calle al PRIMER 401 sin intentarlo: a quien
     // llevaba la pestaña abierta más de una hora, darle al corazón lo sacaba de la
     // aplicación.
-    if (res.status === 401) { if (wasOn) favSet.add(k); else favSet.delete(k); paintFavs(); updateFavCount(); return; }
+    if (res.status === 401) { poner(wasOn); paintFavs(); updateFavCount(); return; }
     const d = await res.json();
-    if (d.ok) { if (d.favorited) favSet.add(k); else favSet.delete(k); }
-    else { if (wasOn) favSet.add(k); else favSet.delete(k); } // revertir
-  } catch { if (wasOn) favSet.add(k); else favSet.delete(k); }
+    poner(d.ok ? d.favorited : wasOn);
+    if (!d.ok) showToast(d.error);
+  } catch {
+    // Apagarse sin decir nada parecía que el corazón no funcionaba.
+    poner(wasOn);
+    showToast('No se pudo guardar el cambio. Inténtalo de nuevo.');
+  }
   paintFavs(); updateFavCount();
   if (state.tab === 'guardados') loadGuardados(); // refresca la vista de guardados
 };

@@ -33,6 +33,7 @@ const PAGINAS = {
       trozo('function persistRadarAlert', '/**\n * Municipios que forman un mismo mercado'),
       trozo('function persistSimulations', '/**\n * La lista de simulaciones guardadas'),
       trozo('function saveSimulation', '// ── Análisis preliminar automático'),
+      trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
       escucha("$('radar-setup').addEventListener('click'"),
       escucha("document.addEventListener('click', (e) => {\n  if (e.target.closest?.('[data-ver-simulaciones]'))"),
     ].join('\n'),
@@ -89,6 +90,7 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         innerHTML: '',
         addEventListener: (_: string, f: (e: object) => unknown) => { alPulsar[sitio] = f; },
       });
+      const favSet = new Set<string>();
       const tarjeta = { html: '', pintadas: 0 };
       const miRadar = {
         ...quienEscucha('Mi Radar'),
@@ -107,13 +109,13 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         location: { reload() { pestana.recargas += 1; } },
         document: quienEscucha('la lista de simulaciones'),
         $: (id: string) => (id === 'radar-setup' ? miRadar : null),
-        state: { tab: 'portal' }, favSet: new Set(), RADAR_BUDGETS: [], RADAR_TYPES: [],
+        state: { tab: 'portal' }, favSet, RADAR_BUDGETS: [], RADAR_TYPES: [],
         ic: () => '', esc: String, nombreCiudad: String, etiquetaDeTipos: String, radarBudgetLabel: String,
         renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }),
         showToast: (texto: string) => { avisos.push(texto); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
         ...Object.fromEntries([
-          'renderAuthBar', 'paintFavs', 'ponerCiudadesDelRadar', 'ponerRadarDeLaCuenta', 'abrirSimulaciones',
+          'renderAuthBar', 'paintFavs', 'updateFavCount', 'ponerCiudadesDelRadar', 'ponerRadarDeLaCuenta', 'abrirSimulaciones',
         ].map((f) => [f, () => {}])),
         // Trae el listado, que puede tardar o no llegar.
         aplicarRadar: async () => { try { await contestar('/api/portal'); } catch { /* lo dice el listado */ } },
@@ -132,6 +134,12 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         avisos,
         recargas: () => pestana.recargas,
         bienvenidas: () => bienvenidas,
+        /** Pulsa el corazón de una ficha. */
+        corazon: (kind: string, id: string): Promise<void> => (
+          correr('window.__toggleFav')({ stopPropagation() {}, preventDefault() {} }, kind, id)
+        ),
+        /** Las fichas con el corazón encendido. */
+        encendidos: () => [...favSet],
         /** Pasa ese rato: corre lo que la página había dejado para entonces. */
         pasan(ms: number) {
           const vencidos = relojes.filter((reloj) => reloj.ms <= ms);

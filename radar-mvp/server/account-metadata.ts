@@ -123,6 +123,27 @@ export function privilegiosEnBolsaDelUsuario(
   return CAMPOS_AUTORIZACION.filter((campo) => bolsa[campo] !== undefined);
 }
 
+/**
+ * Lo que pueden ocupar juntos los guardados y las simulaciones de una persona: unos 200 guardados.
+ *
+ * Supabase mete los metadatos enteros en el token, y el token va en cada petición. Cuando pasa de unos
+ * 56 KB Supabase ya no contesta, y esa persona se queda fuera de todo: ni siquiera puede quitar lo que
+ * le sobra. Con este tope, una cuenta llena da un token de unos 41, y aún caben años de pagos.
+ */
+const BYTES_PARA_LO_GUARDADO = 20_000;
+
+/** No es un fallo: hay que quitar algo antes de guardar más. */
+export class CuentaLlena extends Error {
+  constructor() {
+    super('Tu cuenta está llena. Quita algún guardado o alguna simulación para añadir más.');
+  }
+}
+
+/** Lanza `CuentaLlena` si lo guardado ya no cabe. Se pregunta al añadir: quitar se puede siempre. */
+export function exigirQueQuepa({ favorites, radar_simulations }: Record<string, unknown>): void {
+  if (Buffer.byteLength(JSON.stringify([favorites, radar_simulations])) > BYTES_PARA_LO_GUARDADO) throw new CuentaLlena();
+}
+
 const PLANES_PAGOS = new Set(['pro', 'suscrito', 'premium']);
 const ESTADOS_CON_ACCESO = new Set(['active', 'trialing']);
 

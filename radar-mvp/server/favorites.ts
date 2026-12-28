@@ -19,6 +19,7 @@ import { leerConsultas, type Consultas } from './asistente.js';
 import { leerCupoReportes, type CupoReportes } from './cupo-reportes.js';
 import { enFila } from './fila-por-cuenta.js';
 import {
+  exigirQueQuepa,
   metadatosDeCuenta,
   pareceIntentoDeAscenso,
   privilegiosEnBolsaDelUsuario,
@@ -60,8 +61,6 @@ export interface AuthUser {
   /** Consultas al asistente gastadas este mes, de la misma metadata. */
   consultas?: Consultas;
 }
-
-const MAX_FAVS = 500;
 
 /** Valida el access_token y devuelve el usuario (o null si inválido/expirado). Lanza si no se pudo saber. */
 export async function getUserFromToken(token: string | null): Promise<AuthUser | null> {
@@ -119,7 +118,7 @@ export async function listFavorites(userId: string): Promise<FavRef[]> {
   }
 }
 
-/** Alterna un favorito (agrega si no está, quita si está). Devuelve el estado nuevo. */
+/** Alterna un favorito (agrega si no está, quita si está). Devuelve el estado nuevo. Si no cabe, lanza `CuentaLlena`. */
 export function toggleFavorite(userId: string, kind: FavKind, id: string): Promise<{ favorited: boolean; favorites: FavRef[] }> {
   return enFila(userId, async () => {
     const { data, error } = await supabase.auth.admin.getUserById(userId);
@@ -129,7 +128,8 @@ export function toggleFavorite(userId: string, kind: FavKind, id: string): Promi
     const exists = cur.some((f) => keyOf(f) === target);
     const next = exists
       ? cur.filter((f) => keyOf(f) !== target)
-      : [{ kind, id, at: new Date().toISOString() }, ...cur].slice(0, MAX_FAVS);
+      : [{ kind, id, at: new Date().toISOString() }, ...cur];
+    if (!exists) exigirQueQuepa({ ...data.user.user_metadata, favorites: next });
     const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
       // Solo esta clave: mandar las demás desharía lo que se haya guardado desde la lectura.
       user_metadata: { favorites: next },
