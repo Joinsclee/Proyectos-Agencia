@@ -179,7 +179,8 @@ function writeStoredJson(key, value) {
 /** El token no se copia aquí: el que vale es el guardado, que pueden renovar otra pestaña o una respuesta tardía. */
 const auth = { get token() { return RadarSesion.token(); }, user: null, account: null };
 const favKey = (kind, id) => `${kind}:${id}`;
-const NO_SE_GUARDO = 'No se pudo guardar el cambio. Inténtalo de nuevo.';
+/** Sin respuesta no se sabe si se guardó: decir que no era mentira cuando lo que se perdió fue la respuesta. */
+const SIN_CONFIRMAR = 'No pudimos confirmar si el cambio se guardó. En unos segundos verás cómo quedó.';
 
 /** Los corazones encendidos: los de la cuenta y, encima, los que se acaban de tocar. */
 const favSet = new Set(); // claves "kind:id"
@@ -302,10 +303,11 @@ async function initAuth(intento = 0) {
     // página, así que es aquí donde se descubre que el token caducó mientras la
     // pestaña estaba cerrada. Antes se borraba la sesión al primer 401 sin
     // intentar renovarla, y entonces todo lo demás cargaba ya como anónimo.
-    const d = await pedirGuardados('/api/favorites');
-    if (!d) return;
-    auth.user = d.user || null;
-    if (auth.token) await leerLaCuenta();
+    if (!await leerLaCuenta()) return;
+    if (auth.token) {
+      darLaBienvenidaSiHaceFalta();
+      void sumarLoDeAntes();
+    }
   } catch {
     // No saber quién es no es lo mismo que no tener cuenta: sigue dentro y se vuelve a pedir.
     const espera = REINTENTOS_DE_LA_CUENTA[intento];
@@ -327,12 +329,33 @@ async function pedirGuardados(url) {
   pintarCorazones();
   return datos;
 }
+/** Los guardados y la cuenta, tal como están. Dice si sigue delante quien los pidió. */
 async function leerLaCuenta() {
+  const guardados = await pedirGuardados('/api/favorites');
+  if (!guardados) return false;
+  auth.user = guardados.user || null;
+  if (!auth.token) return true; // En la demo sin elegir persona no hay más.
   const datos = await pedirALaCuenta('/api/account');
-  if (!datos) return;
+  if (!datos) return false;
   ponerLoDeLaCuenta(datos.account);
-  darLaBienvenidaSiHaceFalta();
-  void sumarLoDeAntes();
+  return true;
+}
+let relectura = 0;
+/**
+ * Vuelve a mirar cómo quedó la cuenta después de un cambio que no salió, o que no se sabe si salió.
+ *
+ * No enseguida: el servidor puede estar guardándolo todavía. Y no se vuelve a mandar nada: para cuando
+ * llegara, esa persona pudo haberlo cambiado desde otro aparato.
+ */
+function releerLaCuenta(intento = 0, esta = ++relectura) {
+  const espera = REINTENTOS_DE_LA_CUENTA[intento];
+  if (espera) setTimeout(() => {
+    if (esta === relectura && auth.token) leerLaCuenta().catch(() => releerLaCuenta(intento + 1, esta));
+  }, espera);
+}
+function contarQueNoSalio(error) {
+  showToast(error.paraLaPersona || SIN_CONFIRMAR);
+  releerLaCuenta();
 }
 /** Pone lo que acaba de contestar la cuenta. Dos respuestas se pueden cruzar: vale la última que escribió. */
 function ponerLoDeLaCuenta(account) {
@@ -343,6 +366,9 @@ function ponerLoDeLaCuenta(account) {
   // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
   // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
   ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(key)));
+  // Lo que ya estaba a la vista: la calculadora de la ficha abierta, la lista y Mi Radar.
+  document.querySelectorAll('.calc').forEach(pintarBotonDeGuardar);
+  repintarSimulaciones();
   refrescarMiRadar();
 }
 /** Pasa a la cuenta las simulaciones que se guardaron aquí antes de entrar. Si alguna choca, manda la cuenta. */
@@ -368,7 +394,7 @@ async function guardarEnLaCuenta(cambio) {
     ponerLoDeLaCuenta(datos.account);
     return true;
   } catch (error) {
-    showToast(error.paraLaPersona || NO_SE_GUARDO);
+    contarQueNoSalio(error);
     return false;
   }
 }
@@ -838,7 +864,7 @@ async function llevarCorazon(clave, ficha) {
     guardado = true;
   } catch (error) {
     // Apagarse sin decir nada parecía que el corazón no funcionaba.
-    showToast(error.paraLaPersona || NO_SE_GUARDO);
+    contarQueNoSalio(error);
   } finally {
     deCamino.delete(clave);
     pintarCorazones();

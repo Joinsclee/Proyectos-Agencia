@@ -97,6 +97,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
       const [barra, miRadar, ventana] = [caja(), caja(), caja()];
+      /** Las calculadoras de las fichas abiertas. */
+      const calculadoras: object[] = [];
       const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
       const elementos: Record<string, object> = {
         authbar: barra,
@@ -120,7 +122,10 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
-        document: { addEventListener: escuchando(ventana) },
+        document: {
+          addEventListener: escuchando(ventana),
+          querySelectorAll: (selector: string) => (selector === '.calc' ? calculadoras : assert.fail(`nadie esperaba ${selector}`)),
+        },
         $: (id: string) => elementos[id] ?? null,
         state: estado,
         historial: { capaActual: () => capa },
@@ -158,6 +163,7 @@ export function navegador(inicial: Record<string, string> | Sesion) {
           '.calc-rows', '.calc-total', '.calc-grand', '.rent-result',
         ].map((parte) => [parte, { value: '', textContent: '', innerHTML: '', closest: () => calc }]));
         const calc = { dataset: { kind: 'banco', id }, querySelector: (parte: string) => partes[parte] ?? null };
+        calculadoras.push(calc);
         return {
           escribir(base: number) {
             partes['.calc-input']!.value = String(base);

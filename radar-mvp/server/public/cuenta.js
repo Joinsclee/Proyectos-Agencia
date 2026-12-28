@@ -275,7 +275,7 @@ document.getElementById('alert-form').addEventListener('submit', async (event) =
     avisar('ok', 'Alerta guardada en tu cuenta.');
     renderAlerts();
   } catch {
-    avisar('error', 'No se pudo crear la alerta. Revisa tu conexión e inténtalo otra vez.');
+    avisar('error', 'No pudimos confirmar si la alerta se guardó. Recarga la página para ver cómo quedó.');
   } finally {
     button.disabled = false;
   }
@@ -300,7 +300,7 @@ document.getElementById('alerts-list').addEventListener('click', async (event) =
     avisar('ok', 'Alerta eliminada.');
     renderAlerts();
   } catch {
-    avisar('error', 'No se pudo eliminar la alerta. Revisa tu conexión e inténtalo otra vez.');
+    avisar('error', 'No pudimos confirmar si la alerta se eliminó. Recarga la página para ver cómo quedó.');
   } finally {
     button.disabled = false;
   }

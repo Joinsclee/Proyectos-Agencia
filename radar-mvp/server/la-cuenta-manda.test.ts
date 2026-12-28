@@ -120,14 +120,16 @@ const CAMBIOS: Record<string, Cambio> = {
   'guarda un inmueble': { hacer: (p) => { void p.corazon('banco', '5'); }, queda: { corazones: 'banco:5,banco:9' } },
   'quita un inmueble': { hacer: (p) => { void p.corazon('banco', '9'); }, queda: { corazones: '' } },
 };
+const SIN_CONFIRMAR = 'No pudimos confirmar si el cambio se guardó. En unos segundos verás cómo quedó.';
 /** Por qué un cambio puede no saberse guardado. */
+const SI_SE_GUARDO = 'la respuesta se pierde cuando ya estaba hecho';
 const TROPIEZOS: Record<string, Contestar> = {
   'no hay red': () => { throw new TypeError('Failed to fetch'); },
   'el servidor no puede': () => new Response('<html>', { status: 502 }),
   'el servidor falla por dentro': () => Response.json({ error: 'Error interno del servidor' }, { status: 500 }),
   'nadie contesta': () => new Promise(() => {}),
   'algo por el camino contesta otra cosa': () => new Response('<html>Volvemos enseguida</html>'),
-  'la respuesta se pierde cuando ya estaba hecho': async (url, opciones) => {
+  [SI_SE_GUARDO]: async (url, opciones) => {
     await alRadar(url, opciones);
     throw new TypeError('Failed to fetch');
   },
@@ -152,7 +154,7 @@ for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS
   });
 
   for (const [porque, tropiezo] of Object.entries(TROPIEZOS)) {
-    test(`si ${que} y ${porque}, se dice, no se da por hecho y se puede repetir`, async () => {
+    test(`si ${que} y ${porque}, se dice, se enseña cómo quedó y se puede repetir`, async () => {
       const beto = crearCuenta(antes);
       const alAbrir = beto.tiene();
       const red = unaRed();
@@ -163,20 +165,26 @@ for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS
       await asentar();
       p.pasan(60_000);
       await asentar();
-      assert.deepEqual(p.avisos, ['No se pudo guardar el cambio. Inténtalo de nuevo.']);
-      assert.deepEqual(p.aLaVista(), alAbrir);
+      assert.deepEqual(p.avisos, [SIN_CONFIRMAR]);
+      assert.deepEqual(p.aLaVista(), alAbrir, 'mientras no se sepa, lo que había');
 
       red.arreglar();
       beto.cambiarDesdeElTelefono(({ radar_simulations = [], favorites = [] }) => ({
         radar_simulations: [...radar_simulations, simulacion('7')], favorites: [...favorites, { kind: 'portal', id: '7', at: DESDE }],
       }));
+      p.pasan(20_000);
+      await asentar();
+      const conLoDelTelefono = (antesDeEso: ALaVista): ALaVista => ({
+        ...antesDeEso, simulaciones: y(antesDeEso.simulaciones, 'banco:7 500'), corazones: y(antesDeEso.corazones, 'portal:7'),
+      });
+      const yaEstaba = porque === SI_SE_GUARDO;
+      assert.deepEqual(p.aLaVista(), conLoDelTelefono({ ...alAbrir, ...(yaEstaba ? queda : {}) }));
+      if (yaEstaba) return;
+
       hacer(p);
       await asentar();
-      const deseado = { ...alAbrir, ...queda };
-      assert.deepEqual(beto.tiene(), {
-        ...deseado, simulaciones: y(deseado.simulaciones, 'banco:7 500'), corazones: y(deseado.corazones, 'portal:7'),
-      }, 'sin deshacer lo que se guardó entre tanto desde el teléfono');
-      assert.equal(p.avisos.filter((aviso) => /No se pudo/.test(aviso)).length, 1);
+      assert.deepEqual(beto.tiene(), conLoDelTelefono({ ...alAbrir, ...queda }), 'sin deshacer lo que se guardó entre tanto desde el teléfono');
+      assert.equal(p.avisos.filter((aviso) => aviso === SIN_CONFIRMAR).length, 1);
     });
   }
 
@@ -198,6 +206,48 @@ for (const [que, { hacer, queda, antes = LO_DE_BETO }] of Object.entries(CAMBIOS
     assert.deepEqual(beto.tiene(), enLaCuenta);
   });
 }
+
+test('cuando se sabe cómo quedó, también lo dice lo que estaba abierto', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  red.estropear(TROPIEZOS[SI_SE_GUARDO]!);
+  const calc = p.calculadora('5');
+  calc.escribir(700);
+  calc.guardar();
+  await asentar();
+  p.borrarSimulacion('banco:9');
+  await asentar();
+  assert.deepEqual([calc.boton(), p.lista().match(/Valor simulado \d+/g)], ['Guardar simulación', ['Valor simulado 500']]);
+
+  red.arreglar();
+  p.pasan(5_000);
+  await asentar();
+
+  assert.deepEqual([calc.boton(), p.lista().match(/Valor simulado \d+/g)], ['Simulación guardada ✓', ['Valor simulado 700']]);
+  assert.match(p.tarjeta(), /1 simulación/);
+});
+
+test('lo que la cuenta rechaza se dice con su porqué y también se vuelve a mirar, si sigue dentro', async () => {
+  for (const sigue of [true, false]) {
+    const beto = crearCuenta({ ...LO_DE_BETO, radar_alerts: [] });
+    const pedidas: string[] = [];
+    const p = await abrir(navegador(sesionDe(beto.id)), (url, opciones) => { pedidas.push(url); return alRadar(url, opciones); });
+    // Con la que se creó en otro aparato ya tiene la de su plan.
+    beto.cambiarDesdeElTelefono(() => ({ radar_alerts: [alerta('cali')], radar_simulations: [], favorites: [] }));
+
+    void p.activarAlerta();
+    await asentar();
+    assert.match(p.avisos.join(), /Tu plan permite una alerta/);
+    if (!sigue) p.salir();
+    const antes = pedidas.length;
+    p.pasan(60_000);
+    await asentar();
+
+    assert.deepEqual(pedidas.slice(antes), sigue ? ['/api/favorites', '/api/account'] : []);
+    if (sigue) assert.deepEqual(p.aLaVista(), beto.tiene());
+  }
+});
 
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
   const beto = crearCuenta(LO_DE_BETO);
@@ -376,7 +426,7 @@ test('una que ya pasó sin que se supiera no vuelve después de borrarla', async
   const nav = await conDosSimulaciones();
   nav.guardar(sesionDe(beto.id));
   const red = unaRed();
-  red.estropear((url, opciones) => (url === '/api/account/sync' ? TROPIEZOS['la respuesta se pierde cuando ya estaba hecho']! : alRadar)(url, opciones));
+  red.estropear((url, opciones) => (url === '/api/account/sync' ? TROPIEZOS[SI_SE_GUARDO]! : alRadar)(url, opciones));
   const p = await abrir(nav, red.contestar);
   red.arreglar();
 

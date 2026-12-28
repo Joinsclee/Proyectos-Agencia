@@ -146,7 +146,7 @@ for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS))
     await p.pulsar('alerts-list', '[data-delete-alert]');
     await p.avanzar(alCaboDe);
 
-    assert.match(p.el('alert-message').textContent, /No se pudo eliminar la alerta/);
+    assert.match(p.el('alert-message').textContent, /No pudimos confirmar si la alerta se eliminó/);
     assert.equal(eliminar.disabled, false);
 
     p.red['/api/account/alerts/cali'] = () => laCuenta({ alerts: [] });
@@ -155,6 +155,17 @@ for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS))
     assert.equal(p.el('alert-message').textContent, 'Alerta eliminada.');
   });
 }
+
+test('mi cuenta: si al crear una alerta se pierde la respuesta, no se dice que no se creó', async () => {
+  for (const contesta of [FALLOS['no hay conexión']!.contesta, averia]) {
+    const p = await abrirCuenta({ '/api/account/alerts': contesta });
+    const boton = { disabled: false };
+    await p.el('alert-form').manejadores.submit![0]!({ preventDefault() {}, submitter: boton });
+
+    assert.match(p.el('alert-message').textContent, /No pudimos confirmar si la alerta se guardó/);
+    assert.equal(boton.disabled, false, 'se puede volver a pulsar');
+  }
+});
 
 test('mi cuenta: si falla solo la configuración, la cuenta se ve y de los correos no se dice nada', async () => {
   for (const contesta of [averia, demasiadas, FALLOS['no hay conexión']!.contesta]) {
