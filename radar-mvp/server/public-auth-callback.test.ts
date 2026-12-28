@@ -62,3 +62,57 @@ test('si no llega una sesión nueva, lleva a entrar en vez de guardar una que ya
   assert.equal(r.destino, '/login');
   assert.match(r.aviso, /contraseña/i);
 });
+
+/** Abre la vuelta con esa dirección, y con la marca que deja `login.js` al salir hacia el proveedor si la hubo. */
+function volver(hash: string, marca: string | null, search = '') {
+  const elementos = new Map<string, any>();
+  const guardado = new Map<string, string>();
+  const pestana = new Map<string, string>(marca ? [['radar_oauth', marca]] : []);
+  let destino = '';
+  vm.runInNewContext(guion, {
+    document: {
+      getElementById(id: string) {
+        if (!elementos.has(id)) elementos.set(id, { style: {}, textContent: '', focus() {}, addEventListener() {} });
+        return elementos.get(id);
+      },
+    },
+    location: { hash, search, replace(a: string) { destino = a; } },
+    history: { replaceState() {} },
+    localStorage: { setItem(k: string, v: string) { guardado.set(k, v); } },
+    sessionStorage: { getItem: (k: string) => pestana.get(k) ?? null, removeItem(k: string) { pestana.delete(k); } },
+    fetch: async () => ({ json: async () => ({}) }),
+    URLSearchParams,
+    console: { error() {} },
+  });
+  return {
+    guardado: Object.fromEntries(guardado), pestana: Object.fromEntries(pestana), destino,
+    titulo: elementos.get('title')?.textContent ?? '', texto: elementos.get('msg')?.textContent ?? '',
+  };
+}
+
+test('quien salió hacia Google desde aquí entra con lo que trae la vuelta', () => {
+  const r = volver('#access_token=la-de-ana&refresh_token=refresco-de-ana', 'google');
+
+  assert.deepEqual(r.guardado, { radar_token: 'la-de-ana', radar_refresh: 'refresco-de-ana' });
+  assert.equal(r.destino, '/');
+  assert.deepEqual(r.pestana, {}, 'la marca vale para una vuelta');
+});
+
+/**
+ * Un enlace con la sesión de otro dejaba a la persona dentro de una cuenta ajena sin
+ * notarlo: lo que guardara o pagara después quedaba en manos de quien mandó el enlace.
+ */
+test('una sesión que llega en un enlace, sin haber salido de aquí, no entra', () => {
+  const r = volver('#access_token=la-del-atacante&refresh_token=refresco-del-atacante', null);
+
+  assert.deepEqual(r.guardado, {});
+  assert.equal(r.destino, '');
+  assert.match(r.texto, /vuelve a intentarlo/i);
+});
+
+test('si el ingreso falla, la marca se gasta y el aviso sigue nombrando al proveedor', () => {
+  const r = volver('#error=access_denied', 'azure');
+
+  assert.deepEqual(r.pestana, {}, 'si no, un enlace ajeno abierto luego en esa pestaña entraría');
+  assert.match(r.texto, /Microsoft/);
+});

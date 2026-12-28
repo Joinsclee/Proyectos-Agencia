@@ -15,14 +15,21 @@ const token = params.get('access_token');
 const crudo = params.get('error_description') || params.get('error')
   || query.get('error_description') || query.get('error');
 
-/** Con qué proveedor salió de aquí. Lo dejó `login.js` antes de redirigir. */
-function proveedor() {
+/**
+ * Con qué proveedor salió de aquí. Lo dejó `login.js` antes de redirigir, y vale para una sola vuelta.
+ *
+ * Sin esa marca la sesión no empezó en esta pestaña: viene en un enlace, y podría ser la de otra persona.
+ */
+function gastarMarca() {
   try {
-    return ({ google: 'Google', azure: 'Microsoft' })[sessionStorage.getItem('radar_oauth')] || null;
+    const marca = sessionStorage.getItem('radar_oauth');
+    sessionStorage.removeItem('radar_oauth');
+    return ({ google: 'Google', azure: 'Microsoft' })[marca] || null;
   } catch {
     return null;
   }
 }
+const proveedor = gastarMarca();
 
 /**
  * Descodifica lo que llega, aunque venga codificado dos veces.
@@ -92,8 +99,7 @@ function explicar(mensaje, quien) {
 }
 
 function fail(mensajeCrudo) {
-  const quien = proveedor();
-  const { titulo, texto } = explicar(limpiar(mensajeCrudo), quien);
+  const { titulo, texto } = explicar(limpiar(mensajeCrudo), proveedor);
   document.getElementById('spinner').style.display = 'none';
   document.getElementById('title').textContent = titulo;
   document.getElementById('msg').textContent = texto;
@@ -170,11 +176,10 @@ function pedirContrasenaNueva(tokenRecuperacion) {
 // debe entrar todavía.
 if (token && params.get('type') === 'recovery') {
   pedirContrasenaNueva(token);
-} else if (token) {
+} else if (token && proveedor) {
   localStorage.setItem('radar_token', token);
   const refresh = params.get('refresh_token');
   if (refresh) localStorage.setItem('radar_refresh', refresh);
-  try { sessionStorage.removeItem('radar_oauth'); } catch { /* da igual */ }
   history.replaceState(null, '', '/auth/callback');
   location.replace('/');
 } else if (crudo) {
@@ -183,5 +188,6 @@ if (token && params.get('type') === 'recovery') {
   // Llegó el código pero no el token: el proveedor está a medias en Supabase.
   fail('unable to exchange external code');
 } else {
+  if (token) history.replaceState(null, '', '/auth/callback');
   fail('');
 }
