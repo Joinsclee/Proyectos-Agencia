@@ -91,6 +91,7 @@ export function navegador(inicial: Record<string, string> | Sesion) {
     },
     /** Desde ahora solo cabe algo si antes se quita otra cosa. */
     llenar: () => { capacidad = ocupa(guardado); },
+    hacerSitio: () => { capacidad = Infinity; },
     abrir(donde: Donde, contestar: Contestar = () => Response.json({ ok: true })) {
       const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
       const avisos: string[] = [];

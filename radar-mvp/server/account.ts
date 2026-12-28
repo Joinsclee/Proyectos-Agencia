@@ -377,22 +377,30 @@ const buscanLoMismo = (una: RadarAlertInput, otra: RadarAlertInput): boolean => 
   una.city === otra.city && una.budget === otra.budget && isDeepStrictEqual([...una.type].sort(), [...otra.type].sort())
 );
 
-/** Las alertas de la cuenta con esa cambiada o añadida. Pedir otra vez la misma, sin decir cuál es, no crea otra. */
+/**
+ * Las alertas de la cuenta con esa cambiada o añadida.
+ *
+ * No quedan dos que busquen lo mismo: gastarían dos de las que da el plan. Se queda la que ya lo buscaba, con
+ * lo que se le ha enviado, y activa si alguna de las dos lo estaba.
+ */
 function conAlerta(metadata: Metadata, alerta: RadarAlertInput): RadarAlert[] {
   const current = readAlerts(metadata);
   const maximo = maxAlertsForPlan(entitledPlanFromMetadata(metadata));
-  const existing = current.find((una) => (alerta.id ? una.id === alerta.id : buscanLoMismo(una, alerta)));
-  if (existing && !alerta.id && existing.active === alerta.active) return current;
+  const laQueCambia = current.find(({ id }) => id === alerta.id);
+  const gemela = current.find((una) => una !== laQueCambia && buscanLoMismo(una, alerta));
+  const existing = gemela ?? laQueCambia;
+  if (gemela && !laQueCambia && gemela.active === alerta.active) return current;
   if (!existing && current.length >= maximo) throw new LimiteDeAlertas(maximo);
   const now = new Date().toISOString();
   const next: RadarAlert = {
     ...existing,
     ...alerta,
+    active: alerta.active || !!(laQueCambia && gemela?.active),
     id: existing?.id ?? randomUUID(),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
-  return [next, ...current.filter((alert) => alert.id !== next.id)];
+  return [next, ...current.filter((alert) => alert !== existing && alert !== laQueCambia)];
 }
 
 export async function deleteAlert(userId: string, alertId: string) {

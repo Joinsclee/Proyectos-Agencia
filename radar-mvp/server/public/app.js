@@ -288,14 +288,21 @@ async function pedirJSON(url, opciones) {
  */
 async function pedirALaCuenta(url, cambio) {
   const quien = RadarSesion.persona();
-  const res = await fetchConSesion(url, cambio && {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cambio),
-    keepalive: true, // Llega aunque se cierre la pestaña nada más pulsar.
-    plazo: 60_000, // Todos estos cambios se pueden repetir: dicen cómo queda cada cosa.
-  });
-  const datos = await res.json().catch(() => null);
+  let res;
+  let datos;
+  try {
+    res = await fetchConSesion(url, cambio && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cambio),
+      keepalive: true, // Llega aunque se cierre la pestaña nada más pulsar.
+      plazo: 60_000, // Todos estos cambios se pueden repetir: dicen cómo queda cada cosa.
+    });
+    datos = await res.json().catch(() => null);
+  } catch (error) {
+    // Sin respuesta tampoco es un fallo que contar si ya no está quien lo pidió.
+    if (RadarSesion.persona() === quien) throw error;
+  }
   if (RadarSesion.persona() !== quien) return null;
   // Un 200 que no es del Radar no confirma nada: puede ser la página de un proxy.
   if (res.ok && datos) return datos;
@@ -359,16 +366,18 @@ async function leerLaCuenta() {
   ponerLoDeLaCuenta(datos.account);
   return true;
 }
+/** Cuándo se mira cómo quedó un cambio: la última, a los 145 segundos. El servidor puede tardar 120 en guardarlo. */
+const RELECTURAS = [...REINTENTOS_DE_LA_CUENTA, 60_000];
 let relectura = 0;
 /**
  * Vuelve a mirar cómo quedó la cuenta después de un cambio que no salió, o que no se sabe si salió.
  *
- * Las tres veces, aunque la primera conteste: el servidor puede terminar de guardarlo un minuto después
+ * Todas las veces, aunque la primera conteste: el servidor puede terminar de guardarlo bastante después
  * de que aquí se dejara de esperar. Y no se vuelve a mandar nada: para cuando llegara, esa persona pudo
  * haberlo cambiado desde otro aparato.
  */
 function releerLaCuenta(intento = 0, esta = ++relectura) {
-  const espera = REINTENTOS_DE_LA_CUENTA[intento];
+  const espera = RELECTURAS[intento];
   if (espera) setTimeout(async () => {
     if (esta !== relectura || !auth.token) return;
     const guardados = () => [...corazones].sort().join();
@@ -388,15 +397,18 @@ function ponerLoDeLaCuenta(account) {
   auth.account = account;
   // Las de este dispositivo que la cuenta ha llegado a tener no están pendientes de pasar. Aunque se
   // perdiera la respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
-  // Las que no enseñe se quedan: esta es la única copia.
-  const yaPasaron = new Set(comoLista(account.simulations).map(({ key }) => key));
-  ponerGuestSimulations(guestSimulations().filter(({ key }) => !yaPasaron.has(key)));
+  // Las que no enseñe, o enseñe con números de antes, se quedan: esta es la única copia.
+  const enLaCuenta = new Map(comoLista(account.simulations).map((una) => [una.key, una]));
+  ponerGuestSimulations(guestSimulations().filter((una) => {
+    const laSuya = enLaCuenta.get(una.key);
+    return !laSuya || Date.parse(una.savedAt) > Date.parse(laSuya.savedAt); // Como `sumarSimulaciones`.
+  }));
   // Lo que ya estaba a la vista: la calculadora de la ficha abierta, la lista y Mi Radar.
   document.querySelectorAll('.calc').forEach(pintarBotonDeGuardar);
   repintarSimulaciones();
   refrescarMiRadar();
 }
-/** Pasa a la cuenta las simulaciones que se guardaron aquí antes de entrar. Si alguna choca, manda la cuenta. */
+/** Pasa a la cuenta las simulaciones que se guardaron aquí sin sesión. Si alguna choca, vale la última que se guardó. */
 async function sumarLoDeAntes() {
   const deAntes = guestSimulations();
   if (!deAntes.length) return;
@@ -426,9 +438,14 @@ async function guardarEnLaCuenta(cambio) {
 /** Guarda una simulación, o la borra si es `null`. Dice si quedó hecho. */
 async function cambiarSimulacion(key, simulacion) {
   // Una pestaña que quedó de otra persona tampoco escribe aquí: al pedir, se vuelve a cargar.
-  if (auth.token || !RadarSesion.sigueSiendoSuya()) return guardarEnLaCuenta({ simulationChanges: { [key]: simulacion } });
-  const lasDemas = guestSimulations().filter((una) => una.key !== key);
-  if (!ponerGuestSimulations(simulacion ? [...lasDemas, simulacion] : lasDemas)) {
+  const lasDemas = () => guestSimulations().filter((una) => una.key !== key);
+  if (auth.token || !RadarSesion.sigueSiendoSuya()) {
+    const guardada = await guardarEnLaCuenta({ simulationChanges: { [key]: simulacion } });
+    // Si había una esperando a pasar, esto es posterior: sin quitarla, una borrada volvería en la próxima visita.
+    if (guardada) ponerGuestSimulations(lasDemas());
+    return guardada;
+  }
+  if (!ponerGuestSimulations(simulacion ? [...lasDemas(), simulacion] : lasDemas())) {
     showToast('No se pudo guardar en este dispositivo: no queda espacio en el navegador.');
     return false;
   }
@@ -880,6 +897,8 @@ const mandarCorazon = ({ kind, id, quiere }) => pedirALaCuenta('/api/favorites/t
 const sinMandar = ({ mandado }) => !mandado;
 async function llevarCorazon(clave) {
   let fallo = null;
+  let algunoFallo = false;
+  let algunoSalio = false;
   let sigueDentro = true;
   // Si se tocó otra vez mientras iba se manda también, haya salido bien o mal: es lo último que quiso.
   while (sigueDentro && sinMandar(deCamino.get(clave))) {
@@ -890,16 +909,20 @@ async function llevarCorazon(clave) {
       fallo = null;
       sigueDentro = !!datos;
       if (!datos) continue;
+      algunoSalio = true;
       marcar(corazones, clave, datos.favorited);
       confirmados = [...confirmados, [clave, datos.favorited]];
     } catch (error) {
       fallo = error;
+      algunoFallo = true;
     }
   }
   deCamino.delete(clave);
   pintarCorazones();
+  if (!sigueDentro) return;
   if (fallo) contarQueNoSalio(fallo); // Apagarse sin decir nada parecía que el corazón no funcionaba.
-  else if (sigueDentro && state.tab === 'guardados') loadGuardados();
+  else if (algunoFallo) releerLaCuenta(); // El que falló puede guardarse después del que salió.
+  if (algunoSalio && state.tab === 'guardados') void loadGuardados();
 }
 // Quien se arrepiente y cierra la pestaña: el que iba ya no vuelve a mirar. Si la página se recupera
 // tal como estaba, se manda otra vez y no cambia nada.

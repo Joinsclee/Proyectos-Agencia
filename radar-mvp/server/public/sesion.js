@@ -105,11 +105,12 @@
   /** Quita una sesión que ya no vale, y lo que se veía de su cuenta. Si entre tanto entró otra persona, lo suyo se queda. */
   function cerrar() {
     if (persona && sigueSiendoSuya()) {
-      guardarCuenta({ de: persona });
-      // Si no cabe ni eso, lo que no llegó a pasar no puede quedarse: sin nombre, pasaría a quien entre.
-      if (leerCuenta()?.de !== persona) olvidar([SIN_PASAR]);
+      // Primero la sesión: con el navegador lleno, es la que hace sitio para apuntar de quién es lo que se queda.
       localStorage.removeItem('radar_token');
       localStorage.removeItem('radar_refresh');
+      guardarCuenta({ de: persona });
+      // Si aun así no cupiera, lo que no llegó a pasar no puede quedarse: sin nombre, pasaría a quien entre.
+      if (leerCuenta()?.de !== persona) olvidar([SIN_PASAR]);
     }
     persona = null;
   }

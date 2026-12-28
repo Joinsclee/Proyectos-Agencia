@@ -201,6 +201,25 @@ test('cambiar Mi Radar cambia su alerta, y si estaba en pausa sigue en pausa', a
   assert.deepEqual(avisos().map(({ id, city, active }) => [id, city, active]), [['aviso-1', 'medellin', false], ['aviso-2', 'cali', true]]);
 });
 
+test('si Mi Radar pasa a buscar lo mismo que otra alerta, queda una sola, y activa si alguna lo estaba', async () => {
+  for (const [laDeMiRadar, laOtra] of [[true, true], [false, true], [true, false], [false, false]]) {
+    propios.radar_alerts = [
+      aviso('aviso-1', { budget: '500', type: [], active: laDeMiRadar }),
+      aviso('aviso-2', { city: 'medellin', budget: '500', type: [], active: laOtra, lastSentAt: ANTES }),
+      aviso('aviso-3', { city: 'cali' }),
+    ];
+
+    assert.equal((await cambiarMiRadar('medellin', 'aviso-1')).status, 200);
+
+    assert.deepEqual(
+      avisos().map(({ id, city, active, lastSentAt }) => [id, city, active, lastSentAt]).slice(0, 1),
+      [['aviso-2', 'medellin', laDeMiRadar || laOtra, ANTES]],
+      'se queda la que ya buscaba eso, con lo que ya se le envió',
+    );
+    assert.deepEqual(avisos().map(({ id }) => id), ['aviso-2', 'aviso-3']);
+  }
+});
+
 test('cambiar Mi Radar no trae de vuelta la alerta que se borró en otro aparato', async () => {
   propios.radar_alerts = [];
 

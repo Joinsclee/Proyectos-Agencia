@@ -309,9 +309,12 @@ test('lo que la cuenta termina de guardar cuando ya se había mirado también ac
   red.arreglar();
   const antes = pedidas.length;
 
-  p.pasan(5_000);
-  await asentar();
-  assert.equal(p.aLaVista().simulaciones, 'banco:9 500', 'el servidor sigue con ello');
+  // A los 5, 25 y 85 segundos. El servidor puede tardar 120: tres llamadas a la base, de 40 como mucho.
+  for (const espera of [5_000, 20_000, 60_000]) {
+    p.pasan(espera);
+    await asentar();
+    assert.equal(p.aLaVista().simulaciones, 'banco:9 500', 'el servidor sigue con ello');
+  }
   await alRadar(...elCambio!);
   for (let vuelta = 0; vuelta < 5; vuelta += 1) {
     p.pasan(60_000);
@@ -319,10 +322,11 @@ test('lo que la cuenta termina de guardar cuando ya se había mirado también ac
   }
 
   assert.equal(p.aLaVista().simulaciones, 'banco:5 700,banco:9 500');
-  assert.equal(pedidas.slice(antes).filter((url) => url === '/api/account').length, 3, 'y deja de mirar');
+  assert.equal(pedidas.slice(antes).filter((url) => url === '/api/account').length, 4, 'y deja de mirar');
 });
 
-test('en Guardados, lo que se quitó sin saberse deja de salir cuando se sabe', async () => {
+/** Guardados con el único inmueble de Beto a la vista, y las veces que se ha pedido la lista. */
+async function enGuardados() {
   const beto = crearCuenta(LO_DE_BETO);
   const red = unaRed();
   let listas = 0;
@@ -334,6 +338,25 @@ test('en Guardados, lo que se quitó sin saberse deja de salir cuando se sabe', 
   });
   await p.verGuardados();
   assert.equal(p.guardados(), '9');
+  return { beto, red, p, listas: () => listas };
+}
+
+test('en Guardados, si se quita uno y volver a ponerlo falla, deja de salir', async () => {
+  const { red, p, listas } = await enGuardados();
+  const { contestar, pendientes } = retenida();
+  red.estropear(contestar);
+  void p.corazon('banco', '9');
+  void p.corazon('banco', '9');
+  await asentar();
+  red.estropear(TROPIEZOS['no hay red']!);
+  await pendientes[0]!.soltar();
+
+  assert.deepEqual([p.guardados(), p.aLaVista().corazones, p.avisos], ['Sin guardados aún', '', [SIN_CONFIRMAR]]);
+  assert.equal(listas(), 2);
+});
+
+test('en Guardados, lo que se quitó sin saberse deja de salir cuando se sabe', async () => {
+  const { red, p, listas } = await enGuardados();
 
   red.estropear(TROPIEZOS[SI_SE_GUARDO]!);
   void p.corazon('banco', '9');
@@ -346,7 +369,7 @@ test('en Guardados, lo que se quitó sin saberse deja de salir cuando se sabe', 
   }
 
   assert.equal(p.guardados(), 'Sin guardados aún');
-  assert.equal(listas, 2, 'y solo se vuelve a pedir si cambió');
+  assert.equal(listas(), 2, 'y solo se vuelve a pedir si cambió');
 });
 
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
@@ -671,8 +694,8 @@ test('lo que se guardó antes de entrar y no pudo pasar espera a su dueño aunqu
   }
 });
 
-test('si en el navegador no cabe ni de quién son, las que no pudieron pasar no se quedan para quien entre después', async () => {
-  for (const como of ['cierra la sesión', 'le caduca']) {
+test('con el navegador lleno, las que no pudieron pasar también esperan a su dueño, y no son de quien entre después', async () => {
+  for (const [como, quienEntra] of ['cierra la sesión', 'le caduca'].flatMap((una) => ['su dueño', 'otra persona'].map((quien) => [una, quien]))) {
     const [ana, beto] = [crearCuenta({}), crearCuenta(LO_DE_BETO)];
     const nav = await conDosSimulaciones();
     nav.guardar(sesionDe(ana.id));
@@ -683,10 +706,12 @@ test('si en el navegador no cabe ni de quién son, las que no pudieron pasar no 
 
     red.estropear(sesionCaducada);
     if (como === 'le caduca') await p.pedir('/api/account'); else p.salir();
-    nav.guardar(sesionDe(beto.id, 2));
+    nav.hacerSitio();
+    nav.guardar(sesionDe(quienEntra === 'su dueño' ? ana.id : beto.id, 2));
     await abrir(nav);
 
-    assert.equal(beto.tiene().simulaciones, 'banco:9 500', como);
+    assert.equal(ana.tiene().simulaciones, quienEntra === 'su dueño' ? 'banco:1 100,banco:9 100' : '', `${como}, entra ${quienEntra}`);
+    assert.equal(beto.tiene().simulaciones, 'banco:9 500', `${como}, entra ${quienEntra}`);
   }
 });
 
@@ -710,6 +735,58 @@ test('lo que se guarda sin entrar donde caducó una sesión es de su dueño, y n
 
     assert.equal(ana.tiene().simulaciones, quienEntra === 'su dueño' ? 'banco:5 700' : '');
     assert.equal(beto.tiene().simulaciones, 'banco:9 500');
+  }
+});
+
+/** Ana tiene una simulación en su cuenta, le caduca la sesión y la cambia: se le dice que pasará a su cuenta. */
+async function conUnaCambiadaAlCaducar() {
+  const ana = crearCuenta({ radar_simulations: [{ ...simulacion('5', 300), savedAt: DESDE }] });
+  const nav = navegador(sesionDe(ana.id));
+  const red = unaRed();
+  const p = await abrir(nav, red.contestar);
+  red.estropear(sesionCaducada);
+  await p.pedir('/api/account');
+  p.guardarSimulacion('5', 280);
+  await asentar();
+  nav.guardar(sesionDe(ana.id, 2));
+  return { ana, nav };
+}
+
+test('la que se cambió al caducar la sesión pasa a la cuenta, aunque allí estuviera con otros números', async () => {
+  const { ana, nav } = await conUnaCambiadaAlCaducar();
+
+  const p = await abrir(nav);
+
+  assert.deepEqual([ana.tiene().simulaciones, p.aLaVista().simulaciones], ['banco:5 280', 'banco:5 280']);
+  assert.deepEqual(p.avisos, ['Las simulaciones que guardaste en este dispositivo ya están en tu cuenta.']);
+  assert.deepEqual((await abrir(nav)).avisos, [], 'y solo pasa una vez');
+});
+
+test('si después se cambió en otro aparato, vale la del otro aparato', async () => {
+  const { ana, nav } = await conUnaCambiadaAlCaducar();
+  ana.cambiarDesdeElTelefono(() => ({ radar_simulations: [{ ...simulacion('5', 250), savedAt: '2999-01-01T00:00:00.000Z' }] }));
+
+  const p = await abrir(nav);
+
+  assert.deepEqual([ana.tiene().simulaciones, p.aLaVista().simulaciones, p.avisos], ['banco:5 250', 'banco:5 250', []]);
+});
+
+test('si no pudo pasar y entre tanto se borra o se cambia en la cuenta, no vuelve la próxima vez', async () => {
+  for (const [hacer, queda] of [
+    [(p: Pestana) => p.borrarSimulacion('banco:5'), ''],
+    [(p: Pestana) => p.guardarSimulacion('5', 200), 'banco:5 200'],
+  ] as const) {
+    const { ana, nav } = await conUnaCambiadaAlCaducar();
+    const red = unaRed();
+    red.estropear((url, opciones) => (url === '/api/account/sync' ? TROPIEZOS['el servidor no puede']! : alRadar)(url, opciones));
+    const p = await abrir(nav, red.contestar);
+    red.arreglar();
+
+    hacer(p);
+    await asentar();
+    await abrir(nav);
+
+    assert.equal(ana.tiene().simulaciones, queda);
   }
 });
 
@@ -895,6 +972,49 @@ test('si se arrepiente y el primer envío falla, también se manda lo último qu
     assert.equal(beto.tiene().corazones, elSegundo === 'llega' ? 'banco:9' : 'banco:5,banco:9');
     assert.deepEqual(p.avisos, elSegundo === 'llega' ? [] : [SIN_CONFIRMAR]);
   }
+});
+
+test('si un envío falla y el siguiente sale, se vuelve a mirar: el que falló puede guardarse después', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  let elPrimero: Parameters<Contestar> | undefined;
+  let cortar = (_: Error): void => {};
+  red.estropear((...peticion) => { elPrimero = peticion; return new Promise((_, fallar) => { cortar = fallar; }); });
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '5');
+  await asentar();
+  red.arreglar();
+  cortar(new TypeError('Failed to fetch'));
+  await asentar();
+  assert.deepEqual([p.aLaVista().corazones, p.avisos], ['banco:9', []], 'el segundo dice que no está');
+
+  await alRadar(...elPrimero!);
+  p.pasan(5_000);
+  await asentar();
+
+  assert.deepEqual([beto.tiene().corazones, p.aLaVista().corazones], ['banco:5,banco:9', 'banco:5,banco:9']);
+});
+
+test('si otra petición descubre que la sesión caducó, el corazón que iba no se manda otra vez ni lo tapa con otro aviso', async () => {
+  const beto = crearCuenta(LO_DE_BETO);
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(beto.id)), red.contestar);
+  let envios = 0;
+  let cortar = (_: Error): void => {};
+  red.estropear((url, opciones) => {
+    if (url !== '/api/favorites/toggle') return sesionCaducada(url, opciones);
+    envios += 1;
+    return new Promise((_, fallar) => { cortar = fallar; });
+  });
+  void p.corazon('banco', '5');
+  void p.corazon('banco', '5');
+  await p.pedir('/api/account');
+  cortar(new TypeError('Failed to fetch'));
+  await asentar();
+
+  assert.deepEqual(p.avisos, ['Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.']);
+  assert.deepEqual([envios, p.aLaVista()], [1, NADA]);
 });
 
 test('si la sesión caduca con un corazón tocado dos veces, se dice una sola vez y no se insiste', async () => {

@@ -187,10 +187,23 @@ export function cambiarSimulaciones(
   return [...cambiadas, ...guardadas.filter(({ key }) => !Object.hasOwn(cambios, key))];
 }
 
-/** Las de la cuenta con las que falten de otra lista. Si chocan se queda la de la cuenta, y repetirlo no cambia nada. */
+/** ¿Se guardó después que la otra? Si alguna no dice cuándo, no se sabe y es que no. `app.js` lleva la misma cuenta. */
+const esPosterior = (una: Simulation, otra: Simulation): boolean => (
+  Date.parse(String(una.savedAt)) > Date.parse(String(otra.savedAt))
+);
+
+/**
+ * Las de la cuenta con las que falten de otra lista. Si chocan se queda la de la cuenta, salvo que la otra
+ * se guardara después: es la que se cambió con la sesión caducada. Repetirlo no cambia nada.
+ */
 export function sumarSimulaciones(guardadas: readonly Simulation[], otras: readonly Simulation[]): Simulation[] {
-  const yaEstan = new Set(guardadas.map(({ key }) => key));
-  return [...otras.filter(({ key }) => !yaEstan.has(key)), ...guardadas];
+  const enLaCuenta = new Map(guardadas.map((una) => [una.key, una]));
+  const pasan = otras.filter((una) => {
+    const laSuya = enLaCuenta.get(una.key);
+    return !laSuya || esPosterior(una, laSuya);
+  });
+  const lasQuePasan = new Set(pasan.map(({ key }) => key));
+  return [...pasan, ...guardadas.filter(({ key }) => !lasQuePasan.has(key))];
 }
 
 export function commercialPlanFromMetadata(metadata: Record<string, unknown> | null | undefined): CommercialPlan {
