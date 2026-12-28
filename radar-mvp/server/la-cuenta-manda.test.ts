@@ -200,19 +200,50 @@ test('dos cambios seguidos llegan en su orden, y ninguno se ve deshecho mientras
     ? new Promise((listo) => { enEspera.push(() => listo(contestar(url, opciones))); })
     : contestar(url, opciones)));
 
-  p.guardarSimulacion('9', 600);
+  p.guardarSimulacion('5', 600);
   await asentar();
-  p.guardarSimulacion('9', 700);
-  p.guardarSimulacion('5', 100);
+  p.guardarSimulacion('5', 700);
+  p.borrarSimulacion('banco:9');
   await asentar();
   assert.equal(enEspera.length, 1, 'el segundo espera a que llegue el primero');
 
   enEspera.shift()!();
   await asentar();
-  assert.equal(p.aLaVista().simulaciones, 'banco:5 100,banco:9 700', 'la respuesta del primero no trae todavía el segundo');
+  assert.equal(p.aLaVista().simulaciones, 'banco:5 700', 'la respuesta del primero no trae todavía lo demás');
 
   while (enEspera.length) { enEspera.shift()!(); await asentar(); }
-  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 100,banco:9 700');
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700');
+});
+
+test('un envío que se queda a medias no deja esperando para siempre a los que vienen detrás', async () => {
+  const cuenta = LO_DE_BETO();
+  const { contestar } = servidorCon(cuenta);
+  let sePierde = false;
+  const p = await abrir(elDeBeto(), (url, opciones) => (sePierde ? new Promise(() => {}) : contestar(url, opciones)));
+  sePierde = true;
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  sePierde = false;
+  p.guardarSimulacion('6', 100);
+  await asentar();
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:9 500');
+
+  p.pasan(60_000);
+  await asentar();
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:5 700,banco:6 100,banco:9 500');
+});
+
+test('al terminar de personalizar se ve hecho y sube a la cuenta sin esperar al listado', async () => {
+  const cuenta = LO_DE_BETO();
+  const { contestar } = servidorCon(cuenta);
+  const p = await abrir(elDeBeto(), (url, opciones) => (url === '/api/portal' ? new Promise(() => {}) : contestar(url, opciones)));
+
+  void p.personalizar({ city: 'medellin', budget: '300', type: ['house'] });
+  await asentar();
+
+  assert.match(p.avisos.join(), /quedó personalizado/);
+  assert.match(p.tarjeta(), /medellin/i);
+  assert.equal(enLaCuenta(cuenta).ciudad, 'medellin');
 });
 
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
@@ -344,6 +375,49 @@ test('lo que había sin dueño se suma a la cuenta de quien entra, y no le quita
   assert.deepEqual(p.aLaVista(), enLaCuenta(cuenta));
 });
 
+test('lo que se guardó aquí mirando sin cuenta no cambia lo que ya tenía quien entra', async () => {
+  const cuenta = LO_DE_BETO();
+  const nav = navegador({});
+  const sinCuenta = nav.abrir('la aplicación');
+  sinCuenta.guardarSimulacion('9', 300);
+  sinCuenta.guardarSimulacion('1', 300);
+
+  nav.guardar(sesionDe('beto'));
+  await abrir(nav, servidorCon(cuenta).contestar);
+
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:9 500');
+});
+
+test('lo que no llegó a la cuenta de una persona no acaba en la de la siguiente', async () => {
+  for (const cierraLaSesion of [true, false]) {
+    const cuenta = LO_DE_BETO();
+    const nav = navegador(sesionDe('ana'));
+    const p = nav.abrir('la aplicación', () => { throw new TypeError('Failed to fetch'); });
+    p.guardarSimulacion('5', 700);
+    await asentar();
+    if (cierraLaSesion) p.salir();
+
+    nav.guardar(sesionDe('beto'));
+    await abrir(nav, servidorCon(cuenta).contestar);
+
+    assert.deepEqual(cuenta, LO_DE_BETO(), cierraLaSesion ? 'cerrando la sesión' : 'entrando encima');
+  }
+});
+
+test('lo que se pulse en una pestaña que quedó de otra persona no llega a la cuenta de quien entró después', async () => {
+  const cuenta = LO_DE_BETO();
+  const nav = navegador(sesionDe('ana'));
+  const deAna = nav.abrir('la aplicación');
+  nav.guardar(sesionDe('beto'));
+  const deBeto = await abrir(nav, servidorCon(cuenta).contestar);
+
+  deAna.guardarSimulacion('5', 700); // Se está volviendo a cargar, pero todavía responde.
+  deBeto.guardarSimulacion('6', 100);
+  await asentar();
+
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:6 100,banco:9 500');
+});
+
 test('quien crea su cuenta se lleva todo lo que preparó sin ella', async () => {
   const cuenta: Cuenta = { preferences: null, simulations: [], alerts: [] };
 
@@ -370,6 +444,22 @@ test('si no se pudo sumar, se suma la próxima vez y sin pisar lo que haya cambi
     await abrir(nav, red);
     assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:7 500,banco:9 500', fallo);
   }
+});
+
+test('si no se pudo leer al abrir, se lee con el primer cambio, y se suma lo que hubiera de antes', async () => {
+  const cuenta = LO_DE_BETO();
+  const { contestar } = servidorCon(cuenta);
+  let falla = true;
+  const p = navegador({ ...SIN_DUENO, ...sesionDe('beto') })
+    .abrir('la aplicación', (url, opciones) => (falla ? new Response('', { status: 503 }) : contestar(url, opciones)));
+  await assert.rejects(p.sincronizar());
+
+  falla = false;
+  p.guardarSimulacion('5', 700);
+  await asentar();
+
+  assert.equal(enLaCuenta(cuenta).simulaciones, 'banco:1 300,banco:5 700,banco:9 500');
+  assert.equal(p.bienvenidas(), 1);
 });
 
 test('una pestaña que se abrió antes de sumar tampoco pisa la cuenta', async () => {

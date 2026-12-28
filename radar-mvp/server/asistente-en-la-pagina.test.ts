@@ -17,15 +17,19 @@ const RESPUESTAS: Record<string, Respuesta> = {
   '/api/asistente': { cuerpo: { ok: true, respuesta: 'Una venta que ordena un juez.' } },
 };
 
+/** Lo que el Radar solo contesta a quien tiene cuenta. */
+const CON_SESION = ['/api/account', '/api/asistente'];
+
 /** La página abierta por Ana una hora después de entrar: el Radar ya no reconoce su token. */
 async function abrirAsistente(cambios: Record<string, Respuesta | Promise<Respuesta>> = {}) {
   const pagina = await abrirPagina({
     html: 'index.html', guiones: ['asistente.js'], token: CADUCADO, guardado: { radar_refresh: 'refresco' },
-    responder: (ruta, { headers }) => (
-      (headers as Record<string, string> | undefined)?.Authorization === `Bearer ${CADUCADO}`
+    responder: (ruta, { headers }) => {
+      const { Authorization = `Bearer ${CADUCADO}` } = (headers ?? {}) as Record<string, string>;
+      return CON_SESION.includes(ruta) && Authorization === `Bearer ${CADUCADO}`
         ? { status: 401, cuerpo: { ok: false, error: 'Inicia sesión para usar el asistente' } }
-        : cambios[ruta] ?? RESPUESTAS[ruta]
-    ),
+        : cambios[ruta] ?? RESPUESTAS[ruta];
+    },
   });
   return {
     ...pagina,

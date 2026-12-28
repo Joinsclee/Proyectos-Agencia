@@ -81,6 +81,8 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
       const avisos: string[] = [];
       let bienvenidas = 0;
+      /** Lo que la página dejó para dentro de un rato. */
+      let relojes: Array<{ vence: () => void; ms: number }> = [];
       /** Lo que hace la página al pulsar, según dónde escucha. */
       const alPulsar: Record<string, (e: object) => unknown> = {};
       const quienEscucha = (sitio: string) => ({
@@ -96,7 +98,11 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
-        fetch: async (url: string, opciones?: object) => contestar(url, opciones),
+        fetch: async (url: string, opciones: Parameters<Contestar>[1] & { signal?: AbortSignal } = {}) => Promise.race([
+          contestar(url, opciones),
+          new Promise<never>((_, cortar) => { opciones.signal?.addEventListener('abort', () => cortar(opciones.signal?.reason)); }),
+        ]),
+        setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
         document: quienEscucha('la lista de simulaciones'),
@@ -107,9 +113,10 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         showToast: (texto: string) => { avisos.push(texto); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
         ...Object.fromEntries([
-          'renderAuthBar', 'paintFavs', 'ponerCiudadesDelRadar', 'ponerRadarDeLaCuenta', 'abrirSimulaciones', 'setTimeout',
+          'renderAuthBar', 'paintFavs', 'ponerCiudadesDelRadar', 'ponerRadarDeLaCuenta', 'abrirSimulaciones',
         ].map((f) => [f, () => {}])),
-        aplicarRadar: async () => {},
+        // Trae el listado, que puede tardar o no llegar.
+        aplicarRadar: async () => { try { await contestar('/api/portal'); } catch { /* lo dice el listado */ } },
       });
       vm.runInContext('window = globalThis; class Element {}', contexto);
       vm.runInContext(PAGINAS[donde].guion, contexto);
@@ -125,6 +132,12 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         avisos,
         recargas: () => pestana.recargas,
         bienvenidas: () => bienvenidas,
+        /** Pasa ese rato: corre lo que la página había dejado para entonces. */
+        pasan(ms: number) {
+          const vencidos = relojes.filter((reloj) => reloj.ms <= ms);
+          relojes = relojes.filter((reloj) => !vencidos.includes(reloj));
+          vencidos.forEach(({ vence }) => vence());
+        },
         suceso: (tipo: string, e: object) => pestana.oyentes.filter(([t]) => t === tipo).forEach(([, f]) => f(e)),
         pedir: correr(`(url) => ${PAGINAS[donde].pedir}(url)`) as (url: string) => Promise<Response>,
         /** Un listado o una ficha, que a una sesión caducada le contestan como a cualquiera. */
