@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 import { calentarLaWeb } from './calentar.js';
 
 const port = Number(process.env.E2E_PORT || 8790);
@@ -525,6 +525,27 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await ciudad.inputValue(), destino, 'el clic no movió el filtro de ciudad');
 
       assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('si fallan las listas de los filtros se puede seguir buscando, y limpiar limpia', async () => {
+    // Al recargar con una ciudad puesta, la búsqueda esperaba a la lista de barrios: si se
+    // caía, la página no pasaba de «Preparando el portal…» ni ofrecía reintentar.
+    const { context, page } = await openIsolatedPage();
+    try {
+      const sinServicio = (ruta: Route) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' });
+      await page.route('**/api/facets*city=*', sinServicio);
+      await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), 'medellin');
+
+      await page.route('**/api/facets*', sinServicio);
+      await page.locator('#clear').click();
+      await page.waitForFunction(() => !location.search.includes('city='), undefined, { timeout: 30_000 });
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), '', 'el botón Limpiar dejó la ciudad puesta');
     } finally {
       await context.close();
     }

@@ -1500,23 +1500,58 @@ function fSelectDependiente(key, label, aviso) {
     + `<select id="f-${esc(key)}" disabled><option value="">${esc(aviso)}</option></select></div>`;
 }
 
-async function repopZones(city) {
+/** Los barrios de cada ciudad, pedidos una vez por visita: el panel se repinta varias. */
+const barriosPorCiudad = new Map();
+function pedirBarrios(city) {
+  const yaPedidos = barriosPorCiudad.get(city);
+  if (yaPedidos) return yaPedidos;
+  const pedidos = fetch(`/api/facets?source=portal&city=${encodeURIComponent(city)}`, { signal: AbortSignal.timeout(25000) })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then((fc) => fc.zones || []);
+  barriosPorCiudad.set(city, pedidos);
+  pedidos.catch(() => barriosPorCiudad.delete(city));
+  return pedidos;
+}
+
+/**
+ * Llena los barrios de una ciudad. No falla nunca y nadie la espera para buscar.
+ *
+ * La lista solo ayuda a acotar, pero la búsqueda iba detrás: con la base lenta la página se
+ * quedaba en «Preparando el portal…», y si la lista se caía no salía de ahí, sin resultados
+ * ni botón de reintentar. `barrio` es el que hay que dejar puesto, venga o no en la lista.
+ */
+function repopZones(city, barrio = '') {
   const sel = $('f-zone'); if (!sel) return;
+  const pintar = (primera, zonas, elegido) => {
+    sel.innerHTML = `<option value="">${esc(primera)}</option>`
+      + zonas.map((z) => `<option value="${esc(z)}">${esc(nombreLugar(z))}</option>`).join('');
+    if (elegido) restaurarValorDeFiltro('f-zone', elegido);
+    sel.disabled = sel.options.length < 2;
+  };
+  delete sel.dataset.caida;
   // Sin ciudad no hay barrios que ofrecer. Volver a apagarlo importa tanto como
   // encenderlo: quien acota a Pereira, elige un barrio y luego vuelve a «Todas
   // las ciudades» se quedaría con un barrio de Pereira aplicado y sin forma de
   // entender por qué el listado sigue acotado.
-  if (!city) {
-    sel.innerHTML = '<option value="">Elige una ciudad primero</option>';
-    sel.disabled = true;
-    return;
-  }
-  const fc = await fetch(`/api/facets?source=portal&city=${encodeURIComponent(city)}`).then((r) => r.json());
-  const zonas = fc.zones || [];
-  sel.disabled = zonas.length === 0;
-  sel.innerHTML = zonas.length
-    ? '<option value="">Todos los barrios</option>' + zonas.map((z) => `<option value="${esc(z)}">${esc(nombreLugar(z))}</option>`).join('')
-    : '<option value="">Sin barrios en esta ciudad</option>';
+  if (!city) { pintar('Elige una ciudad primero', [], ''); return; }
+  // El barrio de la ciudad anterior se quita ya: la búsqueda sale sin esperar a la lista
+  // nueva, y con él puesto se buscaba «Laureles» en Cali.
+  pintar('Cargando barrios…', [], barrio);
+  const sigueSiendoEsta = () => $('f-zone') === sel && $('f-city')?.value === city;
+  pedirBarrios(city).then((zonas) => {
+    if (sigueSiendoEsta()) pintar(zonas.length ? 'Todos los barrios' : 'Sin barrios en esta ciudad', zonas, sel.value);
+  }).catch((error) => {
+    console.warn('barrios:', error);
+    if (!sigueSiendoEsta()) return;
+    pintar('Barrios no disponibles', [], sel.value);
+    sel.dataset.caida = '1';
+  });
+}
+
+/** Si la lista de barrios se cayó, cada búsqueda es otra oportunidad de traerla. */
+function reintentarBarrios() {
+  const sel = $('f-zone');
+  if (sel?.dataset.caida) repopZones($('f-city').value, sel.value);
 }
 /**
  * Plan que el servidor declaró en la última respuesta.
@@ -1563,7 +1598,11 @@ function readFilters() {
 $('filters-toggle').addEventListener('click', () => {
   setFiltersOpen(!document.querySelector('.controls').classList.contains('is-open'));
 });
-$('clear').addEventListener('click', () => buildFilters().then(() => {
+$('clear').addEventListener('click', () => buildFilters().catch(() => {
+  // Sin listas nuevas valen las que ya hay: si no, el botón no hacía nada.
+  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => { el.value = el.options?.[0]?.value ?? ''; });
+  repopZones('');
+}).then(() => {
   updateFilterCount();
   if (radarPreferences.complete) showToast('Filtros temporales limpios. Tu Radar guardado sigue disponible.');
   load(1);
@@ -1864,11 +1903,11 @@ function renderVecinas() {
   caja.innerHTML = `<span class="vecinas-lbl">Mismo mercado que ${esc(nombreCiudad(ciudad))}:</span>`
     + vecinas.map((c) => `<button class="vecina" type="button" data-vecina="${esc(c)}">${esc(nombreCiudad(c))}</button>`).join('');
   caja.querySelectorAll('[data-vecina]').forEach((b) => {
-    b.addEventListener('click', async () => {
+    b.addEventListener('click', () => {
       const sel = $('f-city');
       if (!sel) return;
       sel.value = b.dataset.vecina;
-      await repopZones(sel.value);
+      repopZones(sel.value);
       updateFilterCount();
       load(1);
     });
@@ -1900,10 +1939,7 @@ async function reconstruirFiltrosConservandoValores() {
   for (const [id, valor] of previos) restaurarValorDeFiltro(id, valor);
 
   const ciudad = $('f-city');
-  if (zona && ciudad?.value) {
-    await repopZones(ciudad.value);
-    restaurarValorDeFiltro('f-zone', zona);
-  }
+  if (ciudad?.value) repopZones(ciudad.value, zona);
   updateFilterCount();
 }
 
@@ -1919,7 +1955,7 @@ async function reconstruirFiltrosConservandoValores() {
  * El barrio va al final y aparte porque sus opciones dependen de la ciudad: hay
  * que repoblarlas antes o se restauraría un valor que la lista todavía no tiene.
  */
-async function restaurarFiltrosCompatibles(previos) {
+function restaurarFiltrosCompatibles(previos) {
   if (!previos || !previos.size) return;
   const zona = previos.get('f-zone');
   for (const [id, valor] of previos) {
@@ -1929,10 +1965,7 @@ async function restaurarFiltrosCompatibles(previos) {
     restaurarValorDeFiltro(id, valor);
   }
   const ciudad = $('f-city');
-  if (zona && ciudad?.value && $('f-zone')) {
-    await repopZones(ciudad.value);
-    restaurarValorDeFiltro('f-zone', zona);
-  }
+  if (ciudad?.value) repopZones(ciudad.value, zona);
   updateFilterCount();
 }
 
@@ -2072,7 +2105,7 @@ const historial = window.__radarHistorial.crear({
  * El barrio va aparte porque sus opciones dependen de la ciudad: hay que repoblar
  * la lista antes, o se restauraría un valor que todavía no existe en ella.
  */
-async function aplicarEstadoDeLaUrl(estado) {
+function aplicarEstadoDeLaUrl(estado) {
   const filtros = estado.filtros;
   const pendientes = {};
   for (const [control, parametro] of window.__radarUrlEstado.CONTROLES) {
@@ -2085,10 +2118,7 @@ async function aplicarEstadoDeLaUrl(estado) {
   estadoUrlPendiente = Object.keys(pendientes).length ? pendientes : null;
 
   const ciudad = $('f-city');
-  if (state.tab === 'portal' && ciudad?.value) {
-    await repopZones(ciudad.value);
-    if (filtros.zone != null) restaurarValorDeFiltro('f-zone', filtros.zone);
-  }
+  if (state.tab === 'portal' && ciudad?.value) repopZones(ciudad.value, filtros.zone);
   updateFilterCount();
 }
 
@@ -2168,7 +2198,7 @@ async function applyRadarPreferences(preferences, reload = false) {
   const budget = $('f-priceMax');
   if (city && [...city.options].some((option) => option.value === preferences.city)) {
     city.value = preferences.city;
-    await repopZones(preferences.city);
+    repopZones(preferences.city);
   }
   // El filtro de la pantalla acepta UN tipo, y las preferencias ahora pueden traer
   // varios. Se aplica solo si eligió uno: con dos o tres, forzar el primero
@@ -2513,6 +2543,7 @@ async function load(page) {
   sincronizarUrl(page);
   if (state.tab === 'home') return loadHome();
   if (state.tab === 'guardados') return loadGuardados();
+  reintentarBarrios();
   const loadSeq = ++state.loadSeq;
   state.loading = true;
   state.page = page;
@@ -5337,7 +5368,7 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
   try {
     await buildFilters();
     if (state.tab === 'portal') await applyRadarPreferences(radarPreferences);
-    await restaurarFiltrosCompatibles(filtrosPrevios);
+    restaurarFiltrosCompatibles(filtrosPrevios);
   } catch (error) {
     console.error('filters:', error);
     $('filters').innerHTML = '<div class="f-note">Los filtros no están disponibles por el momento.</div>';
@@ -5688,7 +5719,7 @@ try {
    * —precio mínimo y valoración del Índice CRECE—. Los usa `aplicar()`, que recibe
    * búsquedas de fuera; lo que no venga no se toca.
    */
-  async function volcarEnPanel(fuente, extras = {}) {
+  function volcarEnPanel(fuente, extras = {}) {
     const ciudad = $('f-city');
     if (ciudad && tieneOpcion(ciudad, selCiudad.value)) {
       const cambia = ciudad.value !== selCiudad.value;
@@ -5696,7 +5727,7 @@ try {
       // El barrio pertenece a UNA ciudad. Sin repoblarlo, quien busca en Pereira
       // después de haber elegido un barrio de Bogotá se queda filtrando por un
       // barrio que no existe en su ciudad, y la pantalla sale vacía sin explicación.
-      if (cambia && fuente === 'portal') await repopZones(ciudad.value);
+      if (cambia && fuente === 'portal') repopZones(ciudad.value);
     }
     const tipo = $('f-type');
     if (tipo && tieneOpcion(tipo, selTipo.value)) tipo.value = selTipo.value;
@@ -5748,7 +5779,7 @@ try {
       // vez de reconstruirlo, y así sobreviven los filtros de abajo que el buscador
       // no ofrece —estrato, habitaciones, banco—: buscar otra vez no es motivo para
       // borrar lo que la persona afinó a mano.
-      await volcarEnPanel(fuente, extras);
+      volcarEnPanel(fuente, extras);
       await load(1);
     } else {
       await activarPestana(fuente, () => volcarEnPanel(fuente, extras));
