@@ -1,6 +1,13 @@
 /* Radar local — consume /api/* en vivo. Look RadarMVP + paginación numerada. */
 'use strict';
 
+// iOS 15 no lo trae, y sin él no salían ni la portada ni ningún listado.
+AbortSignal.timeout ??= (ms) => {
+  const corte = new AbortController();
+  setTimeout(() => corte.abort(), ms);
+  return corte.signal;
+};
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -1360,6 +1367,16 @@ function aplicarVistaDePestana() {
   }
 }
 
+/** Lo que el panel tiene puesto ahora mismo, por control. */
+function valoresDelPanel() {
+  const puestos = new Map();
+  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => {
+    if (el.value) puestos.set(el.id, el.value);
+  });
+  return puestos;
+}
+
+/** Arma el panel de la sección. Devuelve lo que tenía puesto el que sustituye, si lo sustituye. */
 async function buildFilters() {
   const tab = state.tab;
   const controls = document.querySelector('.controls');
@@ -1385,7 +1402,7 @@ async function buildFilters() {
     // El barrio nace APAGADO y sin opciones. Ofrecerlos todos —los de las 77
     // ciudades juntos— no acota nada: en la misma lista salían barrios de Pereira
     // y de Bogotá, y elegir uno sin haber dicho la ciudad no significa nada. Se
-    // llena solo cuando hay ciudad, en `repopZones`.
+    // llena solo cuando hay ciudad, en `traerBarrios`.
     if (tab === 'portal') html += fSelectDependiente('zone', 'Barrio', 'Elige una ciudad primero');
     html += fSelect('type', 'Tipo', fc.types, typeLbl);
     // En Bancos, la entidad es lo primero que la gente quiere acotar: cada banco
@@ -1457,6 +1474,7 @@ async function buildFilters() {
   // Mismo criterio que `state.loadSeq` usa para los listados: el que llega tarde
   // se descarta.
   if (state.tab !== tab) return;
+  const previos = valoresDelPanel();
   $('filters').innerHTML = html;
   updateFilterCount();
 
@@ -1473,6 +1491,7 @@ async function buildFilters() {
       }
     });
   });
+  return previos;
 }
 function fSelect(key, label, values, fmt) {
   const opts = ['<option value="">Todas</option>'].concat((values || []).map((v) => `<option value="${esc(v)}">${esc(fmt(v))}</option>`));
@@ -1500,7 +1519,7 @@ function fSelectDependiente(key, label, aviso) {
     + `<select id="f-${esc(key)}" disabled><option value="">${esc(aviso)}</option></select></div>`;
 }
 
-/** Los barrios de cada ciudad, pedidos una vez por visita: el panel se repinta varias. */
+/** Los barrios de cada ciudad, pedidos una vez por visita: el panel se rearma varias. */
 const barriosPorCiudad = new Map();
 function pedirBarrios(city) {
   const yaPedidos = barriosPorCiudad.get(city);
@@ -1509,49 +1528,54 @@ function pedirBarrios(city) {
     .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then((fc) => fc.zones || []);
   barriosPorCiudad.set(city, pedidos);
-  pedidos.catch(() => barriosPorCiudad.delete(city));
+  // Ni un fallo ni una lista vacía se quedan: la próxima vez puede haberlos.
+  const olvidar = () => barriosPorCiudad.delete(city);
+  pedidos.then((zonas) => { if (!zonas.length) olvidar(); }, olvidar);
   return pedidos;
 }
 
+/** Cambia las opciones de barrio y deja puesto el elegido, venga o no en la lista. */
+function ponerBarrios(sel, primera, zonas, elegido) {
+  sel.innerHTML = `<option value="">${esc(primera)}</option>`
+    + zonas.map((z) => `<option value="${esc(z)}">${esc(nombreLugar(z))}</option>`).join('');
+  if (elegido) restaurarValorDeFiltro('f-zone', elegido);
+  // Sin lista pero con uno puesto sigue encendido: hay que poder quitarlo.
+  sel.disabled = sel.options.length < 2;
+}
+
 /**
- * Llena los barrios de una ciudad. No falla nunca y nadie la espera para buscar.
+ * Prepara el barrio para otra ciudad. La lista la trae `traerBarrios()` con la búsqueda.
  *
- * La lista solo ayuda a acotar, pero la búsqueda iba detrás: con la base lenta la página se
- * quedaba en «Preparando el portal…», y si la lista se caía no salía de ahí, sin resultados
- * ni botón de reintentar. `barrio` es el que hay que dejar puesto, venga o no en la lista.
+ * El de la ciudad anterior se quita aquí, y también al volver a «Todas las ciudades»: con él
+ * puesto se buscaba «Laureles» en Cali, y salía «Sin resultados» sin forma de saber por qué.
  */
 function repopZones(city, barrio = '') {
   const sel = $('f-zone'); if (!sel) return;
-  const pintar = (primera, zonas, elegido) => {
-    sel.innerHTML = `<option value="">${esc(primera)}</option>`
-      + zonas.map((z) => `<option value="${esc(z)}">${esc(nombreLugar(z))}</option>`).join('');
-    if (elegido) restaurarValorDeFiltro('f-zone', elegido);
-    sel.disabled = sel.options.length < 2;
-  };
-  delete sel.dataset.caida;
-  // Sin ciudad no hay barrios que ofrecer. Volver a apagarlo importa tanto como
-  // encenderlo: quien acota a Pereira, elige un barrio y luego vuelve a «Todas
-  // las ciudades» se quedaría con un barrio de Pereira aplicado y sin forma de
-  // entender por qué el listado sigue acotado.
-  if (!city) { pintar('Elige una ciudad primero', [], ''); return; }
-  // El barrio de la ciudad anterior se quita ya: la búsqueda sale sin esperar a la lista
-  // nueva, y con él puesto se buscaba «Laureles» en Cali.
-  pintar('Cargando barrios…', [], barrio);
-  const sigueSiendoEsta = () => $('f-zone') === sel && $('f-city')?.value === city;
+  delete sel.dataset.ciudad;
+  ponerBarrios(sel, city ? 'Cargando barrios…' : 'Elige una ciudad primero', [], barrio);
+}
+
+/**
+ * Trae los barrios de la ciudad puesta, si faltan. No falla nunca y nadie la espera.
+ *
+ * La lista solo ayuda a acotar, pero la búsqueda iba detrás: con la base lenta la página se
+ * quedaba en «Preparando el portal…», y si la lista se caía no salía de ahí, sin resultados
+ * ni botón de reintentar. Ahora sale con cada búsqueda, así que la siguiente la reintenta.
+ */
+function traerBarrios() {
+  const sel = $('f-zone');
+  const city = $('f-city')?.value;
+  if (!sel || !city || sel.dataset.ciudad === city) return;
+  sel.dataset.ciudad = city;
+  const sigueSiendoEsta = () => $('f-zone') === sel && sel.dataset.ciudad === city;
   pedirBarrios(city).then((zonas) => {
-    if (sigueSiendoEsta()) pintar(zonas.length ? 'Todos los barrios' : 'Sin barrios en esta ciudad', zonas, sel.value);
+    if (sigueSiendoEsta()) ponerBarrios(sel, zonas.length ? 'Todos los barrios' : 'Sin barrios en esta ciudad', zonas, sel.value);
   }).catch((error) => {
     console.warn('barrios:', error);
     if (!sigueSiendoEsta()) return;
-    pintar('Barrios no disponibles', [], sel.value);
-    sel.dataset.caida = '1';
+    ponerBarrios(sel, 'Barrios no disponibles', [], sel.value);
+    delete sel.dataset.ciudad;
   });
-}
-
-/** Si la lista de barrios se cayó, cada búsqueda es otra oportunidad de traerla. */
-function reintentarBarrios() {
-  const sel = $('f-zone');
-  if (sel?.dataset.caida) repopZones($('f-city').value, sel.value);
 }
 /**
  * Plan que el servidor declaró en la última respuesta.
@@ -1598,15 +1622,21 @@ function readFilters() {
 $('filters-toggle').addEventListener('click', () => {
   setFiltersOpen(!document.querySelector('.controls').classList.contains('is-open'));
 });
-$('clear').addEventListener('click', () => buildFilters().catch(() => {
-  // Sin listas nuevas valen las que ya hay: si no, el botón no hacía nada.
-  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => { el.value = el.options?.[0]?.value ?? ''; });
+$('clear').addEventListener('click', async () => {
+  const { tab } = state;
+  // Se vacía el panel que hay. Rearmarlo volvía a pedir sus listas: con la base lenta el
+  // botón tardaba, y si fallaban no hacía nada. Solo se rearma si no llegó a salir.
+  const controles = document.querySelectorAll('#filters [id^="f-"]');
+  controles.forEach((el) => { el.value = el.options?.[0]?.value ?? ''; });
   repopZones('');
-}).then(() => {
+  if (!controles.length) {
+    await buildFilters().catch((error) => console.warn('filters:', error));
+    if (state.tab !== tab) return;
+  }
   updateFilterCount();
   if (radarPreferences.complete) showToast('Filtros temporales limpios. Tu Radar guardado sigue disponible.');
   load(1);
-}));
+});
 
 // ---------- Mi Radar: preferencias antes del registro ----------
 function normalizeRadarPreferences(value) {
@@ -1928,11 +1958,9 @@ function renderVecinas() {
  * repoblarlas antes, o se restauraría un valor que todavía no existe en la lista.
  */
 async function reconstruirFiltrosConservandoValores() {
-  const previos = new Map();
-  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => {
-    if (el.value) previos.set(el.id, el.value);
-  });
-  await buildFilters();
+  const previos = await buildFilters();
+  // Mientras llegaban las listas se pasó a otra sección, y ese panel ya trae lo suyo.
+  if (!previos) return;
 
   const zona = previos.get('f-zone');
   previos.delete('f-zone');
@@ -1940,6 +1968,7 @@ async function reconstruirFiltrosConservandoValores() {
 
   const ciudad = $('f-city');
   if (ciudad?.value) repopZones(ciudad.value, zona);
+  traerBarrios();
   updateFilterCount();
 }
 
@@ -2160,6 +2189,9 @@ async function completarFiltrosPendientesDeLaUrl() {
 async function restaurarDesdeUrl() {
   const estado = window.__radarUrlEstado.leer(location.search);
   if (estado.explicito) radarPrefsYaAplicadas = true;
+  // Lo que hubiera en el panel es de otra búsqueda: «Atrás» se traía a Portales la ciudad
+  // elegida después en Bancos.
+  $('filters').innerHTML = '';
   sincronizacionDeUrlEnPausa = true;
   try {
     await activarPestana(estado.tab, () => aplicarEstadoDeLaUrl(estado), estado.page);
@@ -2543,7 +2575,7 @@ async function load(page) {
   sincronizarUrl(page);
   if (state.tab === 'home') return loadHome();
   if (state.tab === 'guardados') return loadGuardados();
-  reintentarBarrios();
+  traerBarrios();
   const loadSeq = ++state.loadSeq;
   state.loading = true;
   state.page = page;
@@ -5357,10 +5389,7 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
   // lo trae, así que una ciudad con inventario en una fuente y no en la otra se
   // conserva y devuelve «sin resultados» —que es la verdad— en vez de
   // desaparecer sin avisar y enseñar el país entero.
-  const filtrosPrevios = new Map();
-  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => {
-    if (el.value) filtrosPrevios.set(el.id, el.value);
-  });
+  const filtrosPrevios = valoresDelPanel();
   $('filters').innerHTML = '';
   setResultText(`Preparando ${state.tab === 'portal' ? 'el portal' : state.tab === 'home' ? 'la portada' : state.tab}…`);
   setFiltersOpen(false);

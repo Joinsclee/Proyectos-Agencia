@@ -405,6 +405,27 @@ test('los barrios de una ciudad no salen de la copia del país', async () => {
   assert.deepEqual((await facetsDeMemoria('portal')).zones, []);
 });
 
+test('quien vuelve a pedir los barrios de una ciudad lenta se suma a la lectura que sigue en marcha', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const base = simularBase(contado(TOTAL_REAL));
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+  await facetsDeMemoria('portal');
+  base.leer = async () => {
+    await new Promise((seguir) => { setTimeout(seguir, 15_000); });
+    return [{ city: 'cali', type: 'house', zone: 'Granada' }];
+  };
+
+  const primera = facetsDeMemoria('portal', 'cali');
+  await segundosHastaTerminar(t, primera);
+  await assert.rejects(primera, /a tiempo/);
+  // La web la repite con la búsqueda siguiente, y la de antes todavía está en la base.
+  const segunda = facetsDeMemoria('portal', 'cali');
+  await segundosHastaTerminar(t, segunda);
+
+  assert.deepEqual((await segunda).zones, ['Granada']);
+  assert.equal(base.peticiones.filter((p) => p.filtros.get('city') === 'eq.cali').length, 1);
+});
+
 test('los filtros de Bancos se leen siempre: enseñan un conteo que tiene que cuadrar con el listado', async () => {
   const base = simularBase(contado(TOTAL_REAL));
   const { facetsDeMemoria } = await servidorRecienArrancado();

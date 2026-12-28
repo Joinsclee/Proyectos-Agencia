@@ -911,12 +911,14 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
  *
  * Bancos se lee siempre: su desplegable dice cuántas fichas hay por entidad y esa
  * cifra tiene que cuadrar con el listado. Con ciudad tampoco se guarda nada: la
- * clave la escribiría quien llama y la memoria crecería sin tope.
+ * clave la escribiría quien llama y la memoria crecería sin tope. Pero mientras se
+ * lee sí se comparte, que la web repite la que no llegó a tiempo y sigue en la base.
  */
 const FACETS_TTL_MS = 10 * 60_000;
 type Filtros = Awaited<ReturnType<typeof facets>>;
 const cacheFacets = new Map<'portal' | 'todas', { at: number; data: Filtros }>();
 const leyendoFacets = new Map<'portal' | 'todas', Promise<Filtros>>();
+const leyendoSinGuardar = new Map<string, Promise<Filtros>>();
 
 /**
  * Lee los filtros de una fuente y los deja en memoria, salvo que falten ciudades.
@@ -933,7 +935,9 @@ const releerFacets = (source: 'portal' | 'todas') => compartir(leyendoFacets, so
 });
 
 export async function facetsDeMemoria(source: 'portal' | 'bancos' | 'todas', city?: string): Promise<Filtros> {
-  const lectura = city || source === 'bancos' ? facets(source, city) : filtrosGuardados(source);
+  const lectura = city || source === 'bancos'
+    ? compartir(leyendoSinGuardar, `${source}·${city ?? ''}`, () => facets(source, city))
+    : filtrosGuardados(source);
   const filtros = await comoMucho(PLAZO_FILTROS_MS, lectura);
   if (!filtros) throw new Error(`los filtros de ${source} no llegaron a tiempo`);
   return filtros;

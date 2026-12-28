@@ -530,22 +530,70 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
-  test('si fallan las listas de los filtros se puede seguir buscando, y limpiar limpia', async () => {
-    // Al recargar con una ciudad puesta, la búsqueda esperaba a la lista de barrios: si se
-    // caía, la página no pasaba de «Preparando el portal…» ni ofrecía reintentar.
+  test('la lista de barrios no frena la búsqueda: si se cae lo dice, y vuelve con la siguiente', async () => {
+    // Al recargar con una ciudad puesta, la búsqueda esperaba a esta lista: si se caía, la
+    // página no pasaba de «Preparando el portal…» ni ofrecía reintentar.
     const { context, page } = await openIsolatedPage();
     try {
+      const barrios = '**/api/facets*city=*';
       const sinServicio = (ruta: Route) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' });
-      await page.route('**/api/facets*city=*', sinServicio);
+      let contestar = () => {};
+      const enCamino = new Promise<void>((listo) => { contestar = listo; });
+      await page.route(barrios, async (ruta) => { await enCamino; await sinServicio(ruta); });
+      const primeraOpcion = page.locator('#f-zone option').first();
+
       await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
       await waitForResults(page);
-      assert.equal(await page.locator('#f-city').inputValue(), 'medellin');
+      assert.equal(await primeraOpcion.textContent(), 'Cargando barrios…', 'el listado debe salir con la lista en camino');
+      contestar();
+      await page.locator('#f-zone option', { hasText: 'Barrios no disponibles' }).waitFor({ state: 'attached' });
 
+      await page.unroute(barrios);
+      await page.locator('#f-order').selectOption({ index: 1 });
+      await page.locator('#f-zone option', { hasText: 'Todos los barrios' }).waitFor({ state: 'attached' });
+
+      // «Limpiar» no depende de ninguna lista.
       await page.route('**/api/facets*', sinServicio);
       await page.locator('#clear').click();
       await page.waitForFunction(() => !location.search.includes('city='), undefined, { timeout: 30_000 });
       await waitForResults(page);
       assert.equal(await page.locator('#f-city').inputValue(), '', 'el botón Limpiar dejó la ciudad puesta');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Atrás devuelve la búsqueda de antes, sin la ciudad elegida en otra sección', async () => {
+    const { context, page, assertClean } = await openIsolatedPage();
+    try {
+      await page.goto(`${baseUrl}/?tab=portal`, { waitUntil: 'domcontentloaded' });
+      await waitForResults(page);
+      await irAPestana(page, 'bancos');
+      await waitForResults(page);
+      await page.locator('#f-city').selectOption({ index: 1 });
+      await page.waitForFunction(() => location.search.includes('city='), undefined, { timeout: 30_000 });
+
+      await page.goBack();
+      await page.waitForFunction(() => location.search.includes('tab=portal'), undefined, { timeout: 30_000 });
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), '', 'Portales se quedó con la ciudad de Bancos');
+      assert.doesNotMatch(page.url(), /city=/);
+      assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('en un iPhone que se quedó en iOS 15 también salen los inmuebles', async () => {
+    // Su Safari no trae `AbortSignal.timeout`, y sin él todo decía «No se pudo cargar».
+    const { context, page, assertClean } = await openIsolatedPage({ mobile: true });
+    try {
+      await context.addInitScript(() => { Reflect.deleteProperty(AbortSignal, 'timeout'); });
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await esperarPortada(page);
+      await irAPestana(page, 'portal');
+      await waitForResults(page);
+      assertClean();
     } finally {
       await context.close();
     }
