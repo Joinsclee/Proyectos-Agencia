@@ -232,7 +232,7 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
   // Banco: re-leer features actuales para no perder fotos/descripción al mergear.
   // Si no se pueden leer, no se escribe: guardar solo `market` borraría todo lo
   // demás. La corrida de mañana lo vuelve a intentar.
-  const { data, error: errorAlLeer } = await supabase.from('inmuebles').select('features').eq('id', row.id).single();
+  const { data, error: errorAlLeer } = await supabase.from('inmuebles').select('features, last_seen_at').eq('id', row.id).single();
   if (errorAlLeer) { log.error(`persist ${row.id}: no se pudieron leer sus atributos (${errorAlLeer.message}); se deja como está`); return false; }
   const features = {
     ...((data.features as Record<string, unknown>) ?? {}),
@@ -247,13 +247,17 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
       evaluated_at: new Date().toISOString(),
     },
   };
-  const { error } = await supabase
+  // Solo si nadie la ha renovado desde que se leyó: si una carga acaba de traer fotos
+  // nuevas, escribir aquí devolvería las viejas. La segunda vuelta la lee otra vez.
+  const { data: guardada, error } = await supabase
     .from('inmuebles')
     .update({ is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct, features,
               crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel })
-    .eq('id', row.id);
+    .eq('id', row.id)
+    .eq('last_seen_at', data.last_seen_at)
+    .select('id');
   if (error) { log.error(`persist ${row.id}: ${error.message}`); return false; }
-  return true;
+  return guardada.length > 0;
 }
 
 type Veredicto = { row: Row; v: Verdict };
@@ -377,7 +381,7 @@ if (isEntrypoint(import.meta.url)) {
   run()
     .then((r) => {
       log.info('Done', r);
-      process.exit(0);
+      process.exit(r.pending ? 1 : 0);
     })
     .catch((e) => {
       log.error('Failed', e);

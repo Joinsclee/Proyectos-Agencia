@@ -31,7 +31,12 @@ const inventario = [
 
 /** Cuántas veces seguidas falla la lectura de sus atributos antes de contestar bien. */
 let lecturasQueFallan = 0;
-/** Lo que el motor intentó guardar en la ficha del banco. */
+/** La ficha del banco tal como está en la base, y la que deja una carga que entra justo después de leerla. */
+interface Ficha { features: Record<string, unknown>; last_seen_at: string }
+const DE_AYER: Ficha = { features: ATRIBUTOS, last_seen_at: '2026-12-26T10:00:00.123456+00:00' };
+let ficha = DE_AYER;
+let entraMientras: Ficha | null = null;
+/** Lo que el motor guardó en ella. */
 let escrituras: Array<Record<string, unknown>> = [];
 
 async function cuerpoDe(req: IncomingMessage): Promise<string> {
@@ -48,13 +53,17 @@ const base = createServer(async (req, res) => {
   };
   if (req.method === 'PATCH') {
     const cuerpo = JSON.parse(await cuerpoDe(req));
-    if (url.searchParams.get('id') === `eq.${FICHA_DE_BANCO}`) escrituras.push(cuerpo);
-    responder(204);
+    if (url.searchParams.get('id') !== `eq.${FICHA_DE_BANCO}`) { responder(204); return; }
+    const vista = url.searchParams.get('last_seen_at');
+    if (vista && vista !== `eq.${ficha.last_seen_at}`) { responder(200, []); return; }
+    escrituras.push(cuerpo);
+    responder(200, [{ id: FICHA_DE_BANCO }]);
     return;
   }
-  if (url.searchParams.get('select') === 'features') {
+  if (url.searchParams.get('select')?.startsWith('features')) {
     if (lecturasQueFallan-- > 0) responder(500, { code: '57014', message: 'canceling statement due to statement timeout' });
-    else responder(200, { features: ATRIBUTOS });
+    else responder(200, ficha);
+    if (entraMientras) { ficha = entraMientras; entraMientras = null; }
     return;
   }
   responder(200, inventario);
@@ -65,7 +74,7 @@ process.env.SUPABASE_URL = `http://127.0.0.1:${(base.address() as AddressInfo).p
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
 const { run } = await import('./run.js');
 
-beforeEach(() => { escrituras = []; });
+beforeEach(() => { escrituras = []; ficha = DE_AYER; entraMientras = null; });
 after(() => {
   base.closeAllConnections();
   base.close();
@@ -99,4 +108,16 @@ test('si se pueden leer, la ficha conserva sus fotos y gana el detalle de mercad
   assert.deepEqual(guardado.images, ATRIBUTOS.images);
   assert.equal(guardado.description, ATRIBUTOS.description);
   assert.equal((guardado.market as { n_comparables: number }).n_comparables, 10);
+});
+
+test('si una carga renueva la ficha mientras el motor la valora, no se pierden las fotos nuevas', async () => {
+  lecturasQueFallan = 0;
+  entraMientras = { features: { images: ['foto-nueva.jpg'], description: 'Rebajado' }, last_seen_at: '2026-12-27T10:00:00.654321+00:00' };
+
+  const { pending } = await run({});
+
+  const guardado = escrituras.at(-1)!.features as Record<string, unknown>;
+  assert.deepEqual(guardado.images, ['foto-nueva.jpg']);
+  assert.equal(escrituras.length, 1);
+  assert.equal(pending, 0);
 });
