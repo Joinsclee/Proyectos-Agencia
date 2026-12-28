@@ -57,6 +57,24 @@ test('al volver a Bancos, cada banco dice las fichas que tiene ahora', async () 
   assert.deepEqual(p.listasPedidas, ['bancos', 'portal', 'bancos']);
 });
 
+test('lo que llega tarde de una visita a Bancos no estropea la lista de la siguiente', async () => {
+  const tarde = { 'un error': paginaDeError(), 'una lista vacía': Response.json({}) };
+  for (const [que, respuesta] of Object.entries(tarde)) {
+    const primera = enCamino();
+    let visitas = 0;
+    const p = await abrirPanel({
+      seccion: (fuente) => (fuente === 'bancos' && (visitas += 1) === 1 ? primera.respuesta : conCiudades('cali')),
+    });
+    void p.ir('bancos');
+    await p.ir('portal');
+    await p.ir('bancos');
+    await primera.soltar(respuesta);
+
+    await p.limpiar();
+    assert.deepEqual(p.listasPedidas, ['bancos', 'portal', 'bancos'], que);
+  }
+});
+
 test('si las listas se caen lo dicen, lo demás sigue filtrando y la búsqueda siguiente las recupera', async () => {
   let caida = true;
   const p = await abrirPanel({ seccion: () => (caida ? paginaDeError() : conCiudades('medellin')) });

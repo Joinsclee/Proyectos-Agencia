@@ -104,7 +104,7 @@ const CON_FICHAS = ['medellin', 'envigado', 'cali', 'yumbo'];
 const EN_LA_DIRECCION: Record<string, string> = { bedroomsMin: 'beds', desbloqueadas: 'mias' };
 
 const FUNCIONES = [
-  'valoresDelPanel', 'buildFilters', 'htmlDeFiltros', 'fLista', 'fRange', 'fStratum', 'pedirLista', 'ponerOpciones',
+  'valoresDelPanel', 'buildFilters', 'htmlDeFiltros', 'fLista', 'fRange', 'fStratum', 'pedirLista', 'olvidarLista', 'ponerOpciones',
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',

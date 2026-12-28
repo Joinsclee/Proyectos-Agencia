@@ -1510,9 +1510,13 @@ function pedirLista(ruta) {
   listasPedidas.set(ruta, { cuando: Date.now(), datos });
   datos.catch((error) => {
     console.warn('listas:', ruta, error);
-    listasPedidas.delete(ruta);
+    olvidarLista(ruta, datos);
   });
   return datos;
+}
+/** No la guarda para la próxima vez. Si entre tanto se volvió a pedir, la que vale es la nueva y se queda. */
+function olvidarLista(ruta, datos) {
+  if (listasPedidas.get(ruta)?.datos === datos) listasPedidas.delete(ruta);
 }
 
 /** Cambia las opciones de una lista y deja puesto lo elegido, venga o no en ella. */
@@ -1543,10 +1547,11 @@ function traerListas(raiz, fuente) {
     if (lista === 'barrios' || !sel.options.length) ponerOpciones(sel, 'Cargando…');
     // Entretanto se puede haber pasado a otra sección, o elegido otra ciudad.
     const sigueHaciendoFalta = () => $(sel.id) === sel && sel.dataset.ruta === ruta;
-    pedirLista(ruta).then((datos) => {
+    const pedida = pedirLista(ruta);
+    pedida.then((datos) => {
       const opciones = opcionesDe(datos);
       // Una lista vacía no se guarda: la próxima vez puede haber algo.
-      if (!opciones.length) listasPedidas.delete(ruta);
+      if (!opciones.length) olvidarLista(ruta, pedida);
       if (!sigueHaciendoFalta()) return;
       ponerOpciones(sel, opciones.length ? todas : vacia, opciones);
       if (sel.id === 'f-city') ponerCiudadesDelRadar();
