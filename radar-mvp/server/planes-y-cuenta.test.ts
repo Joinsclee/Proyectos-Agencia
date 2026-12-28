@@ -113,6 +113,8 @@ test('planes: si no se pueden leer los planes, o lo que cuestan hoy, se dice en 
 
       assert.match(p.dice(), /No se pudieron cargar los planes/, ruta);
       assert.doesNotMatch(p.el('plans').innerHTML, /plan-price/, ruta);
+      assert.equal(p.el('payment-availability').hidden, true, 'no sigue «Comprobando…»');
+      assert.equal(p.el('session-link').textContent, 'Mi cuenta', 'sigue dentro');
     }
   }
 });

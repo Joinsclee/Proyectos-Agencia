@@ -139,7 +139,11 @@ async function leerLaCuenta() {
     account = (await leer('/api/account')).account ?? null;
   } catch { /* se distingue aquí abajo */ }
   // Si la sesión ya no valía, al preguntar se ha cerrado. Si sigue abierta, lo que falló fue la lectura.
-  planSinComprobar = !account && !!RadarSesion.token();
+  if (!RadarSesion.token()) return;
+  planSinComprobar = !account;
+  document.getElementById('account-link').hidden = true;
+  document.getElementById('session-link').textContent = 'Mi cuenta';
+  document.getElementById('session-link').href = '/cuenta';
 }
 
 async function init() {
@@ -151,11 +155,6 @@ async function init() {
   plans = plansData.plans;
   paymentDemoReady = config.paymentDemoReady === true;
   demoPlanActivation = config.demoPlanActivation === true;
-  if (RadarSesion.token()) {
-    document.getElementById('account-link').hidden = true;
-    document.getElementById('session-link').textContent = 'Mi cuenta';
-    document.getElementById('session-link').href = '/cuenta';
-  }
   const availability = document.getElementById('payment-availability');
   availability.textContent = demoPlanActivation
     ? 'Acceso completo de cortesía durante el piloto: se activa al instante, sin cobro ni datos de pago.'
@@ -224,4 +223,7 @@ document.addEventListener('click', async (event) => {
   render();
 });
 
-init().catch(() => avisar('error', 'No se pudieron cargar los planes. Intenta de nuevo.'));
+init().catch(() => {
+  document.getElementById('payment-availability').hidden = true; // Seguía «Comprobando…».
+  avisar('error', 'No se pudieron cargar los planes. Intenta de nuevo.');
+});
