@@ -59,6 +59,8 @@ const plural = (n, singular, plural_) => `${numero(n)} ${n === 1 ? singular : pl
 
 async function adminFetch(path, options = {}) {
   const response = await RadarSesion.fetch(path, {
+    // Son cuentas sobre toda la base: solo el inventario por ciudad son unas sesenta consultas.
+    plazo: options.method ? undefined : 120_000,
     ...options,
     headers: {
       Authorization: `Bearer ${adminToken}`,

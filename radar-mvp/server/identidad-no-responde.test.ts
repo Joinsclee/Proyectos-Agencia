@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
+import { abrirPagina, type Peticion } from './demo/pagina-de-prueba.js';
 
 process.env.VERCEL = '1';
 process.env.SUPABASE_URL = 'https://base-de-mentira.supabase.co';
@@ -70,21 +71,29 @@ test('una sesión que el servicio rechaza sigue siendo un 401', async () => {
 
 const leer = (archivo: string) => readFile(new URL(`./public/${archivo}`, import.meta.url), 'utf8');
 const [app, sesion] = await Promise.all([leer('app.js'), leer('sesion.js')]);
+const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
 const RENOVACIONES = {
-  'la aplicación': { guion: `${sesion}\n${app.slice(app.indexOf('async function renovarSesion'), app.indexOf('async function initAuth'))}`, pedir: 'fetchConSesion' },
+  'la aplicación': {
+    guion: [sesion, trozo('const auth = {', 'const favKey'), trozo('const propertyCache', 'async function initAuth')].join('\n'),
+    pedir: 'fetchConSesion',
+  },
   'las demás páginas': { guion: sesion, pedir: 'RadarSesion.fetch' },
 };
 
+type Contestar = (opciones: RequestInit) => Response | Promise<Response>;
+/** Lo que hace el Radar con un token que caducó: 401. Con cualquier otro contesta bien. */
+const segunElToken: Contestar = ({ headers }) => (
+  Response.json({}, { status: (headers as Record<string, string>).Authorization === 'Bearer caducado' ? 401 : 200 })
+);
+
 /** Pide la cuenta con el token ya caducado. El Radar contesta eso a la renovación. */
-function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar: () => Response | Promise<Response>) {
+function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar: () => Response | Promise<Response>, contestar = segunElToken) {
   const guardado = new Map([['radar_token', 'caducado'], ['radar_refresh', 'refresco']]);
   /** Lo que la página deja para dentro de un rato. */
   let relojes: Array<{ vence: () => void; ms: number }> = [];
   const contexto = vm.createContext({
-    atob,
+    atob, AbortController,
     addEventListener() {},
-    auth: { token: 'caducado' },
-    authHeaders: () => ({}),
     renderAuthBar() {},
     showToast() {},
     localStorage: {
@@ -93,13 +102,12 @@ function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar
       removeItem: (k: string) => { guardado.delete(k); },
     },
     setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
-    fetch: async (url: string) => (url === '/api/auth/refresh' ? alRenovar()
-      : Response.json({}, { status: guardado.get('radar_token') === 'caducado' ? 401 : 200 })),
+    fetch: async (url: string, opciones: RequestInit = {}) => (url === '/api/auth/refresh' ? alRenovar() : contestar(opciones)),
   });
   vm.runInContext(`window = globalThis;\n${guion}`, contexto);
-  const pedirCuenta = vm.runInContext(pedir, contexto) as (url: string) => Promise<Response>;
+  const pedirCuenta = vm.runInContext(pedir, contexto) as (url: string, opciones?: Peticion) => Promise<Response>;
   return {
-    pedirCuenta: () => pedirCuenta('/api/account'),
+    pedirCuenta: (opciones?: Peticion) => pedirCuenta('/api/account', opciones),
     guardado: () => Object.fromEntries(guardado),
     /** Pasa ese rato entero. */
     pasan(ms: number) {
@@ -111,6 +119,10 @@ function navegador({ guion, pedir }: { guion: string; pedir: string }, alRenovar
 }
 const queContesta = (status: number) => () => Response.json({ ok: false }, { status });
 const turno = () => new Promise((listo) => setImmediate(listo));
+/** Lo que ya puede contestar sin esperar a nada más. */
+const alMomento = <T>(respuesta: Promise<T>): Promise<T> => (
+  Promise.race([respuesta, turno().then(turno).then(() => assert.fail('sigue esperando'))])
+);
 
 for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
   test(`en ${donde}, si no se pudo renovar por un tropiezo la sesión se conserva`, async () => {
@@ -151,7 +163,40 @@ for (const [donde, renovacion] of Object.entries(RENOVACIONES)) {
     contestar[1]!(queContesta(401)());
     await turno();
     assert.deepEqual(guardado(), { radar_token: 'nuevo', radar_refresh: 'refresco-2' });
-    assert.equal((await pedirCuenta()).status, 200);
+    assert.equal((await alMomento(pedirCuenta())).status, 200);
+  });
+
+  test(`en ${donde}, si las renovaciones siempre llegan tarde, reintentar sale en cuanto llega una`, async () => {
+    // Contestan a los 30 s, y la página deja de esperar a los 25.
+    const contestar: Array<(r: Response) => void> = [];
+    const { pedirCuenta, pasan } = navegador(renovacion, () => new Promise((llega) => { contestar.push(llega); }));
+    const primera = pedirCuenta();
+    await turno();
+    pasan(25_000);
+    await assert.rejects(alMomento(primera), /no contesta/);
+
+    const reintento = pedirCuenta();
+    await turno();
+    contestar[0]!(Response.json({ token: 'nuevo', refreshToken: 'refresco-2' }));
+
+    assert.equal((await alMomento(reintento)).status, 200);
+  });
+
+  test(`en ${donde}, a una lectura que no contesta se la deja de esperar; a un envío no`, async () => {
+    const nunca: Contestar = ({ signal }) => new Promise((_, fallar) => { signal?.addEventListener('abort', () => fallar(signal.reason)); });
+    const { pedirCuenta, pasan } = navegador(renovacion, queContesta(401), nunca);
+    const lectura = pedirCuenta();
+    // Dejar de esperarlo no deshace lo que el servidor ya hizo.
+    const envio = pedirCuenta({ method: 'POST' });
+    const informe = pedirCuenta({ plazo: 90_000 });
+
+    pasan(25_000);
+    await assert.rejects(alMomento(lectura), /El servidor no contesta/);
+    await assert.rejects(alMomento(informe), /sigue esperando/);
+
+    pasan(90_000);
+    await assert.rejects(alMomento(informe), /El servidor no contesta/);
+    await assert.rejects(alMomento(envio), /sigue esperando/);
   });
 }
 
@@ -171,7 +216,7 @@ async function portada(contestar: () => Response) {
     favKey: (kind: string, id: string) => `${kind}:${id}`,
     ...Object.fromEntries(['esc', 'ic'].map((f) => [f, String])),
     ...Object.fromEntries(['paintFavs', 'renderRadarSetup', 'ponerRadarDeLaCuenta', 'syncGuestFavorites', 'syncAccountContext', 'consumoDelPlan', 'conectarMenuDeCuenta',
-      'aplicarVisibilidadDeCuenta', 'updateFavCount', 'sesionCaducada'].map((f) => [f, () => {}])),
+      'aplicarVisibilidadDeCuenta', 'updateFavCount'].map((f) => [f, () => {}])),
   });
   const trozo = (desde: string, hasta: string) => app.slice(app.indexOf(desde), app.indexOf(hasta));
   vm.runInContext(`window = globalThis;
@@ -235,4 +280,14 @@ test('la página de la cuenta solo pide iniciar sesión cuando la sesión no val
   assert.deepEqual(await paginaDeCuenta(() => Response.json({ ok: false }, { status: 401 })), ['signed-out']);
   assert.deepEqual(await paginaDeCuenta(() => Response.json({ ok: false }, { status: 503 })), ['load-failed']);
   assert.deepEqual(await paginaDeCuenta(() => { throw new TypeError('sin conexión'); }), ['load-failed']);
+});
+
+test('al panel de administración se le da más tiempo: hace cuentas sobre toda la base', async () => {
+  const plazos: unknown[] = [];
+  await abrirPagina({
+    html: 'admin.html', guiones: ['nombres.js', 'admin.js'], token: 'una-sesion',
+    responder: (_, { plazo }) => { plazos.push(plazo); return { status: 403, cuerpo: { ok: false } }; },
+  });
+
+  assert.deepEqual(plazos, [120_000]);
 });

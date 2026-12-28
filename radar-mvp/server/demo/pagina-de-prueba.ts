@@ -140,6 +140,9 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
   return uno;
 }
 
+/** Lo que un guion dice al pedir algo; `plazo` es cuánto espera por la respuesta. */
+export type Peticion = RequestInit & { plazo?: number };
+
 export interface OpcionesDePagina {
   /** El HTML del que salen los elementos. */
   html: string;
@@ -148,7 +151,7 @@ export interface OpcionesDePagina {
   direccion?: string;
   token?: string | null;
   /** Qué contesta el servidor a cada ruta. */
-  responder?: (ruta: string) => { status?: number; cuerpo: unknown };
+  responder?: (ruta: string, peticion: Peticion) => { status?: number; cuerpo: unknown };
 }
 
 export async function abrirPagina({ html, guiones, direccion = '/', token = null, responder }: OpcionesDePagina) {
@@ -161,9 +164,9 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const pendientes: Array<{ cuando: number; f: () => void; n: number }> = [];
   let reloj = Date.UTC(2026, 11, 27, 15);
 
-  const pedir = async (ruta: string) => {
+  const pedir = async (ruta: string, peticion: Peticion = {}) => {
     peticiones.push(ruta);
-    const { status = 200, cuerpo } = responder?.(ruta) ?? { status: 404, cuerpo: { ok: false } };
+    const { status = 200, cuerpo } = responder?.(ruta, peticion) ?? { status: 404, cuerpo: { ok: false } };
     return { ok: status < 400, status, json: async () => cuerpo };
   };
   const url = new URL(direccion, 'https://radar.example');

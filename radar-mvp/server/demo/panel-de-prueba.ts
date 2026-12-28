@@ -110,7 +110,9 @@ const FUNCIONES = [
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
   'ponerRadarDeLaCuenta',
 ];
-const ASINCRONAS = ['aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'initAuth', 'sumarLaCuenta', 'syncAccountContext'];
+const ASINCRONAS = [
+  'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'sumarLaCuenta', 'syncAccountContext',
+];
 const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
   'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA',
@@ -119,7 +121,7 @@ const VARIABLES = [
 const SIN_EFECTO = [
   'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
-  'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'authHeaders', 'loadHome', 'renderAuthBar', 'paintFavs',
+  'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'loadHome', 'renderAuthBar', 'paintFavs',
   'syncGuestFavorites', 'writeStoredJson', 'persistSimulations', 'persistRadarAlert', 'darLaBienvenidaSiHaceFalta',
 ];
 
@@ -184,9 +186,8 @@ export async function abrirPanel(red: Red = {}) {
       [EN_LA_DIRECCION[filtro] ?? filtro, /^(price|bid)/.test(filtro) ? String(Number(valor) / 1e6) : valor]
     ))),
   );
-  const contestar = (ruta: string, opciones?: RequestInit): Response | Promise<Response> => {
+  const contestar = (ruta: string): Response | Promise<Response> => {
     const { pathname, searchParams } = new URL(ruta, 'http://radar.test');
-    if (!opciones?.signal) sinPlazo.push(ruta);
     const [fuente, ciudad] = [searchParams.get('source') ?? '', searchParams.get('city')];
     if (pathname === '/api/remate-banks') return Response.json({ banks: [{ name: 'Banco de ejemplo', count: 3 }] });
     // La cuenta se pide en varios pasos, y lo que se diga vale para todos.
@@ -232,8 +233,16 @@ export async function abrirPanel(red: Red = {}) {
     cap: (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1),
     ...Object.fromEntries(SIN_EFECTO.map((nombre) => [nombre, () => {}])),
     setResultText: (texto: string) => { resultado = texto; },
-    fetch: async (ruta: string, opciones?: RequestInit) => contestar(ruta, opciones),
-    fetchConSesion: async (ruta: string, opciones?: RequestInit) => contestar(ruta, opciones),
+    fetch: async (ruta: string, opciones?: RequestInit) => {
+      if (!opciones?.signal) sinPlazo.push(ruta);
+      return contestar(ruta);
+    },
+    // El plazo de lo que va con la sesión lo pone `sesion.js`, que tiene sus propias pruebas.
+    fetchConSesion: async (ruta: string, _?: RequestInit, laReconoce?: (r: Response) => Promise<boolean>) => {
+      const respuesta = await contestar(ruta);
+      await laReconoce?.(respuesta);
+      return respuesta;
+    },
   });
   vm.runInContext(urlEstado, contexto);
   vm.runInContext([

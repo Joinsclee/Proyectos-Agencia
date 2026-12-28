@@ -169,7 +169,8 @@ function writeStoredJson(key, value) {
 }
 
 // ---------- Auth + favoritos ----------
-const auth = { token: localStorage.getItem('radar_token') || null, user: null, account: null };
+/** El token no se copia aquí: el que vale es el guardado, que pueden renovar otra pestaña o una respuesta tardía. */
+const auth = { get token() { return RadarSesion.token(); }, user: null, account: null };
 const favKey = (kind, id) => `${kind}:${id}`;
 const guestFavorites = new Map(
   (Array.isArray(readStoredJson(GUEST_FAVS_KEY, [])) ? readStoredJson(GUEST_FAVS_KEY, []) : [])
@@ -187,90 +188,39 @@ let radarAlertDraft = (() => {
 })();
 const favSet = new Set(guestFavorites.keys()); // claves "kind:id"
 const propertyCache = new Map();
-const authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` } : {});
+/** `fetch` con la sesión puesta. Renovarla cuando caduca, a la hora, es cosa de `sesion.js`. */
+const fetchConSesion = RadarSesion.fetch;
 
 /**
- * Renueva la sesión cuando el token de acceso ha caducado.
- *
- * El de acceso dura una hora. Antes no se renovaba nunca, así que a partir de la
- * hora la sesión se apagaba SIN AVISAR: el token seguía en el almacenamiento —la
- * barra superior seguía diciendo «Mi cuenta»— pero cada petición nueva llegaba
- * sin sesión válida y el servidor respondía como a un anónimo. El síntoma que se
- * veía era desconcertante: cambiabas el filtro de ciudad y el aviso pasaba de
- * «te quedan 18 de 20 fichas» a «crea tu cuenta gratis», estando registrado.
- *
- * Devuelve `true` si hay sesión utilizable después de intentarlo y `false` si ya no
- * se puede renovar. Si no se pudo saber, falla igual que un `fetch` sin conexión. El
- * canje vive en `sesion.js`, que es quien sabe de quién es la sesión guardada.
- */
-async function renovarSesion() {
-  const renovada = await RadarSesion.renovar();
-  if (renovada) auth.token = RadarSesion.token();
-  return renovada;
-}
-
-/**
- * Cierra la sesión que ya no se puede renovar, DICIÉNDOLO.
+ * La sesión que ya no se puede renovar se cierra DICIÉNDOLO.
  *
  * Dejarla morir en silencio es lo que producía el desconcierto: la interfaz
  * seguía tratando al usuario como registrado y el servidor no. Mejor decir qué
  * pasó y qué hacer.
  */
-function sesionCaducada() {
-  auth.token = null;
+RadarSesion.alCaducar = () => {
   auth.user = null;
-  RadarSesion.cerrar();
   renderAuthBar();
   showToast('Tu sesión expiró. Vuelve a entrar para seguir con tu cuenta.');
-}
-
-/**
- * `fetch` que renueva la sesión y reintenta UNA vez si el token había caducado.
- *
- * Se detecta por dos vías, no solo por el 401: hay rutas —los listados— que a un
- * token caducado no le responden con error sino con los datos del plan anónimo,
- * y ese es justo el caso que se veía en pantalla.
- */
-async function fetchConSesion(url, opciones = {}) {
-  const pedir = () => fetch(url, { ...opciones, headers: { ...(opciones.headers || {}), ...authHeaders() } });
-  let res = await pedir();
-  if (res.status !== 401 || !auth.token) return res;
-  if (await renovarSesion()) {
-    res = await pedir();
-    if (res.status !== 401) return res;
-  }
-  sesionCaducada();
-  return res;
-}
+};
 
 /**
  * Lo mismo, pero devolviendo el JSON y cubriendo el caso que NO da 401.
  *
- * `fetchConSesion` solo sabe reaccionar al 401, y hay rutas que a un token
- * caducado no le responden con error: `/api/property` y `/api/home` devuelven
- * **200 con `plan: 'anonimo'`** y la ficha recortada. El efecto es el peor
- * posible delante de alguien: un suscriptor que deja la pestaña abierta más de
- * una hora pulsa una tarjeta y la ficha se abre TAPADA, pidiéndole que cree una
- * cuenta gratis. Sin aviso, sin gastar cupo, y solo se arregla recargando.
- *
- * `load()` ya resolvía esto a mano para los listados. Al estar aquí, lo
- * heredan todas las rutas que lo necesitan en vez de ir recordándolo una por
- * una — que es exactamente como se quedaron fuera estas dos.
+ * Hay rutas que a un token caducado no le responden con error: los listados, la
+ * portada y las fichas devuelven **200 con `plan: 'anonimo'`** y lo recortado. El
+ * efecto es el peor posible delante de alguien: un suscriptor que deja la pestaña
+ * abierta más de una hora pulsa una tarjeta y la ficha se abre TAPADA, pidiéndole
+ * que cree una cuenta gratis. Sin aviso, sin gastar cupo, y solo se arregla
+ * recargando.
  */
-async function pedirJSON(url, opciones = {}) {
-  const res = await fetchConSesion(url, opciones);
+async function pedirJSON(url, opciones) {
+  let datos;
+  const res = await fetchConSesion(url, opciones, async (r) => {
+    datos = r.ok ? await r.json() : null;
+    return datos?.plan !== 'anonimo';
+  });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const datos = await res.json();
-  // El caso silencioso: llevamos token y aun así el servidor nos trata como
-  // anónimos. Eso solo pasa si caducó. Se renueva y se repite UNA vez.
-  if (datos?.plan === 'anonimo' && auth.token) {
-    if (await renovarSesion()) {
-      const segunda = await fetchConSesion(url, opciones);
-      if (segunda.ok) return segunda.json();
-    } else {
-      sesionCaducada();
-    }
-  }
   return datos;
 }
 
@@ -289,7 +239,7 @@ async function initAuth(intento = 0) {
     // pestaña estaba cerrada. Antes se borraba la sesión al primer 401 sin
     // intentar renovarla, y entonces todo lo demás cargaba ya como anónimo.
     const res = await fetchConSesion('/api/favorites');
-    if (res.status === 401) { sesionCaducada(); return; }
+    if (res.status === 401) return;
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
     auth.user = d.user || null;
@@ -317,7 +267,7 @@ async function syncGuestFavorites() {
     try {
       const response = await fetchConSesion('/api/favorites/toggle', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind: item.kind, id: item.id }),
       });
       const data = await response.json();
@@ -338,7 +288,7 @@ async function syncGuestFavorites() {
  * la cuenta: lo de aquí puede ser de otra persona. Dice si se puede sincronizar.
  */
 async function sumarLaCuenta() {
-  const response = await fetchConSesion('/api/account', { headers: authHeaders() });
+  const response = await fetchConSesion('/api/account');
   if (!response.ok) return false;
   const { account } = await response.json();
   const deAntes = [...savedSimulations];
@@ -361,7 +311,7 @@ async function syncAccountContext() {
   if (RadarSesion.porSumar() && !await sumarLaCuenta()) return;
   const response = await fetchConSesion('/api/account/sync', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       preferences: radarPreferences.complete ? radarPreferences : null,
       simulations: savedSimulations.size ? [...savedSimulations.values()].slice(0, 50) : undefined,
@@ -892,10 +842,10 @@ window.__toggleFav = async function (ev, kind, id) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, id }),
     });
-    // Un 401 que llega hasta aquí ya pasó por la renovación y por
-    // `sesionCaducada()`. Antes se echaba a la calle al PRIMER 401 sin
-    // intentarlo: a quien llevaba la pestaña abierta más de una hora, darle al
-    // corazón lo sacaba de la aplicación.
+    // Un 401 que llega hasta aquí ya pasó por la renovación, y la sesión se cerró
+    // diciéndolo. Antes se echaba a la calle al PRIMER 401 sin intentarlo: a quien
+    // llevaba la pestaña abierta más de una hora, darle al corazón lo sacaba de la
+    // aplicación.
     if (res.status === 401) { if (wasOn) favSet.add(k); else favSet.delete(k); paintFavs(); updateFavCount(); return; }
     const d = await res.json();
     if (d.ok) { if (d.favorited) favSet.add(k); else favSet.delete(k); }
@@ -2465,7 +2415,7 @@ async function loadHome() {
   try {
     // Misma regla que en los listados: la cabecera NO es opcional. Sin ella el
     // servidor da por anónimo a quien ya pagó y le devuelve todo bloqueado.
-    const res = await pedirJSON('/api/home', { signal: AbortSignal.timeout(25000) });
+    const res = await pedirJSON('/api/home');
     if (loadSeq !== state.loadSeq) return;
     renderHome(res);
   } catch (e) {
@@ -2511,24 +2461,10 @@ async function load(page) {
 
   let res;
   try {
-    // La cabecera NO es opcional: el servidor decide con `planDe(getUserFromToken(...))`
+    // La sesión NO es opcional: el servidor decide con `planDe(getUserFromToken(...))`
     // qué campos entrega, así que sin ella un suscriptor se identifica como anónimo y
     // recibe todas las fichas bloqueadas por más que haya pagado.
-    res = await fetchConSesion(`/api/${state.tab}?${qs}`, { signal: AbortSignal.timeout(25000) }).then((r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-    // El caso silencioso: llevamos token y aun así el servidor nos trata como
-    // anónimos. Eso solo pasa si caducó, y no da 401 porque el listado es una
-    // ruta pública que sencillamente entrega menos. Se renueva y se repite.
-    if (res.plan === 'anonimo' && auth.token) {
-      if (await renovarSesion()) {
-        res = await fetchConSesion(`/api/${state.tab}?${qs}`, { signal: AbortSignal.timeout(25000) })
-          .then((r) => (r.ok ? r.json() : res));
-      } else {
-        sesionCaducada();
-      }
-    }
+    res = await pedirJSON(`/api/${state.tab}?${qs}`);
   } catch (e) {
     if (loadSeq !== state.loadSeq) return false;
     console.error('load:', e);
@@ -2745,7 +2681,7 @@ async function loadGuardados() {
   }
   let props = [];
   try {
-    const d = await fetchConSesion('/api/favorites?full=1', { headers: authHeaders(), signal: AbortSignal.timeout(25000) }).then((r) => {
+    const d = await fetchConSesion('/api/favorites?full=1').then((r) => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -3333,7 +3269,7 @@ async function abrirFichaDeSimulacion(kind, id) {
   if (!capa) return;
   await ensenarFicha(capa, recordarFicha(capa.ficha, pedirJSON('/api/propiedades', {
     method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refs: [{ kind, id }] }),
   }).then((r) => {
     if (!r.properties?.length) throw new Error(FICHA_QUE_NO_ESTA);
@@ -3661,7 +3597,7 @@ function pedirFicha({ kind, id }) {
   // `pedirJSON` y no `fetch`: esta es LA acción del producto, y con el token
   // caducado `/api/property` no da 401 sino 200 con plan anónimo, así que la
   // ficha se abría tapada a quien ya había pagado.
-  return recordarFicha({ kind, id }, pedirJSON(`/api/property?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(25000) })
+  return recordarFicha({ kind, id }, pedirJSON(`/api/property?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`)
     .then((r) => {
       if (!r.ok) throw new Error('El servidor no devolvió la ficha');
       return r;
@@ -4401,7 +4337,8 @@ async function descargarReporte(boton) {
   boton.disabled = true;
   if (etiqueta) etiqueta.textContent = 'Generando reporte…';
   try {
-    const respuesta = await fetchConSesion(`/api/reporte?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+    // Se prepara al momento, con dos consultas pesadas: tarda más que una lectura.
+    const respuesta = await fetchConSesion(`/api/reporte?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { plazo: 90_000 });
     if (!respuesta.ok) {
       const detalle = await respuesta.json().catch(() => ({}));
       if (detalle.cupo) pintarCupoReportes(detalle.cupo);

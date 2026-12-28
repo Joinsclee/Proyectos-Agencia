@@ -114,6 +114,12 @@ const trozo = (desde: string, hasta: string) => {
 };
 /** Lo que aguanta el listado antes de decir que no pudo cargar. */
 const PACIENCIA_MS = 25_000;
+/** Pedir con la sesión puesta, como lo hace la aplicación. */
+const CON_SESION = [
+  await readFile(new URL('./public/sesion.js', import.meta.url), 'utf8'),
+  trozo('const fetchConSesion', '/**\n * La sesión que ya no se puede renovar'),
+  trozo('async function pedirJSON', '/** Cuánto se espera antes de volver a pedir una cuenta'),
+].join('\n');
 
 /**
  * La página con un servidor que contesta lo que diga `servidorDice`, o nada. Los plazos
@@ -130,12 +136,14 @@ function pagina(guion: string, { servidorDice, ...alrededor }: Record<string, un
     ? Promise.resolve(servidorDice())
     : new Promise((_, cortar) => { if (opciones.signal?.aborted) cortar(opciones.signal.reason); }));
   const contexto: Record<string, any> = {
-    $, esc: String, Number, URLSearchParams, encodeURIComponent,
+    $, esc: String, Number, URLSearchParams, encodeURIComponent, AbortController,
+    addEventListener() {}, localStorage: { getItem: () => null },
+    setTimeout: (vence: () => void, ms: number) => { plazos.push(ms); vence(); },
     AbortSignal: { timeout: (ms: number) => { plazos.push(ms); return AbortSignal.abort(new DOMException('sin respuesta', 'TimeoutError')); } },
-    fetch: pedir, fetchConSesion: pedir, pedirJSON: pedir,
+    fetch: pedir,
     ...alrededor,
   };
-  vm.runInNewContext(guion, contexto);
+  vm.runInNewContext(`window = globalThis;\n${CON_SESION}\n${guion}`, contexto);
   return { contexto, plazos, $ };
 }
 
@@ -191,7 +199,7 @@ for (const [cual, servidorDice] of Object.entries({
   test(`si el servidor ${cual}, los guardados no se dan por perdidos`, async () => {
     const corazones = new Set([`portal:${FICHA.id}`]);
     const { contexto, plazos, $ } = pagina(trozo('async function loadGuardados(', 'function renderPager('), {
-      servidorDice, state: { loadSeq: 0 }, favSet: corazones, auth: { token: 'la-sesion-de-ana' }, authHeaders: () => conSesion,
+      servidorDice, state: { loadSeq: 0 }, favSet: corazones, auth: { token: 'la-sesion-de-ana' },
       setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {}, renderCards() {},
       emptyState: (_icono: string, titulo: string) => titulo, botonReintentar: () => 'Reintentar',
     });

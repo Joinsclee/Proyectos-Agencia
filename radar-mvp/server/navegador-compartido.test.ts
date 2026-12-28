@@ -20,7 +20,7 @@ const PAGINAS = {
       sesion,
       trozo('const GUEST_FAVS_KEY', '/** Debe coincidir con CUPO_MENSUAL_FREE'),
       trozo('function readStoredJson', 'const favSet = new Set('),
-      trozo('async function renovarSesion', 'async function initAuth'),
+      trozo('const propertyCache', 'async function initAuth'),
       trozo('async function sumarLaCuenta', '/**\n * La bienvenida de una cuenta nueva.'),
       trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
       trozo('function persistRadarAlert', 'function prepareRadarAlert'),
@@ -59,18 +59,22 @@ function navegador(inicial: Record<string, string>) {
     otraPestana: almacen(),
     abrir(donde: Donde, contestar: Contestar = () => Response.json({ ok: true })) {
       const pestana = { oyentes: [] as Array<[string, (e: object) => void]>, recargas: 0 };
+      const avisos: string[] = [];
       pestanas.push(pestana);
       const localStorage = almacen(pestana);
       const contexto = vm.createContext({
-        localStorage, atob, fetch: async (url: string, opciones?: object) => contestar(url, opciones),
+        localStorage, atob, AbortController, fetch: async (url: string, opciones?: object) => contestar(url, opciones),
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
-        renderAuthBar() {}, showToast() {}, darLaBienvenidaSiHaceFalta() {}, setTimeout() {},
+        renderAuthBar() {}, showToast: (texto: string) => { avisos.push(texto); }, darLaBienvenidaSiHaceFalta() {}, setTimeout() {},
       });
-      vm.runInContext('window = globalThis; authHeaders = () => (auth.token ? { Authorization: `Bearer ${auth.token}` } : {});', contexto);
+      vm.runInContext('window = globalThis;', contexto);
       vm.runInContext(PAGINAS[donde].guion, contexto);
       return {
         pedir: vm.runInContext(`(url) => ${PAGINAS[donde].pedir}(url)`, contexto) as (url: string) => Promise<Response>,
+        /** Un listado o una ficha, que a una sesión caducada le contestan como a cualquiera. */
+        listado: (url: string) => vm.runInContext('pedirJSON', contexto)(url) as Promise<{ plan: string }>,
+        avisos,
         sincronizar: () => vm.runInContext('syncAccountContext()', contexto) as Promise<void>,
         salir: () => vm.runInContext('RadarSesion.salir()', contexto),
         suceso: (tipo: string, e: object) => pestana.oyentes.filter(([t]) => t === tipo).forEach(([, f]) => f(e)),
@@ -144,6 +148,119 @@ for (const donde of DONDE) {
     }
   });
 }
+
+/** La sesión que hay guardada. */
+const guardada = (nav: ReturnType<typeof navegador>) => {
+  const { radar_token, radar_refresh } = nav.guardado();
+  return { radar_token, radar_refresh };
+};
+type Peticion = { quien: string; contestar(r: Response): void };
+/** Deja cada petición en manos de la prueba, y a la renovación le da la sesión que toque. */
+function enMano(alRenovar: () => Response) {
+  const peticiones: Peticion[] = [];
+  let renovaciones = 0;
+  const contestar: Contestar = (url, opciones) => {
+    if (url === '/api/auth/refresh') { renovaciones += 1; return alRenovar(); }
+    return new Promise((listo) => { peticiones.push({ quien: opciones?.headers?.Authorization ?? '', contestar: listo }); });
+  };
+  return { contestar, peticiones, renovaciones: () => renovaciones };
+}
+
+for (const donde of DONDE) {
+  test(`en ${donde}, un 401 que llega tarde no cierra la sesión que ya renovó otra pestaña`, async () => {
+    const nav = navegador(sesionDe('ana'));
+    const { contestar, peticiones, renovaciones } = enMano(renovada);
+    const cuenta = nav.abrir(donde, contestar).pedir('/api/account');
+    await turno();
+    peticiones[0]!.contestar(rechazada());
+    await turno();
+    assert.equal(peticiones[1]!.quien, `Bearer ${tokenDe('ana', 2)}`);
+
+    // Mientras el Radar contesta, otra pestaña renueva la que acababa de renovarse.
+    guardar(nav, sesionDe('ana', 3));
+    peticiones[1]!.contestar(rechazada());
+    await turno();
+
+    assert.deepEqual(guardada(nav), sesionDe('ana', 3));
+    assert.equal(peticiones[2]?.quien, `Bearer ${tokenDe('ana', 3)}`);
+    peticiones[2]!.contestar(Response.json({ ok: true }));
+    assert.equal((await cuenta).status, 200);
+    assert.equal(renovaciones(), 1);
+  });
+
+  test(`en ${donde}, si al llegar el 401 ya hay otra sesión guardada, se repite con ella y no se gasta su refresco`, async () => {
+    const nav = navegador(sesionDe('ana'));
+    const { contestar, peticiones, renovaciones } = enMano(renovada);
+    const cuenta = nav.abrir(donde, contestar).pedir('/api/account');
+    await turno();
+
+    guardar(nav, sesionDe('ana', 3));
+    peticiones[0]!.contestar(rechazada());
+    await turno();
+
+    assert.equal(peticiones[1]?.quien, `Bearer ${tokenDe('ana', 3)}`);
+    assert.equal(renovaciones(), 0);
+    peticiones[1]!.contestar(Response.json({ ok: true }));
+    assert.equal((await cuenta).status, 200);
+  });
+}
+
+test('un listado que contesta como a cualquiera se repite con la sesión buena', async () => {
+  for (const yaRenovada of [false, true]) {
+    const nav = navegador(sesionDe('ana'));
+    const { contestar, peticiones, renovaciones } = enMano(renovada);
+    const listado = nav.abrir('la aplicación', contestar).listado('/api/portal');
+    await turno();
+
+    if (yaRenovada) guardar(nav, sesionDe('ana', 2));
+    peticiones[0]!.contestar(Response.json({ plan: 'anonimo' }));
+    await turno();
+
+    assert.equal(peticiones[1]?.quien, `Bearer ${tokenDe('ana', 2)}`);
+    assert.equal(renovaciones(), yaRenovada ? 0 : 1);
+    peticiones[1]!.contestar(Response.json({ plan: 'suscrito' }));
+    assert.equal((await listado).plan, 'suscrito');
+  }
+});
+
+test('si la sesión del listado ya no se puede renovar, se cierra y se dice una sola vez', async () => {
+  const nav = navegador(sesionDe('ana'));
+  const { contestar, peticiones } = enMano(rechazada);
+  const pestana = nav.abrir('la aplicación', contestar);
+  const listados = [pestana.listado('/api/portal'), pestana.listado('/api/home')];
+  await turno();
+
+  peticiones.forEach((p) => p.contestar(Response.json({ plan: 'anonimo' })));
+
+  assert.deepEqual((await Promise.all(listados)).map(({ plan }) => plan), ['anonimo', 'anonimo']);
+  assert.deepEqual(guardada(nav), { radar_token: undefined, radar_refresh: undefined });
+  assert.equal(pestana.avisos.filter((aviso) => /expiró/.test(aviso)).length, 1);
+});
+
+test('si con la sesión recién renovada el listado sigue igual, la sesión no se cierra', async () => {
+  // Puede ser una copia guardada por el camino: cerrarla echaría a quien la tiene bien.
+  const nav = navegador(sesionDe('ana'));
+  const { contestar, peticiones } = enMano(renovada);
+  const listado = nav.abrir('la aplicación', contestar).listado('/api/portal');
+  await turno();
+  peticiones[0]!.contestar(Response.json({ plan: 'anonimo' }));
+  await turno();
+  peticiones[1]!.contestar(Response.json({ plan: 'anonimo' }));
+
+  assert.equal((await listado).plan, 'anonimo');
+  assert.deepEqual(guardada(nav), sesionDe('ana', 2));
+});
+
+test('un listado que falla al repetirlo es un fallo, no la vista de quien no tiene cuenta', async () => {
+  const { contestar, peticiones } = enMano(renovada);
+  const listado = navegador(sesionDe('ana')).abrir('la aplicación', contestar).listado('/api/portal');
+  await turno();
+  peticiones[0]!.contestar(Response.json({ plan: 'anonimo' }));
+  await turno();
+  peticiones[1]!.contestar(new Response('<html>', { status: 502 }));
+
+  await assert.rejects(listado, /502/);
+});
 
 /** Lo que una persona va dejando en el navegador y la aplicación sube a su cuenta al entrar. */
 const LO_DE_ANA = {

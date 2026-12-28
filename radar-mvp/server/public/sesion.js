@@ -1,5 +1,5 @@
 /**
- * La sesión, para las páginas que no son la aplicación.
+ * La sesión, para todas las páginas.
  *
  * `app.js` sabía renovar el token desde el primer día: si una petición vuelve 401
  * y hay token de refresco, lo canjea y reintenta. Las otras cinco páginas
@@ -14,11 +14,11 @@
  * «Ingresar» ya estando dentro no piensa «se me caducó el token»: piensa que la
  * herramienta le echó.
  *
- * También la carga la aplicación. Aquí se decide todo lo que toca la sesión guardada,
+ * También la usa la aplicación. Aquí se decide todo lo que toca la sesión guardada,
  * porque el almacenamiento es uno solo para todas las pestañas y para quien venga
  * detrás: entre que una página pide algo y le contestan, puede haber entrado otra
- * persona. Va con nombre propio porque `app.js` define `fetchConSesion` en el ámbito
- * global que comparten estos scripts clásicos.
+ * persona, u otra pestaña haberla renovado. Por eso tampoco se guarda copia: con una
+ * vieja, «Reintentar» seguía mandando el token caducado.
  */
 (function () {
   'use strict';
@@ -32,10 +32,12 @@
     'radar_guest_favorites_v1', 'radar_preferences_v1', 'radar_setup_dismissed_v1', 'radar_simulations_v1', 'radar_alert_v1',
   ];
 
-  /** Lo que se espera por una renovación: lo mismo que por todo lo demás que pide la página. */
+  /** Lo que se espera por una respuesta. */
   const PLAZO_MS = 25_000;
 
   let renovando = null;
+  /** Despierta a quien espera una renovación: vale la primera que llegue, aunque sea de un intento anterior. */
+  let yaRenovada = () => {};
 
   const token = () => localStorage.getItem('radar_token');
 
@@ -114,7 +116,14 @@
     const refresh = localStorage.getItem('radar_refresh');
     if (!refresh) return false;
     if (renovando) return renovando;
-    renovando = conPlazo(canjear(refresh)).finally(() => { renovando = null; });
+    renovando = new Promise((listo, fallar) => {
+      yaRenovada = listo;
+      canjear(refresh).then(listo, fallar);
+      // Se la deja de esperar, pero no se corta. Si no contestaba, la búsqueda se quedaba en
+      // «Buscando…» y no había nada que pulsar; y si el servidor ya canjeó el refresco, la respuesta
+      // que llegue tarde trae la única sesión que vale.
+      setTimeout(() => fallar(new Error('La renovación de la sesión no contesta')), PLAZO_MS);
+    }).finally(() => { renovando = null; });
     return renovando;
   }
 
@@ -133,52 +142,66 @@
     if (!d) throw new Error(`No se pudo renovar la sesión: HTTP ${r.status}`);
     localStorage.setItem('radar_token', d.token);
     if (d.refreshToken) localStorage.setItem('radar_refresh', d.refreshToken);
+    yaRenovada(true);
     return true;
   }
 
   /**
-   * Deja de esperar a la renovación, pero no la corta.
+   * Una petición con ese token.
    *
-   * Sin esto, si no contestaba, la búsqueda se quedaba en «Buscando…» y no había nada que pulsar. Y
-   * el token de refresco es de un solo uso: si el servidor ya lo canjeó, la respuesta que llegue
-   * tarde trae la única sesión que vale.
+   * A una lectura se la deja de esperar: si la red se muere a mitad no avisa nadie, y la página se
+   * quedaba en «Cargando…». A un envío no, porque dejar de esperarlo no deshace lo que el servidor
+   * ya hizo. Quien sepa que lo suyo tarda más, o que puede repetirse, dice su `plazo`.
    */
-  function conPlazo(renovacion) {
-    const plazo = new Promise((_, fallar) => {
-      setTimeout(() => fallar(new Error('La renovación de la sesión no contesta')), PLAZO_MS);
+  function enviar(url, { plazo, ...opciones }, t) {
+    const espera = plazo ?? (opciones.method ? null : PLAZO_MS);
+    const corte = new AbortController();
+    if (espera) setTimeout(() => corte.abort(new Error('El servidor no contesta')), espera);
+    return fetch(url, {
+      ...opciones,
+      signal: corte.signal,
+      headers: { ...opciones.headers, ...(t ? { Authorization: `Bearer ${t}` } : {}) },
     });
-    return Promise.race([renovacion, plazo]);
   }
 
   /**
-   * `fetch` con el token puesto y renovación automática ante un 401.
+   * `fetch` con la sesión puesta, que la renueva si había caducado.
    *
    * Sin sesión hace la petición pelada, para poder usarse en rutas que responden
    * a cualquiera sin tener que preguntar antes si hay token.
+   *
+   * Si el servidor no reconoce el token, primero se mira el guardado: cuando ya es otro, lo renovó
+   * otra petición, otra pestaña o una respuesta que llegó tarde, y se repite con ese. Sin mirarlo se
+   * cerraba una sesión que estaba recién renovada.
+   *
+   * `laReconoce` es para las rutas que a una sesión caducada no le contestan 401, sino 200 con lo que
+   * ve cualquiera. Recibe la respuesta y dice si el servidor supo quién preguntaba.
    */
-  async function pedir(url, opciones = {}) {
-    const con = () => {
+  async function pedir(url, opciones = {}, laReconoce = () => true) {
+    for (let renovada = false; ;) {
       exigirQueSigaSiendoSuya();
-      const t = token();
-      return fetch(url, {
-        ...opciones,
-        headers: { ...(opciones.headers || {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) },
-      });
-    };
-    let res = await con();
-    if (res.status !== 401 || !token()) return res;
-    if (await renovar()) {
-      res = await con();
-      if (res.status !== 401) return res;
+      const enviado = token();
+      const res = await enviar(url, opciones, enviado);
+      const rechazada = res.status === 401;
+      const reconocida = !rechazada && await laReconoce(res);
+      if (!enviado || reconocida) return res;
+      if (token() !== enviado) continue;
+      if (!renovada && await renovar()) { renovada = true; continue; }
+      // Esta sesión sí está muerta. Se limpia para que la página siguiente no vuelva a intentarlo
+      // con las mismas credenciales. Recién renovada y contestando 200 no es cosa de la sesión:
+      // cerrarla echaría a quien la tiene bien.
+      if (token() === enviado && (rechazada || !renovada)) {
+        cerrar();
+        window.RadarSesion.alCaducar();
+      }
+      return res;
     }
-    // El refresco tampoco vale: esta sesión sí está muerta. Se limpia para que la
-    // página siguiente no vuelva a intentarlo con las mismas credenciales.
-    cerrar();
-    return res;
   }
 
   window.RadarSesion = {
     fetch: pedir, renovar, token, cerrar, salir,
+    /** Lo que hace la página cuando la sesión se acaba sola. Cada una pone lo suyo. */
+    alCaducar() {},
     /** ¿Hay algo de antes de entrar que todavía no está en la cuenta? Vale lo que había al cargar. */
     porSumar: () => porSumar,
     yaSumado() { porSumar = false; localStorage.removeItem(POR_SUMAR); },
