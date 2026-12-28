@@ -2070,14 +2070,14 @@ function ponerRadar() {
   if (!radarPreferences.complete) return;
   radarPrefsYaAplicadas = true;
   // El filtro de la pantalla acepta UN tipo, y las preferencias ahora pueden traer
-  // varios. Se aplica solo si eligió uno: con dos o tres, forzar el primero
+  // varios. Con dos o tres se quitan todos: forzar el primero, o dejar el que hubiera,
   // acotaría la búsqueda a algo que el usuario no pidió y sin decírselo. Los demás
   // sí llegan a las alertas por correo, que es donde se filtra por lista.
   const tipos = tiposDePreferencia(radarPreferences.type);
   ponerFiltros(new Map([
     ['f-city', radarPreferences.city],
     ['f-priceMax', radarPreferences.budget],
-    ...(tipos.length === 1 ? [['f-type', tipos[0]]] : []),
+    ['f-type', tipos.length === 1 ? tipos[0] : ''],
   ]));
 }
 
@@ -2092,8 +2092,6 @@ function ponerRadarDeLaCuenta() {
   if (!previos) return;
   const busqueda = () => busquedaComoQuery(state.tab, 1, filtrosDeLosControles());
   const antes = busqueda();
-  // El tipo puede ser del Mi Radar que había en este navegador, y el de la cuenta no decir ninguno.
-  restaurarValorDeFiltro('f-type', '');
   ponerRadar();
   ponerFiltros(previos);
   // Sigue sin elegir nadie, y si la cuenta falló todavía puede llegar.

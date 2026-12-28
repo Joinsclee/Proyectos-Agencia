@@ -220,6 +220,16 @@ test('«Aplicar preferencias» no quita lo que Mi Radar no dice, aunque falten l
   assert.equal(p.busquedas.at(-1), 'tab=portal&city=cali&priceMax=500&beds=3');
 });
 
+test('«Aplicar preferencias» quita el tipo que hubiera puesto si Mi Radar trae varios o le vale cualquiera', async () => {
+  // Buscando lotes, dejaba «Lote» con la ciudad y el presupuesto de otra cosa: «Sin resultados».
+  for (const type of [['house', 'apartment'], []]) {
+    const p = await abrirPanel({ radar: { ...radar('cali'), type } });
+    await p.abrirEnlace('?tab=portal&type=lot');
+    await p.aplicarRadar();
+    assert.equal(p.busquedas.at(-1), 'tab=portal&city=cali&priceMax=500');
+  }
+});
+
 test('Mi Radar no vuelve solo después de haberlo aplicado y limpiado', async () => {
   const p = await abrirPanel({ radar: radar('cali'), seccion: nunca });
   void p.abrirEnlace('?tab=portal');
