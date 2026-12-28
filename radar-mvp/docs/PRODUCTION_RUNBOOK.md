@@ -115,12 +115,11 @@ de `RADAR_ASISTENTE_SECRETO`. Para ponerlo en marcha, en este orden:
    npx tsx scripts/n8n-asistente.ts --actualizar
    ```
 
-3. Comprobar que sin la cabecera contesta `403`, y que el chat de la web sigue
-   respondiendo:
+3. Comprobar que sin la cabecera contesta `403`, con la dirección que tiene `radar` en
+   `RADAR_ASISTENTE_WEBHOOK`, y que el chat de la web sigue respondiendo:
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-     https://joinsclee-n8n.juno8i.easypanel.host/webhook/radar-asistente
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST "$RADAR_ASISTENTE_WEBHOOK"
    ```
 
 Al revés, el chat contesta «El asistente no pudo responder» hasta que se despliegue la
