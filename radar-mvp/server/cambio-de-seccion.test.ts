@@ -189,6 +189,12 @@ test('Mi Radar se pone solo la primera vez que se entra en Portales, y lo que ya
   assert.equal(p.busquedas.at(-1), 'tab=portal');
 });
 
+test('un enlace se busca tal cual: Mi Radar no le añade su ciudad ni su presupuesto', async () => {
+  const p = await abrirPanel({ radar: radar('cali') });
+  await p.abrirEnlace('?tab=portal&beds=3');
+  assert.deepEqual(p.busquedas, ['tab=portal&beds=3']);
+});
+
 test('«Aplicar preferencias» no quita lo que Mi Radar no dice, aunque falten las listas', async () => {
   const p = await abrirPanel({ radar: radar('cali'), seccion: nunca });
   void p.abrirEnlace('?tab=portal&city=medellin&beds=3');
@@ -222,6 +228,11 @@ test('«Personalizar en 3 pasos» trae puesta su ciudad y ofrece las grandes, y 
   await listas.soltar(conCiudades('tunja', 'cali'));
   assert.equal(ciudad.seLee, 'Pereira');
   assert.deepEqual(ofrece().sort(), [...grandes, 'pereira', 'tunja'].sort());
+
+  // Tras «Limpiar» el panel ya no la tiene: solo la sabe Mi Radar.
+  await p.limpiar();
+  p.personalizar();
+  assert.equal(ciudad.seLee, 'Pereira');
 });
 
 test('las ciudades vecinas son siempre las de la ciudad elegida, y solo se ofrecen en Portales', async () => {
@@ -355,14 +366,17 @@ for (const [como, respuesta] of Object.entries(guardadosTarde)) {
   });
 }
 
-test('un listado que llega tarde no tapa los guardados', async () => {
-  const listado = enCamino();
-  const p = await abrirPanel({ listado: () => listado.respuesta, guardados: guardadosTarde.llegan });
-  void p.ir('bancos');
-  await p.ir('guardados');
-  await listado.soltar(conListado());
-  assert.equal(p.resultado, '0 guardados');
-});
+const listadoTarde = { llega: conListado, falla: paginaDeError };
+for (const [como, respuesta] of Object.entries(listadoTarde)) {
+  test(`un listado que ${como} tarde no tapa los guardados`, async () => {
+    const listado = enCamino();
+    const p = await abrirPanel({ listado: () => listado.respuesta, guardados: guardadosTarde.llegan });
+    void p.ir('bancos');
+    await p.ir('guardados');
+    await listado.soltar(respuesta());
+    assert.equal(p.resultado, '0 guardados');
+  });
+}
 
 test('todo lo que se pide tiene un plazo: con la base muda, nada se queda esperando para siempre', async () => {
   const p = await abrirPanel({ guardados: guardadosTarde.llegan });
