@@ -535,7 +535,8 @@ test('al entrar, las de este dispositivo pasan a la cuenta y no le cambian nada'
 });
 
 test('si no se pudieron pasar se dice, siguen aquí, y pasan la próxima vez sin deshacer lo que cambió entre tanto', async () => {
-  for (const [porque, tropiezo] of Object.entries(TROPIEZOS)) {
+  const contestaSinEllas: Contestar = (_, opciones) => alRadar('/api/account', { headers: opciones?.headers });
+  for (const [porque, tropiezo] of Object.entries({ ...TROPIEZOS, 'la cuenta contesta sin ellas': contestaSinEllas })) {
     const beto = crearCuenta({ ...LO_DE_BETO, radar_simulations: [] });
     const nav = await conDosSimulaciones();
     nav.guardar(sesionDe(beto.id));

@@ -380,9 +380,11 @@ function contarQueNoSalio(error) {
 function ponerLoDeLaCuenta(account) {
   ponerLoGuardado(RadarSesion.recordarCuenta(account) ?? account);
   auth.account = account;
-  // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
-  // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
-  ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(key)));
+  // Las de este dispositivo que la cuenta ha llegado a tener no están pendientes de pasar. Aunque se
+  // perdiera la respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
+  // Las que no enseñe se quedan: esta es la única copia.
+  const yaPasaron = new Set(comoLista(account.simulations).map(({ key }) => key));
+  ponerGuestSimulations(guestSimulations().filter(({ key }) => !yaPasaron.has(key)));
   // Lo que ya estaba a la vista: la calculadora de la ficha abierta, la lista y Mi Radar.
   document.querySelectorAll('.calc').forEach(pintarBotonDeGuardar);
   repintarSimulaciones();
@@ -396,7 +398,7 @@ async function sumarLoDeAntes() {
     const datos = await pedirALaCuenta('/api/account/sync', { guestSimulations: deAntes });
     if (!datos) return;
     ponerLoDeLaCuenta(datos.account);
-    ponerGuestSimulations([]); // Al final: hasta que la cuenta lo confirma, esta es la única copia.
+    if (guestSimulations().length) throw new Error('La cuenta contestó sin ellas');
     showToast('Las simulaciones que guardaste en este dispositivo ya están en tu cuenta.');
   } catch (error) {
     showToast(error.paraLaPersona
