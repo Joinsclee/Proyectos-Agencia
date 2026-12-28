@@ -281,6 +281,22 @@ test('lo que la cuenta rechaza se dice con su porqué y también se vuelve a mir
   }
 });
 
+test('varios cambios que no salen se comprueban juntos, una sola vez', async () => {
+  const pedidas: string[] = [];
+  const red = unaRed();
+  const p = await abrir(navegador(sesionDe(crearCuenta(LO_DE_BETO).id)), (url, opciones) => { pedidas.push(url); return red.contestar(url, opciones); });
+  red.estropear(TROPIEZOS['no hay red']!);
+  ['5', '6', '7'].forEach((id) => { void p.corazon('banco', id); });
+  await asentar();
+  red.arreglar();
+  const antes = pedidas.length;
+
+  p.pasan(60_000);
+  await asentar();
+
+  assert.deepEqual(pedidas.slice(antes), ['/api/favorites', '/api/account']);
+});
+
 test('una pestaña que llevaba tiempo abierta no deshace lo que se cambió en otra', async () => {
   const beto = crearCuenta(LO_DE_BETO);
   const nav = navegador(sesionDe(beto.id));
@@ -532,6 +548,22 @@ test('una que ya pasó sin que se supiera no vuelve después de borrarla', async
   await asentar();
   p.borrarSimulacion('banco:1');
   await asentar();
+  await abrir(nav);
+
+  assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 100');
+});
+
+test('una que ya pasó no vuelve aunque se borre desde el teléfono antes de saberse que había pasado', async () => {
+  const beto = crearCuenta({});
+  const nav = await conDosSimulaciones();
+  nav.guardar(sesionDe(beto.id));
+  const { contestar, pendientes } = retenida();
+  const p = await abrir(nav, (url, opciones) => (url === '/api/account/sync' && !pendientes.length ? contestar : alRadar)(url, opciones));
+
+  beto.cambiarDesdeElTelefono(({ radar_simulations = [] }) => ({ radar_simulations: radar_simulations.filter(({ id }) => id !== '1') }));
+  p.guardarSimulacion('5', 700);
+  await asentar();
+  await pendientes[0]!.soltar();
   await abrir(nav);
 
   assert.equal(beto.tiene().simulaciones, 'banco:5 700,banco:9 100');

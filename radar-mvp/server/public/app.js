@@ -218,7 +218,7 @@ function ponerLoGuardado({ preferences, simulations, alerts }) {
   radarAlert = comoLista(alerts).find(esLaDeMiRadar) ?? null;
   otrasAlertas = comoLista(alerts).filter((una) => una !== radarAlert).length;
   savedSimulations.clear();
-  comoLista(simulations).filter(esSimulacion).forEach((una) => savedSimulations.set(una.key, una));
+  comoLista(simulations).forEach((una) => savedSimulations.set(una.key, una));
 }
 // Mientras la cuenta contesta, lo último que se supo de ella.
 ponerLoGuardado(auth.token ? RadarSesion.ultimaCuenta() ?? {} : { simulations: guestSimulations() });
@@ -380,7 +380,7 @@ function contarQueNoSalio(error) {
 /** Pone lo que acaba de contestar la cuenta, o lo que ya se sepa si es más nuevo. */
 function ponerLoDeLaCuenta(account) {
   ponerLoGuardado(RadarSesion.recordarCuenta(account) ?? account);
-  if (!(Date.parse(auth.account?.updatedAt) > Date.parse(account.updatedAt))) auth.account = account;
+  auth.account = account;
   // Las de este dispositivo que la cuenta ya tiene no están pendientes de pasar. Aunque se perdiera la
   // respuesta que lo decía: si no, una que se borrara después volvería en la próxima visita.
   ponerGuestSimulations(guestSimulations().filter(({ key }) => !savedSimulations.has(key)));

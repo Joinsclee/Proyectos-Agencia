@@ -87,8 +87,6 @@
   }
   /** La copia que había al cargar. Contra lo que conteste la cuenta no cuenta, aunque diga ser más nueva. */
   const alCargar = leerCuenta()?.updatedAt;
-  /** Lo más nuevo que se ha sabido de la cuenta desde entonces. */
-  let sabida = null;
 
   // Alguien entró o salió desde otra pestaña, o el navegador devolvió esta página tal como
   // estaba al pulsar «atrás»: lo que enseña ya no es de quien está delante.
@@ -126,7 +124,6 @@
     olvidar(LO_PERSONAL.filter((clave) => !seQueda.includes(clave)));
   }
 
-  const masNueva = (una, otra) => (Date.parse(otra?.updatedAt) > Date.parse(una.updatedAt) ? otra : una);
   /**
    * Apunta lo que acaba de contestar la cuenta, y devuelve lo que hay que enseñar.
    *
@@ -136,10 +133,10 @@
   function recordarCuenta({ updatedAt, preferences, simulations, alerts }) {
     if (!persona || !sigueSiendoSuya()) return null;
     const apuntada = leerCuenta();
-    const deOtraPestana = apuntada?.updatedAt === alCargar ? null : apuntada;
-    sabida = masNueva(masNueva({ de: persona, updatedAt, preferences, simulations, alerts }, sabida), deOtraPestana);
-    guardarCuenta(sabida);
-    return sabida;
+    if (apuntada?.updatedAt !== alCargar && Date.parse(apuntada?.updatedAt) > Date.parse(updatedAt)) return apuntada;
+    const cuenta = { de: persona, updatedAt, preferences, simulations, alerts };
+    guardarCuenta(cuenta);
+    return cuenta;
   }
 
   /**
