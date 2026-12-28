@@ -20,7 +20,8 @@ const separados = (valores: string): string[] => [...valores.slice(1, -1).matchA
 function condicion(ruta: string, operacion: string): string {
   const [operador, valor] = [operacion.slice(0, operacion.indexOf('.')), operacion.slice(operacion.indexOf('.') + 1)];
   if (operador === 'is' && valor === 'null') return `${columna(ruta)} is null`;
-  if (operador === 'in') return `${columna(ruta)} = any(array[${separados(valor).map(texto).join(', ')}])`;
+  // La lista va sin tipo, como la manda PostgREST: toma el de la columna, sea texto o uuid.
+  if (operador === 'in') return `${columna(ruta)} = any(${texto(`{${separados(valor).map((v) => JSON.stringify(v)).join(',')}}`)})`;
   if (!(operador in COMPARADORES)) throw new Error(`filtro sin traducir: ${ruta}=${operacion}`);
   return `${columna(ruta)} ${COMPARADORES[operador]} ${texto(valor)}`;
 }

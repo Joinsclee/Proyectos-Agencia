@@ -66,6 +66,8 @@ const FILTROS: ListQuery[] = [
   { tier: 'mercado' }, { city: 'envigado', tier: 'mercado' },
   // Escrita como en otra fuente: la web pide a la vez todas las formas de la ciudad.
   { city: 'Medellín' }, { city: 'Medellín', type: 'building' },
+  // «Solo las que ya abrí»: las veinte del mes.
+  { soloDesbloqueadas: Array.from({ length: 20 }, (_, n) => `11111111-1111-4111-8111-1111111111${n + 10}`) },
 ];
 const ORDENES = ['precio_asc', 'precio_desc', 'precio_m2_asc', 'discount_desc', 'recent'];
 const BUSQUEDAS: ListQuery[] = [
