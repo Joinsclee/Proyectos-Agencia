@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
 import { metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
-import { estadoCupo, leerCupo, type Cupo } from './cupo.js';
+import { consumirCupo, estadoCupo, leerCupo, type ResultadoConsumo } from './cupo.js';
 import { metricasOperacion, oportunidadesPorZona } from './queries.js';
 import { guardarParametrosGastos } from './parametros-gastos.js';
-import { estadoCupoReportes, leerCupoReportes, type CupoReportes } from './cupo-reportes.js';
-import { estadoConsultas, leerConsultas, type Consultas } from './asistente.js';
+import { consumirCupoReportes, estadoCupoReportes, leerCupoReportes, type ResultadoReporte } from './cupo-reportes.js';
+import { consumirConsulta, estadoConsultas, leerConsultas, type Consultas } from './asistente.js';
 import { conHito, leerHitos, type Hito } from './bienvenida.js';
+import { enFila } from './fila-por-cuenta.js';
 import { env } from '../lib/env.js';
 import { createLogger } from '../lib/logger.js';
 import {
@@ -106,34 +107,44 @@ async function adminUser(userId: string) {
  * negocio tiene que acordarse de dónde vive cada campo, y un campo de permiso no
  * puede acabar por descuido en la bolsa que el usuario reescribe.
  */
-async function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata) {
-  const user = await adminUser(userId);
-  const antes = metadatosDeCuenta(user) as Metadata;
-  const { userMetadata, appMetadata } = separarMetadatos(antes, updater(structuredClone(antes)));
-  const { data, error } = await supabase.auth.admin.updateUserById(userId, {
-    user_metadata: userMetadata,
-    app_metadata: appMetadata,
+function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata) {
+  return enFila(userId, async () => {
+    const user = await adminUser(userId);
+    const antes = metadatosDeCuenta(user) as Metadata;
+    const { userMetadata, appMetadata } = separarMetadatos(antes, updater(structuredClone(antes)));
+    if (!Object.keys({ ...userMetadata, ...appMetadata }).length) return publicAccount(user);
+    const { data, error } = await supabase.auth.admin.updateUserById(userId, {
+      user_metadata: userMetadata,
+      app_metadata: appMetadata,
+    });
+    if (error || !data.user) throw new Error(error?.message ?? 'No se pudo actualizar la cuenta');
+    return publicAccount(data.user);
   });
-  if (error || !data.user) throw new Error(error?.message ?? 'No se pudo actualizar la cuenta');
-  return publicAccount(data.user);
 }
 
 /**
- * Deja constancia de que el usuario gastó una ficha de su cupo mensual.
+ * Gasta una ficha del cupo mensual, si queda, y dice si se puede abrir.
+ *
+ * Decide con la cuenta recién leída y en su turno: con la copia que trae la petición,
+ * dos aperturas a la vez se llevaban las dos la última ficha.
  *
  * Pasa por `updateMetadata` a propósito, no por un `updateUserById` suelto: así
  * el cupo cae en `app_metadata` por la misma frontera que el resto de la
  * autorización y nadie tiene que acordarse de dónde va.
  */
-export async function registrarDesbloqueo(userId: string, cupo: Cupo): Promise<void> {
+export async function gastarFicha(userId: string, id: string): Promise<ResultadoConsumo> {
+  let consumo!: ResultadoConsumo;
   await updateMetadata(userId, (metadata) => {
-    metadata.unlock_quota = cupo;
+    consumo = consumirCupo(leerCupo(metadata), id, 'free');
+    metadata.unlock_quota = consumo.cupo;
     return metadata;
   });
+  return consumo;
 }
 
 /**
- * Deja constancia de que el usuario gastó una consulta del asistente.
+ * Apunta una consulta del asistente y devuelve las que van. Se llama cuando ya ha
+ * contestado, así que suma sobre lo que haya en la cuenta en ese momento.
  *
  * Mismo camino y mismo sitio que el cupo de fichas, pero en su propia clave: son
  * dos límites distintos que se agotan por separado. Quien gastó sus 20 fichas
@@ -141,11 +152,14 @@ export async function registrarDesbloqueo(userId: string, cupo: Cupo): Promise<v
  * fichas; un solo contador para las dos cosas convertiría cada pregunta en una
  * ficha menos, que no es lo que se prometió en ninguno de los dos sitios.
  */
-export async function registrarConsultaAsistente(userId: string, consultas: Consultas): Promise<void> {
+export async function gastarConsulta(userId: string): Promise<Consultas> {
+  let consultas!: Consultas;
   await updateMetadata(userId, (metadata) => {
+    ({ consultas } = consumirConsulta(leerConsultas(metadata), 'free'));
     metadata.assistant_quota = consultas;
     return metadata;
   });
+  return consultas;
 }
 
 /**
@@ -167,18 +181,15 @@ export async function registrarHito(userId: string, hito: Hito): Promise<Hito[]>
   return resultado;
 }
 
-/**
- * Deja constancia de que el usuario gastó un reporte de su cupo mensual.
- *
- * Mismo camino que `registrarDesbloqueo` y por el mismo motivo: pasando por
- * `updateMetadata`, el cupo cae en `app_metadata` por la frontera que ya existe
- * y nadie tiene que acordarse de dónde va.
- */
-export async function registrarReporte(userId: string, cupo: CupoReportes): Promise<void> {
+/** Gasta un reporte del cupo mensual, si queda, y dice si se puede descargar. Igual que `gastarFicha`. */
+export async function gastarReporte(userId: string, id: string): Promise<ResultadoReporte> {
+  let consumo!: ResultadoReporte;
   await updateMetadata(userId, (metadata) => {
-    metadata.report_quota = cupo;
+    consumo = consumirCupoReportes(leerCupoReportes(metadata), id, 'free');
+    metadata.report_quota = consumo.cupo;
     return metadata;
   });
+  return consumo;
 }
 
 /**

@@ -79,16 +79,13 @@ export async function migrarPrivilegios(aplicar: boolean): Promise<ResultadoMigr
         log.warn(`${user.email ?? user.id}: ${conflictos.join(', ')} ya existían en app_metadata con otro valor; gana app_metadata`);
       }
 
-      const userMetadata = { ...(user.user_metadata ?? {}) };
-      for (const campo of limpiar) delete userMetadata[campo];
-      const appMetadata = { ...(user.app_metadata ?? {}), ...mover };
-
       log.info(`${aplicar ? 'migrando' : 'simulacro'} ${user.email ?? user.id}: ${limpiar.join(', ')}`);
       if (!aplicar) { resultado.migradas += 1; continue; }
 
+      // Solo lo que cambia: Supabase conserva las claves que no recibe, y solo `null` las quita.
       const { error: updateError } = await supabase.auth.admin.updateUserById(user.id, {
-        user_metadata: userMetadata,
-        app_metadata: appMetadata,
+        user_metadata: Object.fromEntries(limpiar.map((campo) => [campo, null])),
+        app_metadata: mover,
       });
       if (updateError) resultado.errores.push(`${user.id.slice(0, 8)}: ${updateError.message}`);
       else resultado.migradas += 1;

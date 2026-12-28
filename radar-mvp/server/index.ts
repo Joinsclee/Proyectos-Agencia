@@ -70,10 +70,10 @@ import {
   updateAdminExpenseParameters,
   listPlans,
   registerPlanInterest,
-  registrarConsultaAsistente,
-  registrarDesbloqueo,
+  gastarConsulta,
+  gastarFicha,
+  gastarReporte,
   registrarHito,
-  registrarReporte,
   saveAlert,
   syncAccount,
   updateAdminSubscription,
@@ -293,16 +293,17 @@ async function gastarCupoSiHaceFalta(
     : accesoInmueble(row.crece_tier, 'anonimo').completa === false;
   if (!requierePago) return { desbloqueada: false, restantes: estadoPrevio.restantes };
 
-  const r = consumirCupo(cupo, id, 'free');
-  if (r.consumido) {
+  let consumo = consumirCupo(cupo, id, 'free');
+  if (consumo.consumido) {
     try {
-      await registrarDesbloqueo(usuario.id, r.cupo);
-      if (usuario.cupo) usuario.cupo = r.cupo;
+      // La copia que trae la petición puede ir atrasada: la última palabra es de la cuenta.
+      consumo = await gastarFicha(usuario.id, id);
+      if (usuario.cupo) usuario.cupo = consumo.cupo;
     } catch (e) {
       log.error(`cupo ${usuario.id.slice(0, 8)}: no se pudo registrar el desbloqueo`, e);
     }
   }
-  return { desbloqueada: r.permitido, restantes: estadoCupo(r.cupo, 'free').restantes };
+  return { desbloqueada: consumo.permitido, restantes: estadoCupo(consumo.cupo, 'free').restantes };
 }
 
 /**
@@ -787,10 +788,11 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           // El cupo se descuenta SOLO si el asistente respondió. Cobrar una
           // consulta que falló por nuestro lado es cobrar por nada, y es
           // justamente cuando el usuario va a reintentar.
+          let gastadas = decision.consultas;
           if (r.ok && planAsistente === 'free') {
             try {
-              await registrarConsultaAsistente(user.id, decision.consultas);
-              user.consultas = decision.consultas;
+              gastadas = await gastarConsulta(user.id);
+              user.consultas = gastadas;
             } catch (e) {
               // Si no se pudo escribir, la conversación sigue: perder una consulta
               // sin cobrar es mejor que negarle la respuesta a quien sí tenía cupo.
@@ -800,7 +802,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           return sendJSON(res, r.ok ? 200 : 502, {
             ...r,
             accion,
-            consultas: estadoConsultas(r.ok ? decision.consultas : consultas, planAsistente),
+            consultas: estadoConsultas(r.ok ? gastadas : consultas, planAsistente),
           });
         }
         if (path.startsWith('/api/account/alerts/') && req.method === 'DELETE') {
@@ -1087,7 +1089,19 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           : accesoInmueble((fila as any).crece_tier, 'free')).completa;
 
         const cupoReportes = usuario.cupoReportes ?? leerCupoReportes(null);
-        const decision = decidirReporte({ plan, acceso, cupo: cupoReportes, id, esDePago });
+        let decision = decidirReporte({ plan, acceso, cupo: cupoReportes, id, esDePago });
+        if (decision.ok && decision.consume) {
+          try {
+            const { permitido, cupo } = await gastarReporte(usuario.id, id);
+            usuario.cupoReportes = cupo;
+            // Otra descarga a la vez pudo llevarse el último.
+            decision = permitido ? { ...decision, cupo } : { ok: false, requiere: 'suscripcion', cupo };
+          } catch (e) {
+            // Igual que con el cupo de fichas: perder la cuenta de una unidad es
+            // menos grave que negarle a un usuario legítimo lo que sí puede pedir.
+            log.error(`reportes ${usuario.id.slice(0, 8)}: no se pudo registrar el consumo`, e);
+          }
+        }
         if (!decision.ok) {
           return sendJSON(res, 403, {
             ok: false,
@@ -1095,16 +1109,6 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
             error: MENSAJE_RECHAZO[decision.requiere],
             cupo: estadoCupoReportes(decision.cupo, plan),
           });
-        }
-        if (decision.consume) {
-          try {
-            await registrarReporte(usuario.id, decision.cupo);
-            usuario.cupoReportes = decision.cupo;
-          } catch (e) {
-            // Igual que con el cupo de fichas: perder la cuenta de una unidad es
-            // menos grave que negarle a un usuario legítimo lo que sí puede pedir.
-            log.error(`reportes ${usuario.id.slice(0, 8)}: no se pudo registrar el consumo`, e);
-          }
         }
 
         const evidencia = await evidenciaParaReporte(kind, id);

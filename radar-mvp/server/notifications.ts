@@ -4,6 +4,7 @@ import { env } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { enFila } from './fila-por-cuenta.js';
 import {
   isAlertDue,
   readAlerts,
@@ -559,28 +560,46 @@ const CAMPOS_DEL_ENVIO = [
  * Anota lo que pasó con los avisos sin deshacer lo que la persona hizo mientras salían.
  *
  * Entre leer la cuenta y mandar el último correo pasan minutos. Se vuelve a leer antes
- * de escribir: un aviso borrado no regresa y uno cambiado conserva su cambio. Si esa
- * lectura falla vale la del principio, porque no anotarlo repetiría el correo.
+ * de escribir: un aviso borrado no regresa y uno cambiado conserva su cambio.
  */
-async function anotarEnvios(
-  user: { id: string; user_metadata: Record<string, unknown> },
-  revisados: RadarAlert[],
-  entregas: RadarDeliveryRecord[],
-) {
-  const { data } = await supabase.auth.admin.getUserById(user.id);
-  const metadata = (data.user ?? user).user_metadata;
+async function anotarEnvios(userId: string, revisados: RadarAlert[], entregas: RadarDeliveryRecord[]): Promise<void> {
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error) throw error;
+  const metadata = data.user.user_metadata;
   const tratados = new Set(entregas.map((entrega) => entrega.alertId));
+  // Un intento anterior pudo escribirlas aunque su respuesta no llegara.
+  const anteriores = readDeliveryHistory(metadata).filter(({ id }) => !entregas.some((entrega) => entrega.id === id));
   const alerts = readAlerts(metadata).map((alert): RadarAlert => {
     const revisado = tratados.has(alert.id) && revisados.find(({ id }) => id === alert.id);
     if (!revisado) return alert;
     return { ...alert, ...Object.fromEntries(CAMPOS_DEL_ENVIO.map((campo) => [campo, revisado[campo]])) };
   });
-  return supabase.auth.admin.updateUserById(user.id, {
-    user_metadata: {
-      radar_alerts: alerts,
-      radar_alert_deliveries: [...entregas, ...readDeliveryHistory(metadata)].slice(0, 50),
-    },
+  const { error: alEscribir } = await supabase.auth.admin.updateUserById(userId, {
+    user_metadata: { radar_alerts: alerts, radar_alert_deliveries: [...entregas, ...anteriores].slice(0, 50) },
   });
+  if (alEscribir) throw alEscribir;
+}
+
+const PAUSAS_AL_ANOTAR_MS = [500, 2_000];
+
+/**
+ * Lo anota, y devuelve el fallo si no pudo.
+ *
+ * Tres intentos, porque sin anotar el correo se repite. Pero si la cuenta no se deja leer
+ * no se escribe lo que había al empezar: repetir un correo molesta, y devolverle a alguien
+ * el aviso que borró es seguir escribiéndole después de que dijera que no.
+ */
+async function anotarConReintentos(...envio: Parameters<typeof anotarEnvios>): Promise<Error | undefined> {
+  for (let intento = 0; ; intento += 1) {
+    try {
+      await enFila(envio[0], () => anotarEnvios(...envio));
+      return undefined;
+    } catch (fallo) {
+      const pausa = PAUSAS_AL_ANOTAR_MS[intento];
+      if (pausa === undefined) return fallo instanceof Error ? fallo : new Error(String(fallo));
+      await new Promise((listo) => { setTimeout(listo, pausa); });
+    }
+  }
 }
 
 export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchCanary) {
@@ -725,8 +744,8 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
         }
       }
       if (deliveries.length) {
-        const { error: updateError } = await anotarEnvios(user, alerts, deliveries);
-        if (updateError) errors.push(`${user.id.slice(0, 8)} metadata ${updateError.message}`);
+        const fallo = await anotarConReintentos(user.id, alerts, deliveries);
+        if (fallo) errors.push(`${user.id.slice(0, 8)} metadata ${fallo.message}`);
       }
       if (canary) break;
     }

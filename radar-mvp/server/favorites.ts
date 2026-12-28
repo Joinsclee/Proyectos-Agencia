@@ -17,6 +17,7 @@ import { entitledPlanFromMetadata, subscriptionStatusFromMetadata, type Subscrip
 import { leerCupo, type Cupo } from './cupo.js';
 import { leerConsultas, type Consultas } from './asistente.js';
 import { leerCupoReportes, type CupoReportes } from './cupo-reportes.js';
+import { enFila } from './fila-por-cuenta.js';
 import {
   metadatosDeCuenta,
   pareceIntentoDeAscenso,
@@ -119,21 +120,23 @@ export async function listFavorites(userId: string): Promise<FavRef[]> {
 }
 
 /** Alterna un favorito (agrega si no está, quita si está). Devuelve el estado nuevo. */
-export async function toggleFavorite(userId: string, kind: FavKind, id: string): Promise<{ favorited: boolean; favorites: FavRef[] }> {
-  const { data, error } = await supabase.auth.admin.getUserById(userId);
-  if (error || !data.user) throw new Error('usuario no encontrado');
-  const cur = readFavs(data.user);
-  const target = keyOf({ kind, id });
-  const exists = cur.some((f) => keyOf(f) === target);
-  const next = exists
-    ? cur.filter((f) => keyOf(f) !== target)
-    : [{ kind, id, at: new Date().toISOString() }, ...cur].slice(0, MAX_FAVS);
-  const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
-    // Solo esta clave: mandar las demás desharía lo que se haya guardado desde la lectura.
-    user_metadata: { favorites: next },
+export function toggleFavorite(userId: string, kind: FavKind, id: string): Promise<{ favorited: boolean; favorites: FavRef[] }> {
+  return enFila(userId, async () => {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error || !data.user) throw new Error('usuario no encontrado');
+    const cur = readFavs(data.user);
+    const target = keyOf({ kind, id });
+    const exists = cur.some((f) => keyOf(f) === target);
+    const next = exists
+      ? cur.filter((f) => keyOf(f) !== target)
+      : [{ kind, id, at: new Date().toISOString() }, ...cur].slice(0, MAX_FAVS);
+    const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
+      // Solo esta clave: mandar las demás desharía lo que se haya guardado desde la lectura.
+      user_metadata: { favorites: next },
+    });
+    if (upErr) throw new Error(upErr.message);
+    return { favorited: !exists, favorites: next };
   });
-  if (upErr) throw new Error(upErr.message);
-  return { favorited: !exists, favorites: next };
 }
 
 const ES_ID = /^[0-9a-f-]{36}$/i;

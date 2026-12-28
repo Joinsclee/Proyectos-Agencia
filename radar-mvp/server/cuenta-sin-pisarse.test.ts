@@ -27,13 +27,15 @@ let delServidor: Bolsa;
 let trasLeer: (() => void) | undefined;
 /** Lo que hace la persona mientras le sale el primer correo. */
 let mientrasSale: (() => Promise<unknown>) | undefined;
+/** Cuántas veces seguidas falla volver a leer la cuenta. */
+let fallosAlLeer = 0;
 
 const mezclar = (antes: Bolsa, cambios: Bolsa = {}): Bolsa =>
   Object.fromEntries(Object.entries({ ...antes, ...cambios }).filter(([, valor]) => valor !== null));
 const cuenta = () => ({ id: ID, email: 'persona@ejemplo.test', user_metadata: propios, app_metadata: delServidor });
 
 const base = createServer(async (req, res) => {
-  const { pathname } = new URL(req.url ?? '/', 'http://base.local');
+  const { pathname, searchParams } = new URL(req.url ?? '/', 'http://base.local');
   let cuerpo = '';
   for await (const trozo of req) cuerpo += trozo;
 
@@ -42,15 +44,24 @@ const base = createServer(async (req, res) => {
     propios = mezclar(propios, cambios.user_metadata);
     delServidor = mezclar(delServidor, cambios.app_metadata);
   }
+  if (req.method === 'GET' && pathname.endsWith(ID) && fallosAlLeer > 0) {
+    fallosAlLeer -= 1;
+    res.writeHead(429, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ code: 429, error_code: 'over_request_rate_limit', msg: 'Request rate limit reached' }));
+    return;
+  }
   let respuesta: unknown = [];
   if (pathname === '/rest/v1/radar_cron_jobs') respuesta = [{ ultima_corrida: '2026-12-23T10:00:00.000Z', duracion_seg: 3_600 }];
   if (pathname === '/rest/v1/inmuebles') respuesta = [{ id: 'ficha-1', source: 'fincaraiz', type: 'house', city: 'bogota', price: 1, discount_pct: 20 }];
+  const unaFicha = searchParams.get('id')?.replace('eq.', '');
+  if (unaFicha) respuesta = { id: unaFicha, source: 'bbva', type: 'house', city: 'bogota', price: 300_000_000, crece_tier: 'oportunidad_fuerte', address: 'Calle 1 # 2-3', features: {} };
+  if (pathname === '/auth/v1/user') respuesta = cuenta();
   if (pathname === '/auth/v1/admin/users') respuesta = { users: [cuenta()] };
   if (pathname === `/auth/v1/admin/users/${ID}`) respuesta = cuenta();
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(respuesta));
 
-  if (req.method === 'GET' && pathname.endsWith(ID)) {
+  if (req.method === 'GET' && pathname.startsWith('/auth/v1/admin/users')) {
     trasLeer?.();
     trasLeer = undefined;
   }
@@ -69,15 +80,24 @@ globalThis.fetch = async (entrada, opciones) => {
 process.env.SUPABASE_URL = `http://127.0.0.1:${(base.address() as AddressInfo).port}`;
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'.repeat(40);
 process.env.RESEND_API_KEY = 're_de_mentira';
+process.env.VERCEL = '1';
 process.env.ALERTS_FROM_EMAIL = 'radar@ejemplo.test';
 const { runAlertDispatch } = await import('./notifications.js');
 const { toggleFavorite } = await import('./favorites.js');
-const { deleteAlert, getAccount, registrarDesbloqueo, registrarHito, saveAlert } = await import('./account.js');
+const { deleteAlert, gastarConsulta, gastarFicha, gastarReporte, getAccount, registrarHito, saveAlert } = await import('./account.js');
+const { otorgarPlan } = await import('../scripts/otorgar-plan.js');
+const { migrarPrivilegios } = await import('../scripts/migrar-privilegios-app-metadata.js');
+const { CUPO_MENSUAL_FREE, periodoDe } = await import('./cupo.js');
+const { CUPO_REPORTES_FREE } = await import('./cupo-reportes.js');
+const { manejarPeticion } = await import('./index.js');
+
+const web = createServer(manejarPeticion);
+await new Promise<void>((listo) => { web.listen(0, '127.0.0.1', listo); });
+const pedir = (ruta: string) => fetchReal(`http://127.0.0.1:${(web.address() as AddressInfo).port}${ruta}`, { headers: { Authorization: 'Bearer la-sesion' } });
 
 after(() => {
   globalThis.fetch = fetchReal;
-  base.closeAllConnections();
-  base.close();
+  for (const servidor of [web, base]) { servidor.closeAllConnections(); servidor.close(); }
 });
 
 const aviso = (id: string, cambios: Partial<RadarAlert> = {}): RadarAlert => ({
@@ -92,6 +112,7 @@ beforeEach(() => {
   delServidor = { provider: 'email', plan: 'pro', subscription_status: 'active' };
   trasLeer = undefined;
   mientrasSale = undefined;
+  fallosAlLeer = 0;
 });
 
 test('un favorito guardado mientras sale un aviso no se pierde', async () => {
@@ -143,10 +164,117 @@ test('avanzar en la bienvenida no borra el favorito que se acaba de guardar', as
 test('abrir una ficha justo cuando se confirma el pago no devuelve la cuenta al plan gratuito', async () => {
   delServidor = { provider: 'email', plan: 'free', subscription_status: 'none' };
   trasLeer = () => { delServidor = { ...delServidor, plan: 'pro', subscription_status: 'active' }; };
-  const cupo = { periodo: '2026-12', desbloqueadas: ['ficha-9'] };
 
-  await registrarDesbloqueo(ID, cupo);
+  await gastarFicha(ID, 'ficha-9');
 
   assert.equal((await getAccount(ID)).plan, 'pro');
-  assert.deepEqual(delServidor.unlock_quota, cupo);
+  assert.deepEqual(delServidor.unlock_quota, { periodo: periodoDe(), desbloqueadas: ['ficha-9'] });
+});
+
+test('dos favoritos guardados a la vez se quedan los dos', async () => {
+  await Promise.all([toggleFavorite(ID, 'portal', 'ficha-8'), toggleFavorite(ID, 'banco', 'ficha-9')]);
+
+  assert.deepEqual(favoritos().sort(), ['ficha-1', 'ficha-8', 'ficha-9']);
+});
+
+const gastadas = (cuantas: number) => Array.from({ length: cuantas }, (_, n) => `ficha-de-antes-${n}`);
+
+test('con una sola ficha de cupo, dos aperturas a la vez no gastan la misma', async () => {
+  delServidor = { ...delServidor, plan: 'free', unlock_quota: { periodo: periodoDe(), desbloqueadas: gastadas(CUPO_MENSUAL_FREE - 1) } };
+
+  const aperturas = await Promise.all([gastarFicha(ID, 'ficha-8'), gastarFicha(ID, 'ficha-9')]);
+
+  assert.deepEqual(aperturas.map(({ permitido }) => permitido), [true, false]);
+  const { desbloqueadas } = delServidor.unlock_quota as { desbloqueadas: string[] };
+  assert.equal(desbloqueadas.length, CUPO_MENSUAL_FREE);
+  assert.ok(desbloqueadas.includes('ficha-8'));
+});
+
+test('y en la página, una se abre y la otra se queda cerrada', async () => {
+  delServidor = { unlock_quota: { periodo: periodoDe(), desbloqueadas: gastadas(CUPO_MENSUAL_FREE - 1) } };
+
+  const fichas = await Promise.all(['ficha-8', 'ficha-9'].map(async (id) => (await pedir(`/api/property?kind=banco&id=${id}`)).json()));
+
+  assert.deepEqual(fichas.map(({ data }) => data.address).sort(), ['Calle 1 # 2-3', null]);
+  assert.deepEqual(fichas.map(({ cupo }) => cupo.restantes), [0, 0]);
+});
+
+test('con un solo reporte de cupo, dos descargas a la vez no gastan el mismo', async () => {
+  delServidor = { ...delServidor, plan: 'free', report_quota: { periodo: periodoDe(), generados: gastadas(CUPO_REPORTES_FREE - 1) } };
+
+  const descargas = await Promise.all([gastarReporte(ID, 'ficha-8'), gastarReporte(ID, 'ficha-9')]);
+
+  assert.deepEqual(descargas.map(({ permitido }) => permitido), [true, false]);
+});
+
+test('y en la página, uno se descarga y el otro dice que se acabaron', async () => {
+  delServidor = {
+    unlock_quota: { periodo: periodoDe(), desbloqueadas: ['ficha-8', 'ficha-9'] },
+    report_quota: { periodo: periodoDe(), generados: gastadas(CUPO_REPORTES_FREE - 1) },
+  };
+
+  const descargas = await Promise.all(['ficha-8', 'ficha-9'].map((id) => pedir(`/api/reporte?kind=banco&id=${id}`)));
+
+  assert.deepEqual(descargas.map(({ status }) => status).sort(), [200, 403]);
+});
+
+test('dos preguntas a la vez al asistente cuentan como dos', async () => {
+  delServidor = { ...delServidor, plan: 'free', assistant_quota: { periodo: periodoDe(), usadas: 3 } };
+
+  await Promise.all([gastarConsulta(ID), gastarConsulta(ID)]);
+
+  assert.equal((delServidor.assistant_quota as { usadas: number }).usadas, 5);
+});
+
+test('conceder un plan a mano no deshace lo que la persona guarda entre tanto', async () => {
+  delServidor = { provider: 'email', plan: 'free', subscription_status: 'none' };
+  trasLeer = () => {
+    propios = { ...propios, favorites: [{ kind: 'portal', id: 'ficha-9', at: ANTES }] };
+    delServidor = { ...delServidor, unlock_quota: { periodo: periodoDe(), desbloqueadas: ['ficha-9'] } };
+  };
+
+  await otorgarPlan({ email: 'persona@ejemplo.test', aplicar: true });
+
+  assert.equal((await getAccount(ID)).plan, 'pro');
+  assert.deepEqual(favoritos(), ['ficha-9']);
+  assert.deepEqual((delServidor.unlock_quota as { desbloqueadas: string[] }).desbloqueadas, ['ficha-9']);
+
+  await otorgarPlan({ email: 'persona@ejemplo.test', retirar: true, aplicar: true });
+  assert.equal((await getAccount(ID)).plan, 'free');
+  assert.ok(!('subscription_valid_until' in delServidor) && !('subscription_valid_until' in propios));
+});
+
+test('pasar los permisos a su bolsa los saca de la otra, y respeta lo que la persona guarda entre tanto', async () => {
+  propios = { plan: 'pro', subscription_status: 'active', favorites: [] };
+  delServidor = { provider: 'email' };
+  trasLeer = () => { propios = { ...propios, favorites: [{ kind: 'portal', id: 'ficha-9', at: ANTES }] }; };
+
+  const { migradas, errores } = await migrarPrivilegios(true);
+
+  assert.deepEqual({ migradas, errores }, { migradas: 1, errores: [] });
+  assert.deepEqual(favoritos(), ['ficha-9']);
+  assert.deepEqual([propios.plan, propios.subscription_status], [undefined, undefined]);
+  assert.deepEqual([delServidor.plan, delServidor.subscription_status], ['pro', 'active']);
+});
+
+test('si la cuenta no se deja leer después del envío, un aviso borrado no vuelve', async () => {
+  mientrasSale = async () => {
+    await deleteAlert(ID, 'aviso-1');
+    fallosAlLeer = 99;
+  };
+
+  const resultado = await runAlertDispatch(AHORA);
+
+  assert.deepEqual(avisos(), []);
+  assert.equal(resultado.ok, false);
+  assert.match(resultado.errors.join(), /33333333 .*rate limit/i);
+});
+
+test('un tropiezo al anotar el envío se reintenta', async () => {
+  mientrasSale = async () => { fallosAlLeer = 1; };
+
+  const resultado = await runAlertDispatch(AHORA);
+
+  assert.equal(resultado.ok, true, resultado.errors.join());
+  assert.equal(avisos()[0].lastDeliveryStatus, 'sent');
 });
