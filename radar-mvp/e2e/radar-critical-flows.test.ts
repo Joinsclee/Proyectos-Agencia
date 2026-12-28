@@ -90,6 +90,14 @@ async function irAPestana(page: Page, pestana: string) {
   );
 }
 
+/** Deja esas peticiones sin contestar hasta que se llame a lo que devuelve. */
+async function retener(page: Page, cuales: string, respuesta: (ruta: Route) => Promise<void> = (ruta) => ruta.continue()) {
+  let contestar = () => {};
+  const permiso = new Promise<void>((listo) => { contestar = listo; });
+  await page.route(cuales, async (ruta) => { await permiso; await respuesta(ruta); });
+  return () => contestar();
+}
+
 async function openIsolatedPage(options?: { mobile?: boolean; conOnboarding?: boolean }) {
   const context = await browser.newContext(options?.mobile
     ? { viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 }
@@ -536,10 +544,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     const { context, page } = await openIsolatedPage();
     try {
       const barrios = '**/api/facets*city=*';
-      const sinServicio = (ruta: Route) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' });
-      let contestar = () => {};
-      const enCamino = new Promise<void>((listo) => { contestar = listo; });
-      await page.route(barrios, async (ruta) => { await enCamino; await sinServicio(ruta); });
+      const contestar = await retener(page, barrios, (ruta) => ruta.fulfill({ status: 502, contentType: 'text/html', body: '<html></html>' }));
       const primeraOpcion = page.locator('#f-zone option').first();
 
       await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
@@ -552,8 +557,8 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.locator('#f-order').selectOption({ index: 1 });
       await page.locator('#f-zone option', { hasText: 'Todos los barrios' }).waitFor({ state: 'attached' });
 
-      // «Limpiar» no depende de ninguna lista.
-      await page.route('**/api/facets*', sinServicio);
+      // «Limpiar» no espera a ninguna lista: aunque tarden, lo que se elija después no se borra.
+      await retener(page, '**/api/facets*');
       await page.locator('#clear').click();
       await page.waitForFunction(() => !location.search.includes('city='), undefined, { timeout: 30_000 });
       await waitForResults(page);
@@ -578,6 +583,60 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       assert.equal(await page.locator('#f-city').inputValue(), '', 'Portales se quedó con la ciudad de Bancos');
       assert.doesNotMatch(page.url(), /city=/);
+      assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('una sección que llega tarde no toca la que se eligió después', async () => {
+    const { context, page, assertClean } = await openIsolatedPage();
+    try {
+      await page.goto(`${baseUrl}/?tab=portal&city=medellin`, { waitUntil: 'domcontentloaded' });
+      await waitForResults(page);
+      const contestar = await retener(page, '**/api/facets?source=bancos');
+      const listasDeBancos = page.waitForResponse('**/api/facets?source=bancos');
+      await irAPestana(page, 'bancos');
+      await irAPestana(page, 'portal');
+      await page.locator('#f-zone').waitFor({ state: 'attached' });
+      await page.locator('#f-city').selectOption('cali');
+      await page.waitForFunction(() => location.search.includes('city=cali'), undefined, { timeout: 30_000 });
+      await waitForResults(page);
+
+      // Bancos ponía su ciudad en los filtros de Portales y buscaba con ella.
+      contestar();
+      await (await listasDeBancos).finished();
+      await page.waitForTimeout(500);
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), 'cali');
+      assert.match(page.url(), /tab=portal&city=cali/);
+      assertClean();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('la portada busca también en las ciudades que los bancos no tienen', async (t) => {
+    const { context, page, assertClean } = await openIsolatedPage();
+    try {
+      const ciudadesDe = async (fuente: string): Promise<string[]> => (
+        (await page.request.get(`${baseUrl}/api/facets?source=${fuente}`)).json().then(({ cities }) => cities));
+      const [todas, deBancos] = await Promise.all([ciudadesDe('todas'), ciudadesDe('bancos')]);
+      const ciudad = todas.find((c) => !deBancos.includes(c));
+      if (!ciudad) { t.skip('hoy los bancos tienen fichas en todas las ciudades'); return; }
+
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await esperarPortada(page);
+      await page.locator(`#b-city option[value="${ciudad}"]`).waitFor({ state: 'attached' });
+      await page.locator('#b-city').selectOption(ciudad);
+      await page.locator('#buscador-form button[type="submit"]').click();
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), ciudad, 'se buscó en todo el país');
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await waitForResults(page);
+      assert.equal(await page.locator('#f-city').inputValue(), ciudad);
+      assert.match(page.url(), /tab=todas/, 'al recargar se pasó a otra sección');
       assertClean();
     } finally {
       await context.close();

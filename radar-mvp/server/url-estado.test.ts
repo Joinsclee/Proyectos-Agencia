@@ -97,6 +97,15 @@ test('los filtros de remates también viajan: son otra sección, no otro product
   assert.equal(vuelta.filtros.bidMax, '300');
 });
 
+test('«Todas las fuentes» también es una sección: al recargar no se pasa a Portales', async () => {
+  const url = await cargar();
+  const query = url.serializar({ tab: 'todas', filtros: { city: 'calarca' } });
+  assert.equal(query, 'tab=todas&city=calarca');
+  assert.equal(url.leer(`?${query}`).tab, 'todas');
+  // Las que se guardaron cuando no llevaban sección siguen abriendo lo mismo.
+  assert.equal(url.leer('?city=calarca').tab, 'portal');
+});
+
 test('lo que está por defecto no se escribe: la dirección se lee de un vistazo', async () => {
   const url = await cargar();
   // La portada es por donde se entra, así que su dirección es la raíz limpia.
@@ -256,7 +265,7 @@ test('cambiar de sección deja un paso atrás; cambiar un filtro no', async () =
   assert.notEqual(inicio, -1, 'ya no existe `activarPestana`');
   const cuerpo = app.slice(inicio, app.indexOf('\n}', inicio));
   assert.ok(
-    /empujarProximaUrl = true;\s*\n\s*await load\(/.test(cuerpo),
+    /empujarProximaUrl = true;\s*\n\s*(?:const enPantalla = )?await load\(/.test(cuerpo),
     'cambiar de sección tiene que empujar una entrada en el historial, o «atrás» vuelve a sacar de la aplicación',
   );
   assert.ok(

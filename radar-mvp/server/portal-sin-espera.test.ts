@@ -405,6 +405,20 @@ test('los barrios de una ciudad no salen de la copia del país', async () => {
   assert.deepEqual((await facetsDeMemoria('portal')).zones, []);
 });
 
+test('lo que se pide a la vez para otra ciudad o para otra fuente es otra lectura', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+  base.leer = (p) => {
+    const delPortal = p.filtros.get('city') === 'eq.bogota' ? 'Chicó' : 'Granada';
+    return [{ city: 'cali', type: 'house', zone: p.filtros.get('source') === 'eq.fincaraiz' ? delPortal : 'Pance' }];
+  };
+
+  const pedidos = [['portal', 'cali'], ['portal', 'bogota'], ['bancos', 'cali']] as const;
+  const barrios = await Promise.all(pedidos.map(async ([fuente, ciudad]) => (await facetsDeMemoria(fuente, ciudad)).zones));
+
+  assert.deepEqual(barrios, [['Granada'], ['Chicó'], ['Pance']]);
+});
+
 test('quien vuelve a pedir los barrios de una ciudad lenta se suma a la lectura que sigue en marcha', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const base = simularBase(contado(TOTAL_REAL));

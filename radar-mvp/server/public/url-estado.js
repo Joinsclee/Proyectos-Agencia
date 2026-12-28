@@ -26,7 +26,7 @@
  */
 (function () {
   /** Las secciones que existen. Cualquier otra cosa en `?tab=` se ignora. */
-  const PESTANAS = ['home', 'portal', 'bancos', 'remates', 'guardados'];
+  const PESTANAS = ['home', 'todas', 'portal', 'bancos', 'remates', 'guardados'];
 
   /**
    * Qué control del panel de filtros se llama cómo en la dirección.

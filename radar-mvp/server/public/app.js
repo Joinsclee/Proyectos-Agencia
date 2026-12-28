@@ -1376,9 +1376,14 @@ function valoresDelPanel() {
   return puestos;
 }
 
+/** El panel de la sección tal como salió, sin nada elegido. */
+let panelEnBlanco = '';
+
 /** Arma el panel de la sección. Devuelve lo que tenía puesto el que sustituye, si lo sustituye. */
 async function buildFilters() {
   const tab = state.tab;
+  const cambio = cambioDeSeccion;
+  const plazo = () => ({ signal: AbortSignal.timeout(25000) });
   const controls = document.querySelector('.controls');
   const workspace = $('search-workspace');
   const filtersAreRelevant = tab !== 'guardados' && tab !== 'home';
@@ -1397,7 +1402,7 @@ async function buildFilters() {
   let html = `<div class="f"><label for="f-order">Orden</label><select id="f-order">`
     + `${ORDERS[tab].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>`;
   if (tab !== 'remates') {
-    const fc = await fetch(`/api/facets?source=${tab === 'portal' ? 'portal' : 'bancos'}`).then((r) => r.json());
+    const fc = await fetch(`/api/facets?source=${tab}`, plazo()).then((r) => r.json());
     html += fSelect('city', 'Ciudad', fc.cities, nombreCiudad);
     // El barrio nace APAGADO y sin opciones. Ofrecerlos todos —los de las 77
     // ciudades juntos— no acota nada: en la misma lista salían barrios de Pereira
@@ -1451,13 +1456,13 @@ async function buildFilters() {
     // remate puede estar en un municipio donde FincaRaíz no publica nada, y así el
     // desplegable dejaba fuera 19 ciudades con remates reales —Popayán, Yopal,
     // Buenaventura— mientras ofrecía decenas que no tenían ninguno.
-    const fc = await fetch('/api/facets?source=remates').then((r) => r.json());
+    const fc = await fetch('/api/facets?source=remates', plazo()).then((r) => r.json());
     html += fSelect('city', 'Ciudad', fc.cities, nombreCiudad);
     // Los tipos también salen del inventario: la lista fija omitía `vehicle` y
     // `rights`, que son 64 fichas reales que nadie podía acotar.
     html += fSelect('type', 'Tipo', fc.types, typeLbl);
     // Demandante: dropdown con TODOS los bancos detectados (pedido del cliente).
-    const bk = await fetch('/api/remate-banks').then((r) => r.json()).catch(() => ({ banks: [] }));
+    const bk = await fetch('/api/remate-banks', plazo()).then((r) => r.json()).catch(() => ({ banks: [] }));
     const bankOpts = ['<option value="">Todos los demandantes</option>', '<option value="1">Solo bancos (todos)</option>']
       .concat((bk.banks || []).map((b) => `<option value="${esc(b.name)}">${esc(b.name)} (${b.count})</option>`));
     html += `<div class="f"><label for="f-bank">Demandante (banco)</label><select id="f-bank">${bankOpts.join('')}</select></div>`;
@@ -1473,15 +1478,21 @@ async function buildFilters() {
   //
   // Mismo criterio que `state.loadSeq` usa para los listados: el que llega tarde
   // se descarta.
-  if (state.tab !== tab) return;
+  if (cambio !== cambioDeSeccion) return;
   const previos = valoresDelPanel();
-  $('filters').innerHTML = html;
+  panelEnBlanco = html;
+  montarPanel();
+  return previos;
+}
+
+function montarPanel() {
+  $('filters').innerHTML = panelEnBlanco;
   updateFilterCount();
 
   $('filters').querySelectorAll('select, input').forEach((el) => {
     const ev = el.tagName === 'INPUT' ? 'input' : 'change';
     el.addEventListener(ev, () => {
-      if (el.id === 'f-city' && tab === 'portal') repopZones(el.value);
+      if (el.id === 'f-city') repopZones(el.value);
       updateFilterCount();
       if (ev === 'input') {
         window.clearTimeout(buildFilters.inputTimer);
@@ -1491,7 +1502,6 @@ async function buildFilters() {
       }
     });
   });
-  return previos;
 }
 function fSelect(key, label, values, fmt) {
   const opts = ['<option value="">Todas</option>'].concat((values || []).map((v) => `<option value="${esc(v)}">${esc(fmt(v))}</option>`));
@@ -1622,18 +1632,19 @@ function readFilters() {
 $('filters-toggle').addEventListener('click', () => {
   setFiltersOpen(!document.querySelector('.controls').classList.contains('is-open'));
 });
-$('clear').addEventListener('click', async () => {
-  const { tab } = state;
-  // Se vacía el panel que hay. Rearmarlo volvía a pedir sus listas: con la base lenta el
-  // botón tardaba, y si fallaban no hacía nada. Solo se rearma si no llegó a salir.
-  const controles = document.querySelectorAll('#filters [id^="f-"]');
-  controles.forEach((el) => { el.value = el.options?.[0]?.value ?? ''; });
-  repopZones('');
-  if (!controles.length) {
-    await buildFilters().catch((error) => console.warn('filters:', error));
-    if (state.tab !== tab) return;
+$('clear').addEventListener('click', () => {
+  porPoner = [];
+  estadoUrlPendiente = null;
+  // Sin filtros a la vista, porque no han salido o porque fallaron, se vuelven a pedir. Y salen
+  // en blanco: «Limpiar» también quita el Radar guardado, que se pone solo la primera vez.
+  if (!valoresDelPanel().size) {
+    radarPrefsYaAplicadas = true;
+    void activarPestana(state.tab);
+    return;
   }
-  updateFilterCount();
+  // Y si están, basta con ponerlos como salieron: pedir otra vez sus listas, con la base lenta,
+  // borraba lo que se eligiera mientras llegaban.
+  montarPanel();
   if (radarPreferences.complete) showToast('Filtros temporales limpios. Tu Radar guardado sigue disponible.');
   load(1);
 });
@@ -1970,6 +1981,8 @@ async function reconstruirFiltrosConservandoValores() {
   if (ciudad?.value) repopZones(ciudad.value, zona);
   traerBarrios();
   updateFilterCount();
+  // Con el panel ya completo se rescatan los filtros del enlace que no tenían dónde ponerse.
+  await completarFiltrosPendientesDeLaUrl();
 }
 
 /**
@@ -2043,8 +2056,11 @@ function restaurarValorDeFiltro(id, valor) {
  * Sin esto, restaurar `?tab=bancos&page=3` pasaría por un `load(1)` intermedio
  * que dejaría escrito `page=1` encima de la dirección que estamos leyendo, y el
  * botón «atrás» acabaría llevando a un sitio que el usuario nunca visitó.
+ *
+ * Es el número del cambio de sección que la está leyendo, y no un sí o un no: si entretanto se
+ * pide otra sección, esa sí tiene que quedar escrita.
  */
-let sincronizacionDeUrlEnPausa = false;
+let cambioSinEscribir = null;
 /**
  * Si el próximo cambio de dirección es un PASO de navegación o una corrección.
  *
@@ -2103,7 +2119,7 @@ function busquedaComoQuery(tab, page, filtros) {
 function sincronizarUrl(page) {
   const empujar = empujarProximaUrl;
   empujarProximaUrl = false;
-  if (sincronizacionDeUrlEnPausa) return;
+  if (cambioSinEscribir === cambioDeSeccion) return;
   historial.escribir(busquedaComoQuery(state.tab, page, filtrosDeLosControles()), empujar);
 }
 
@@ -2192,15 +2208,25 @@ async function restaurarDesdeUrl() {
   // Lo que hubiera en el panel es de otra búsqueda: «Atrás» se traía a Portales la ciudad
   // elegida después en Bancos.
   $('filters').innerHTML = '';
-  sincronizacionDeUrlEnPausa = true;
+  porPoner = [];
+  // Si se pasa a otra sección antes de que esta salga, lo del enlace la acompaña como si ya
+  // hubiera estado puesto: sin el banco, que en cada una es otro.
+  const poner = () => {
+    if (state.tab === estado.tab) { aplicarEstadoDeLaUrl(estado); return; }
+    restaurarFiltrosCompatibles(new Map(window.__radarUrlEstado.CONTROLES
+      .filter(([, parametro]) => estado.filtros[parametro] != null)
+      .map(([control, parametro]) => [control, estado.filtros[parametro]])));
+  };
+  const cambio = cambioDeSeccion + 1;
+  cambioSinEscribir = cambio;
   try {
-    await activarPestana(estado.tab, () => aplicarEstadoDeLaUrl(estado), estado.page);
+    await activarPestana(estado.tab, poner, estado.page);
   } finally {
-    sincronizacionDeUrlEnPausa = false;
+    if (cambioSinEscribir === cambio) cambioSinEscribir = null;
   }
   // Y se deja la dirección en su forma canónica, sin los parámetros que esta
   // pestaña no usa.
-  sincronizarUrl(state.page);
+  if (cambio === cambioDeSeccion) sincronizarUrl(state.page);
 }
 
 // «Atrás» y «adelante» del navegador. Antes no hacían nada dentro de la
@@ -2212,8 +2238,9 @@ window.addEventListener('popstate', (e) => {
   // Saltar a un ancla —el enlace «Saltar a los resultados»— también deja entrada
   // en el historial, y volver de ella no cambia la búsqueda. Reconstruir el
   // listado entero para acabar enseñando lo mismo sería un parpadeo gratuito.
+  // Con filtros por poner no vale: la sección está saliendo, y no con lo que dice la dirección.
   const estado = window.__radarUrlEstado.leer(location.search);
-  if (busquedaComoQuery(estado.tab, estado.page, estado.filtros)
+  if (!porPoner.length && busquedaComoQuery(estado.tab, estado.page, estado.filtros)
     === busquedaComoQuery(state.tab, state.page, filtrosDeLosControles())) return;
   void restaurarDesdeUrl();
 });
@@ -2224,6 +2251,14 @@ async function applyRadarPreferences(preferences, reload = false) {
   // Radar guardado y quiere que se aplique; sin él, es automático al entrar en
   // Portal, y eso solo puede pasar una vez por sesión. Ver `radarPrefsYaAplicadas`.
   if (!reload && radarPrefsYaAplicadas) return;
+  // La tarjeta sale antes que los filtros. Pulsada sin ellos buscaba en todo el país, y al salir
+  // no los ponía porque ya constaban como aplicados.
+  if (reload && !valoresDelPanel().size) {
+    radarPrefsYaAplicadas = false;
+    porPoner = [];
+    await activarPestana('portal');
+    return;
+  }
   radarPrefsYaAplicadas = true;
   const city = $('f-city');
   const type = $('f-type');
@@ -2567,6 +2602,7 @@ async function loadHome() {
   }
 }
 
+/** Pide el listado con los filtros puestos. Devuelve si lo que queda en pantalla es suyo. */
 async function load(page) {
   // Antes de pedir nada: la dirección tiene que decir lo mismo que se va a
   // enseñar. Va aquí arriba, y no junto al render, porque también pasan por aquí
@@ -2617,7 +2653,7 @@ async function load(page) {
       }
     }
   } catch (e) {
-    if (loadSeq !== state.loadSeq) return;
+    if (loadSeq !== state.loadSeq) return false;
     console.error('load:', e);
     $('grid').innerHTML = '';
     clearLoadingSkeletons();
@@ -2631,10 +2667,10 @@ async function load(page) {
     $('empty').style.display = 'block';
     $('empty').innerHTML = emptyState('alert-triangle', 'No se pudo cargar', 'Puede ser tu conexión o el servidor. Los filtros que pusiste siguen puestos.', 'warning', botonReintentar());
     setResultText('No disponible');
-    return;
+    return false;
   }
 
-  if (loadSeq !== state.loadSeq) return;
+  if (loadSeq !== state.loadSeq) return false;
   $('grid').innerHTML = '';
   // `true` = la ficha se PIDE a `/api/property` al abrirla, en vez de dibujarse
   // con la fila que el listado ya tiene en el navegador. Es obligatorio: esa ruta
@@ -2650,9 +2686,7 @@ async function load(page) {
   const planNuevo = res.plan ?? planDelServidor;
   const faltaFiltroPropio = planNuevo === 'free' && state.tab !== 'remates' && !$('f-desbloqueadas');
   planDelServidor = planNuevo;
-  // Y con el panel ya completo se rescatan los filtros del enlace que no tenían
-  // dónde ponerse cuando se leyó la dirección. Ver `estadoUrlPendiente`.
-  if (faltaFiltroPropio) void reconstruirFiltrosConservandoValores().then(completarFiltrosPendientesDeLaUrl);
+  if (faltaFiltroPropio) reconstruirFiltrosConservandoValores().catch((error) => console.warn('filters:', error));
 
   renderCards(res.data, $('grid'), true);
   renderAvisoBloqueo(res.plan, res.bloqueo, res.cupo);
@@ -2677,6 +2711,7 @@ async function load(page) {
   renderPager(res.total, res.page, res.pages, res);
   renderVecinas();
   state.loading = false;
+  return true;
 }
 
 /**
@@ -2822,6 +2857,7 @@ function renderAvisoBloqueo(plan, bloqueo, cupo, caja = $('aviso-bloqueo')) {
 }
 
 async function loadGuardados() {
+  const loadSeq = ++state.loadSeq;
   setResultText('Buscando…');
   $('grid').innerHTML = '';
   $('pager').innerHTML = '';
@@ -2845,11 +2881,13 @@ async function loadGuardados() {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
+    if (loadSeq !== state.loadSeq) return;
     props = d.properties || [];
     favSet.clear();
     (d.favorites || []).forEach((f) => favSet.add(favKey(f.kind, f.id)));
     updateFavCount();
   } catch (e) {
+    if (loadSeq !== state.loadSeq) return;
     $('grid').innerHTML = '';
     clearLoadingSkeletons();
     $('empty').style.display = 'block';
@@ -5346,6 +5384,17 @@ function introDeSeccion() {
 }
 
 /**
+ * Manda la última sección que se pidió.
+ *
+ * Cada una espera sus listas, y con la base lenta da tiempo a pedir otra. La que se quedó atrás
+ * seguía: ponía su ciudad en el panel nuevo y buscaba con ella, y si sus listas fallaban lo
+ * borraba y enseñaba el país entero.
+ */
+let cambioDeSeccion = 0;
+/** Lo que falta por poner en un panel que no ha salido. Si no llega a salir, lo pone el siguiente. */
+let porPoner = [];
+
+/**
  * Cambia de sección: marca la pestaña, reconstruye sus filtros y carga.
  *
  * `antesDeCargar` corre con los filtros YA pintados y antes de pedir resultados.
@@ -5356,8 +5405,11 @@ function introDeSeccion() {
  * `pagina` solo lo usa la reconstrucción desde la dirección: quien comparte la
  * página 3 de una búsqueda comparte la página 3. Por lo demás, entrar en una
  * sección siempre empieza por el principio.
+ *
+ * Devuelve si lo que queda en pantalla es la búsqueda de este cambio.
  */
 async function activarPestana(tab, antesDeCargar, pagina = 1) {
+  const cambio = ++cambioDeSeccion;
   document.querySelectorAll('.tab-btn[data-tab]').forEach((x) => {
     const active = x.dataset.tab === tab;
     x.classList.toggle('active', active);
@@ -5365,6 +5417,8 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
     else x.removeAttribute('aria-current');
   });
   state.tab = tab;
+  // La búsqueda de lo que se estaba escribiendo ya no hace falta: el precio va con lo demás.
+  window.clearTimeout(buildFilters.inputTimer);
   // Cada sección arranca con el tamaño de página de las pestañas. Si la búsqueda
   // viene del buscador, su `antesDeCargar` lo baja a 20 justo después.
   state.pageSize = PAGE_SIZE;
@@ -5390,24 +5444,30 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
   // conserva y devuelve «sin resultados» —que es la verdad— en vez de
   // desaparecer sin avisar y enseñar el país entero.
   const filtrosPrevios = valoresDelPanel();
+  // Un panel que llegó a salir siempre trae algo, al menos el orden. Vacío es que no salió, y
+  // entonces sigue pendiente lo que iba a llevar.
+  if (filtrosPrevios.size) porPoner = [() => restaurarFiltrosCompatibles(filtrosPrevios)];
+  if (antesDeCargar) porPoner = [...porPoner, antesDeCargar];
+  estadoUrlPendiente = null;
   $('filters').innerHTML = '';
   setResultText(`Preparando ${state.tab === 'portal' ? 'el portal' : state.tab === 'home' ? 'la portada' : state.tab}…`);
   setFiltersOpen(false);
   renderLeyenda();
-  try {
-    await buildFilters();
-    if (state.tab === 'portal') await applyRadarPreferences(radarPreferences);
-    restaurarFiltrosCompatibles(filtrosPrevios);
-  } catch (error) {
-    console.error('filters:', error);
+  const fallo = await buildFilters().then(() => null, (error) => error);
+  if (cambio !== cambioDeSeccion) return false;
+  if (fallo) {
+    console.error('filters:', fallo);
     $('filters').innerHTML = '<div class="f-note">Los filtros no están disponibles por el momento.</div>';
+  } else if (tab === 'portal') {
+    void applyRadarPreferences(radarPreferences);
   }
+  porPoner.forEach((poner) => poner());
+  if (!fallo) porPoner = [];
   renderRadarSetup();
-  if (antesDeCargar) await antesDeCargar();
   // Cambiar de sección SÍ es un paso de navegación: es lo que hace que «atrás»
   // devuelva a la pantalla anterior en vez de sacar de la aplicación.
   empujarProximaUrl = true;
-  await load(pagina);
+  const enPantalla = await load(pagina);
   if (mobileQuery.matches) {
     // Al cambiar de sección en móvil se sube a donde empiezan los resultados. Antes
     // apuntaba a `.vstats`, la franja morada de cifras, que dejó de existir como
@@ -5415,6 +5475,7 @@ async function activarPestana(tab, antesDeCargar, pagina = 1) {
     // de secciones. Sin el `?.` esto lanzaba y dejaba la carga a medias.
     (document.querySelector('.tabs-bar') || $('results'))?.scrollIntoView({ block: 'start', behavior: suave() });
   }
+  return enPantalla;
 }
 document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.addEventListener('click', () => {
   void activarPestana(b.dataset.tab);
@@ -5803,17 +5864,19 @@ try {
    * nadie lo note hasta que un usuario lo cuenta.
    */
   async function ejecutar(fuente, extras) {
-    if (state.tab === fuente) {
+    let enPantalla;
+    if (state.tab === fuente && valoresDelPanel().size) {
       // Ya estamos en la sección. Se escribe sobre el panel que ya está pintado en
       // vez de reconstruirlo, y así sobreviven los filtros de abajo que el buscador
       // no ofrece —estrato, habitaciones, banco—: buscar otra vez no es motivo para
       // borrar lo que la persona afinó a mano.
       volcarEnPanel(fuente, extras);
-      await load(1);
+      enPantalla = await load(1);
     } else {
-      await activarPestana(fuente, () => volcarEnPanel(fuente, extras));
+      enPantalla = await activarPestana(fuente, () => volcarEnPanel(fuente, extras));
     }
-    $('results')?.scrollIntoView({ block: 'start', behavior: suave() });
+    if (state.tab === fuente) $('results')?.scrollIntoView({ block: 'start', behavior: suave() });
+    return enPantalla;
   }
 
   form.addEventListener('submit', (evento) => {
@@ -5913,11 +5976,11 @@ try {
     }
     if (peticion.tier != null) extras.tier = String(peticion.tier);
 
-    await ejecutar(fuente, extras);
+    const enPantalla = await ejecutar(fuente, extras);
     return {
-      // `state.total` es nulo cuando la carga falló: quien pregunte tiene que poder
-      // distinguir «no hay resultados» de «no se pudo buscar».
-      ok: state.total != null,
+      // Quien pregunte tiene que poder distinguir «no hay resultados» de «no se pudo
+      // buscar». Y si entretanto se pasó a otra sección, el total que hay es de esa.
+      ok: enPantalla === true,
       fuente,
       total: state.total,
       mostrados: state.mostrados,

@@ -191,7 +191,7 @@ for (const [cual, servidorDice] of Object.entries({
   test(`si el servidor ${cual}, los guardados no se dan por perdidos`, async () => {
     const corazones = new Set([`portal:${FICHA.id}`]);
     const { contexto, plazos, $ } = pagina(trozo('async function loadGuardados(', 'function renderPager('), {
-      servidorDice, favSet: corazones, auth: { token: 'la-sesion-de-ana' }, authHeaders: () => conSesion,
+      servidorDice, state: { loadSeq: 0 }, favSet: corazones, auth: { token: 'la-sesion-de-ana' }, authHeaders: () => conSesion,
       setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {}, renderCards() {},
       emptyState: (_icono: string, titulo: string) => titulo, botonReintentar: () => 'Reintentar',
     });
