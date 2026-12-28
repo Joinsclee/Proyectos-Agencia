@@ -21,9 +21,10 @@ const enlace = (ruta: string) => `<a href="${ruta}">Ver inmueble</a>`;
 let sinRespuesta = '';
 /** El listado, o la ficha, que el banco tapa con su aviso antifraude. Firecrawl lo entrega como si todo fuera bien. */
 let tapado = '';
-/** Lo que enseña cada listado, y cuántas fichas suyas se vieron la última vez. */
+/** Lo que enseña cada listado, cuántas fichas suyas siguen activas y cuántas de ellas faltaron la última vez. */
 let listados: Record<string, string> = {};
 let guardadas: Record<string, number> = {};
+let conAusencia: Record<string, number> = {};
 let baseContesta = true;
 let fichasEscritas: Array<{ source_id: string }> = [];
 let cierre: Record<string, unknown> = {};
@@ -62,7 +63,8 @@ const servicios = createServer(async (req, res) => {
   if (req.method === 'HEAD' && !baseContesta) { responder(400); return; }
   if (req.method === 'HEAD') {
     const listado = Object.keys(guardadas).find((l) => req.url!.includes(encodeURIComponent(l)) || decodeURIComponent(req.url!).includes(`.com${l}/`));
-    res.writeHead(200, { 'Content-Range': `*/${listado ? guardadas[listado] : 0}` });
+    const fuera = listado && req.url!.includes('times_missed=eq.0') ? conAusencia[listado] ?? 0 : 0;
+    res.writeHead(200, { 'Content-Range': `*/${listado ? guardadas[listado] - fuera : 0}` });
     res.end();
     return;
   }
@@ -79,7 +81,7 @@ process.env.FIRECRAWL_API_KEY = 'fc-de-mentira';
 const { run } = await import('../davivienda/index.js');
 
 beforeEach(() => {
-  sinRespuesta = ''; tapado = ''; guardadas = {}; baseContesta = true; fichasEscritas = []; cierre = {};
+  sinRespuesta = ''; tapado = ''; guardadas = {}; conAusencia = {}; baseContesta = true; fichasEscritas = []; cierre = {};
   listados = { '/inmuebles-de-vivienda': enlace(APARTAMENTO) };
 });
 after(() => {
@@ -131,6 +133,13 @@ test('un destacado de otra sección no basta para dar por leída la que está en
 
   assert.equal(resultado.incompleta, true);
   assert.match(JSON.stringify(cierre.errors), /inmuebles-comerciales: enseña 0 .*15/);
+});
+
+test('las que ya faltaron una vez también cuentan: son las que esta carga daría de baja', async () => {
+  guardadas = { '/inmuebles-comerciales': 15 };
+  conAusencia = { '/inmuebles-comerciales': 15 };
+
+  assert.equal((await run()).incompleta, true);
 });
 
 test('si la base no dice cuántos tenía, se guarda lo leído y no se da de baja a nadie', async () => {

@@ -123,7 +123,8 @@ type Candidata = { url: string; source_id: string; es_proyecto_nuevo: boolean };
 const DUDA_MS = 21 * 24 * 60 * 60 * 1000;
 
 /**
- * Cuántos inmuebles de esta sección se vieron la última vez, o `null` si la base no contesta.
+ * Cuántos inmuebles de esta sección se han visto hace poco, o `null` si la base no contesta.
+ * También los que ya faltaron una vez: son los que esta carga daría de baja.
  *
  * Que de una semana a otra falte más de la mitad suele ser un aviso de mantenimiento o media
  * página sin cargar (el 2026-12-16 enseñó 15 de 30), no que se hayan vendido. Si sigue igual
@@ -136,7 +137,6 @@ async function cuantosTenia(path: string): Promise<number | null> {
     .eq('country_code', COUNTRY)
     .eq('source', SOURCE)
     .eq('is_active', true)
-    .eq('times_missed', 0)
     .gte('last_seen_at', new Date(Date.now() - DUDA_MS).toISOString())
     .like('source_url', `${BASE_URL}${path}/%`);
   return error ? null : count ?? 0;
