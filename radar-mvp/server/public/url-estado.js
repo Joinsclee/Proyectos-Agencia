@@ -190,5 +190,22 @@
     };
   }
 
-  window.__radarUrlEstado = { PESTANAS, CONTROLES, serializar, leer };
+  /**
+   * La misma dirección con esa ficha abierta, o sin ninguna.
+   *
+   * La ficha va detrás de los filtros y no los toca: quien reciba el enlace ve la
+   * ficha, y al cerrarla queda la búsqueda de quien se lo mandó.
+   */
+  function conFicha(busqueda, ficha) {
+    const params = new URLSearchParams(String(busqueda == null ? '' : busqueda).replace(/^\?/, ''));
+    params.delete('kind');
+    params.delete('id');
+    if (ficha) {
+      params.set('kind', ficha.kind);
+      params.set('id', ficha.id);
+    }
+    return params.toString();
+  }
+
+  window.__radarUrlEstado = { PESTANAS, CONTROLES, serializar, leer, conFicha };
 })();

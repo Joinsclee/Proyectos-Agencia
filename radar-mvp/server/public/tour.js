@@ -67,7 +67,7 @@ const PASOS = [
     // Los nombres son los de las pestañas que la persona tiene delante. Si aquí se
     // llamaran «Portal Abierto» o «Activos de Bancos», el recorrido dejaría de
     // señalar la pantalla para describir otra.
-    texto: 'Portales son avisos publicados que puedes llamar y visitar hoy. Inmuebles de banco son los que una '
+    texto: 'Portales son avisos publicados por inmobiliarias y propietarios. Inmuebles de banco son los que una '
       + 'entidad recibió por créditos sin pagar. Remates judiciales son subastas ante un juez. Cada uno tiene su pestaña.',
   },
   {

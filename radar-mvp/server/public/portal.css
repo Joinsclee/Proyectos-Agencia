@@ -67,6 +67,9 @@ a { color: inherit; }
   text-decoration: none;
   cursor: pointer;
 }
+/* Con la letra del celular agrandada, los enlaces de arriba tienen un tope: sin él empujan la
+   página de lado. Los del pie, que llevan a los mismos sitios, crecen sin límite. */
+.portal-links a, .portal-links button { font-size: min(.88rem, 4.4vw); }
 .portal-link:hover { background: #f3ebf7; color: var(--purple); }
 .portal-button { background: var(--purple); color: #fff; border-color: var(--purple); }
 .portal-button:hover { background: var(--purple-dark); }
@@ -84,7 +87,7 @@ a { color: inherit; }
 .portal-hero h1 {
   margin: 12px 0 14px;
   font-family: 'Tilt Warp', cursive;
-  font-size: clamp(2.1rem, 6vw, 4.2rem);
+  font-size: clamp(min(2.1rem, 10.5vw), 6vw, 4.2rem);
   font-weight: 400;
   line-height: 1.02;
   color: var(--purple-dark);
@@ -128,11 +131,8 @@ a { color: inherit; }
 .plan-card h2 { margin: 0; font-family: 'Tilt Warp', cursive; font-weight: 400; color: var(--purple-dark); }
 .plan-price { margin: 14px 0 4px; font-family: 'Tilt Warp', cursive; font-size: 2rem; color: var(--ink); }
 .plan-price small { font: 700 .85rem 'Barlow Semi Condensed', sans-serif; color: var(--muted); }
-/* La tarifa que hoy NO se cobra: tachada y en gris. Sigue a la vista porque es
-   información honesta —lo que costará cuando termine el piloto— pero deja de ser
-   lo primero que se lee, que era lo que espantaba a quien venía a registrarse. */
-.plan-price-tachado { display: block; margin-top: 2px; text-decoration: line-through; opacity: 0.65; font-weight: 600; }
-.plan-price-tachado small { text-decoration: line-through; }
+/* Lo que cuesta hoy y lo que costará, justo debajo del precio y en letra normal. */
+.plan-cortesia { margin: 6px 0 14px; line-height: 1.45; }
 .plan-description { min-height: 42px; color: var(--muted); line-height: 1.4; }
 .plan-features { min-height: 160px; padding: 0; margin: 22px 0; list-style: none; }
 .plan-features li { display: flex; gap: 9px; padding: 8px 0; color: #4d4252; }
@@ -151,6 +151,8 @@ a { color: inherit; }
 .account-card h2 { margin: 0 0 6px; color: var(--purple-dark); }
 .account-card p { color: var(--muted); line-height: 1.45; }
 .profile-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+/* Un correo largo no tiene espacios por donde partirse. */
+.profile-row > div { min-width: 0; overflow-wrap: anywhere; }
 .plan-chip {
   display: inline-flex;
   min-height: 30px;
@@ -350,7 +352,6 @@ a { color: inherit; }
 .message.error { color: #b42318; }
 .payment-main {
   width: min(720px, calc(100% - 36px));
-  min-height: calc(100vh - 68px);
   margin: 0 auto;
   padding: 72px 0;
   display: grid;
@@ -371,8 +372,9 @@ a { color: inherit; }
   font-weight: 400;
   line-height: 1.05;
   color: var(--purple-dark);
+  text-wrap: balance;
 }
-.payment-card > p { color: var(--muted); line-height: 1.5; }
+.payment-card > p { color: var(--muted); line-height: 1.5; text-wrap: balance; }
 .payment-icon {
   width: 76px;
   height: 76px;
@@ -406,13 +408,36 @@ a { color: inherit; }
   display: flex;
   justify-content: space-between;
   gap: 18px;
-  border-bottom: 1px solid var(--border);
 }
-.payment-details div:last-child { border-bottom: 0; }
+/* Entre filas y no debajo de cada una: la última puede estar oculta. */
+.payment-details div + div { border-top: 1px solid var(--border); }
 .payment-details dt { color: var(--muted); font-size: .8rem; font-weight: 800; }
 .payment-details dd { margin: 0; color: var(--purple-dark); font-weight: 800; text-align: right; overflow-wrap: anywhere; }
-.payment-help { margin-top: 22px; font-size: .82rem; }
 .payment-actions { margin-top: 24px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.payment-ayuda { min-height: 44px; margin-top: 14px; display: inline-flex; align-items: center; }
+/* El pie de estas páginas. Con poco contenido se va al fondo de la pantalla en vez de
+   quedarse flotando a la mitad. */
+.pie {
+  position: sticky;
+  top: 100vh;
+  width: min(1120px, calc(100% - 36px));
+  margin: 0 auto;
+  padding: 10px 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  border-top: 1px solid var(--border);
+}
+.pie a { min-height: 44px; display: inline-flex; align-items: center; }
+.pie a, .payment-ayuda {
+  color: var(--purple);
+  font-size: .88rem;
+  font-weight: 700;
+  text-decoration: underline 1px #cdb8d9;
+  text-underline-offset: 4px;
+}
+.pie a:hover, .payment-ayuda:hover { text-decoration-color: currentColor; }
+.pie a:focus-visible, .payment-ayuda:focus-visible { outline-color: var(--purple); }
 .compare-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
 .compare-option {
   min-height: 82px; padding: 13px; display: flex; align-items: flex-start; gap: 10px;
@@ -430,6 +455,8 @@ a { color: inherit; }
    ficha de un vistazo, no para lucirla —comparar tres columnas de puro texto
    obliga a recordar cuál era cuál—. */
 .compare-thumb { display: block; width: 60px; height: 60px; margin-bottom: 8px; border-radius: 8px; object-fit: cover; background: rgba(255,255,255,0.12); }
+.compare-thumb-dibujo { display: grid; place-items: center; color: rgba(255,255,255,.82); }
+.compare-thumb-dibujo svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .compare-table thead th small { display: block; margin-top: 4px; color: rgba(255,255,255,.65); }
 .compare-table tbody th { color: var(--purple); background: #faf7fb; }
 .compare-disclaimer { padding: 0 16px 16px; color: var(--muted); font-size: .8rem; }
@@ -438,7 +465,7 @@ a { color: inherit; }
   .portal-nav { padding-inline: 14px; }
   .portal-links .portal-link:first-child { display: none; }
   .portal-main { padding-top: 42px; }
-  .plans-grid, .account-layout { grid-template-columns: 1fr; }
+  .plans-grid, .account-layout { grid-template-columns: minmax(0, 1fr); }
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .funnel-grid { grid-template-columns: repeat(2, 1fr); }
   .zone-summary { grid-template-columns: repeat(2, 1fr); }
@@ -452,6 +479,10 @@ a { color: inherit; }
   .payment-main { padding-top: 36px; }
   .payment-details div { align-items: flex-start; flex-direction: column; gap: 5px; }
   .payment-details dd { text-align: left; }
+}
+/* A 360 px, «Radar CRECE», «Mi cuenta» e «Ingresar» caben en una línea por poco. */
+@media (max-width: 374px) {
+  .portal-links .portal-link { padding-inline: 9px; }
 }
 
 /* ══════════════  Consola de administración: grupos y gráficas  ══════════════

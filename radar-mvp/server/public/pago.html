@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Estado del pago demo · Radar de Oportunidades</title>
+  <title>Estado del pago · Radar de Oportunidades</title>
   <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
        ninguno: la pestaña salía con el globo gris del navegador y un acceso
        directo en el escritorio del móvil, con una captura de la página. Es la
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
-  <meta name="description" content="Consulta la confirmación de tu activación Radar Pro en Wompi Sandbox.">
+  <meta name="description" content="Consulta la confirmación de tu pago de Radar Pro.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -22,7 +22,7 @@
 </head>
 <body>
   <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><span class="brand-mark">R</span>Radar CRECE</a>
+    <a class="brand" href="/"><img class="brand-mark" src="/radar/radar-crece.png" alt="" width="512" height="512">Radar CRECE</a>
     <div class="portal-links">
       <a class="portal-link" href="/planes">Planes</a>
       <a class="portal-button secondary" href="/cuenta">Mi cuenta</a>
@@ -31,22 +31,28 @@
   <main class="payment-main">
     <section class="payment-card" aria-live="polite">
       <div class="payment-icon pending" id="payment-icon" aria-hidden="true"><span class="payment-spinner"></span></div>
-      <span class="eyebrow">Wompi Sandbox · entorno de prueba</span>
-      <h1 id="payment-title">Confirmando la activación</h1>
-      <p id="payment-copy">Estamos esperando la confirmación segura de Wompi. Puedes mantener esta página abierta unos segundos.</p>
+      <h1 id="payment-title">Confirmando tu pago</h1>
+      <p id="payment-copy">Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.</p>
+      <div class="status-note">Pago de prueba: no se mueve dinero</div>
       <dl class="payment-details" id="payment-details" hidden>
         <div><dt>Referencia</dt><dd id="payment-reference"></dd></div>
-        <div><dt>Valor demo</dt><dd>$49.900 COP</dd></div>
+        <div><dt>Valor</dt><dd>$49.900 COP</dd></div>
         <div id="payment-validity-row" hidden><dt>Acceso hasta</dt><dd id="payment-validity"></dd></div>
       </dl>
-      <p class="payment-help" id="payment-help">El retorno del navegador no activa el plan: esperamos el webhook firmado para proteger tu cuenta.</p>
       <div class="payment-actions">
         <a class="portal-button" id="payment-primary" href="/cuenta">Ir a mi cuenta</a>
-        <a class="portal-button secondary" href="/planes">Volver a planes</a>
+        <a class="portal-button secondary" id="payment-secondary" href="/planes">Volver a planes</a>
       </div>
+      <a class="payment-ayuda" id="ayuda-pago" hidden>¿Algo no cuadra con tu pago? Escríbenos</a>
     </section>
   </main>
+  <footer class="pie">
+    <a href="/planes">Planes</a>
+    <a href="/terminos">Términos de uso y política de datos</a>
+    <a id="ayuda-pie" hidden>Ayuda</a>
+  </footer>
   <script src="/sesion.js"></script>
   <script src="/pago.js"></script>
+  <script src="/pie.js"></script>
 </body>
 </html>

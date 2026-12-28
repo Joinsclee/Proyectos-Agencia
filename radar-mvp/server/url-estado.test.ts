@@ -37,6 +37,7 @@ interface UrlEstado {
     ordenPorDefecto?: string;
   }): string;
   leer(busqueda: string): Estado;
+  conFicha(busqueda: string, ficha: { kind: string; id: string } | null): string;
 }
 
 const leer = (ruta: string) => readFile(new URL(`../${ruta}`, import.meta.url), 'utf8');
@@ -182,6 +183,17 @@ test('el enlace a una ficha convive con los filtros y no cuenta como búsqueda',
   assert.equal(url.leer('?kind=admin&id=abc').ficha, null);
   assert.equal(url.leer('?kind=bancos&id=abc').ficha, null);
   assert.equal(url.leer('?kind=banco').ficha, null);
+});
+
+test('la ficha abierta se escribe junto a los filtros y se quita sin tocarlos', async () => {
+  const url = await cargar();
+  const con = url.conFicha('?tab=bancos&city=santa+marta', { kind: 'banco', id: 'abc-123' });
+  assert.equal(con, 'tab=bancos&city=santa+marta&kind=banco&id=abc-123');
+  assert.equal(url.leer(con).ficha?.id, 'abc-123');
+  // Al pasar de una ficha a otra se cambia, no se acumula.
+  assert.equal(url.conFicha(con, { kind: 'portal', id: '7' }), 'tab=bancos&city=santa+marta&kind=portal&id=7');
+  assert.equal(url.conFicha(con, null), 'tab=bancos&city=santa+marta');
+  assert.equal(url.conFicha('?kind=banco&id=abc-123', null), '');
 });
 
 test('todo filtro que se pinta en pantalla tiene nombre en la dirección', async () => {

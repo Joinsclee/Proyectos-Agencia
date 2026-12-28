@@ -5,6 +5,7 @@
 # correos y contrasenas cifradas de los 45 usuarios— viajarian al despliegue
 # aunque .gitignore ya los excluya del repo.
 Backup/
+artifacts/
 .env
 .env.*
 

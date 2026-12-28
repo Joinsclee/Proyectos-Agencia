@@ -18,6 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/cookies.css">
 </head>
 <body>
   <!-- El destino cambia con la pestaña (app.js): saltar a `#results` estando en la
@@ -496,11 +497,12 @@
     Verifica siempre en el aviso original antes de tomar una decisión.</p>
     <p>Las cifras y valoraciones son <strong>estimaciones estadísticas orientativas</strong>
     sobre precios de oferta publicados, no avalúos ni recomendaciones de inversión.</p>
-    <p class="pie-enlaces"><a href="/terminos">Términos de uso y política de datos</a>
-      <span class="pie-sep">·</span>
+    <p class="pie-enlaces"><a href="/planes">Planes</a>
+      <a href="/terminos">Términos de uso y política de datos</a>
       <!-- Poder cambiar de opinión es parte del consentimiento: sin una vía de
            vuelta, el primer clic es definitivo y eso ya no es una elección. -->
-      <a href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a></p>
+      <a href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a>
+      <a id="ayuda-pie" hidden>Ayuda</a></p>
   </footer>
 
   <!-- Memoria de la ficha que el usuario dejó a medias al irse a registrarse o a
@@ -510,6 +512,10 @@
        app.js, que la usa para escribir la URL en cada cambio de filtro y para
        reconstruir la pantalla al abrir un enlace compartido. -->
   <script src="/url-estado.js"></script>
+  <!-- Los pasos de «atrás» y «adelante». También antes que app.js, que es quien los usa. -->
+  <script src="/historial.js"></script>
+  <!-- Cómo se leen ciudades, tipos y fuentes. app.js la usa desde su primera línea. -->
+  <script src="/nombres.js"></script>
   <script src="/app.js"></script>
   <!-- Recorrido guiado de bienvenida, en pausa por decisión del cliente.
        No se carga: son 17 KB en cada visita para algo que ya no tiene ninguna
@@ -523,5 +529,6 @@
        necesita que las fichas puedan pintarse ya con el mapa tapado. -->
   <script src="/cookies.js"></script>
   <script src="/asistente.js"></script>
+  <script src="/pie.js"></script>
 </body>
 </html>

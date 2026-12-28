@@ -33,11 +33,7 @@ const porcentaje = (valor) => (valor === null || valor === undefined
   : `${Number(valor).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
 
 /** La base guarda slugs en minúscula (`santa marta`); aquí solo se presentan. */
-const nombreCiudad = (slug) => String(slug ?? '')
-  .split(' ')
-  .filter(Boolean)
-  .map((parte) => parte.charAt(0).toUpperCase() + parte.slice(1))
-  .join(' ');
+const nombreCiudad = RadarNombres.ciudad;
 
 /**
  * Fecha legible que nunca escribe «Invalid Date» en pantalla.
@@ -841,7 +837,8 @@ async function loadMetricas() {
     const data = await adminFetch('/api/admin/metricas');
     ultimaCarga.metricas = data;
     renderCorridas(data.scraping, data.ventanaDias);
-    renderTrabajos(data.trabajos);
+    // Los procesos se llaman como la fuente que revisan: se leen igual que en la app.
+    renderTrabajos(data.trabajos.map((t) => ({ ...t, nombre: RadarNombres.fuente(t.nombre) })));
     const vencidos = data.trabajos.filter((t) => t.vencido).length;
     message.className = vencidos ? 'message error' : 'message ok';
     message.textContent = vencidos

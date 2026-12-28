@@ -22,6 +22,10 @@
  * carga y la producción no se entera de que existe.
  */
 
+import {
+  cuentasDeLaDemo, personaDeCorreo, personaDeToken, tokenDePersona, type CuentaDemo, type Persona,
+} from './personas.js';
+
 type Fila = Record<string, any>;
 type Tablas = Record<string, Fila[]>;
 
@@ -190,6 +194,8 @@ class Consulta<T = Fila[]> implements PromiseLike<Respuesta<T>> {
 
   range(desde: number, hasta: number) { this.desde = desde; this.hasta = hasta; return this; }
   limit(n: number) { this.tope = n; return this; }
+  /** Aquí no hay red que cortar: se acepta para hablar el mismo dialecto. */
+  abortSignal(_senal: AbortSignal) { return this; }
   single() { this.modoSingle = 'single'; return this as unknown as Consulta<Fila>; }
   maybeSingle() { this.modoSingle = 'maybe'; return this as unknown as Consulta<Fila | null>; }
 
@@ -284,8 +290,25 @@ export function filasCargadas(): number {
   return Object.values(TABLAS).reduce((n, f) => n + f.length, 0);
 }
 
+/** El error con el que Supabase rechaza unas credenciales, para que la app diga lo mismo. */
+const credencialesInvalidas = { status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' };
+
 export function crearClienteDemo(tablas?: Tablas) {
   if (tablas) rellenarTablas(tablas);
+  // Las cuentas de la demo «elegir», cada una con sus propios metadatos. Son del
+  // cliente y no del módulo para que una prueba no le herede el cupo a la otra.
+  let cuentas: Record<Persona, CuentaDemo> = cuentasDeLaDemo();
+  const cuentaPorId = (id: string) => Object.values(cuentas).find((cuenta) => cuenta.id === id);
+  const sesionDe = (persona: Persona | null) => (persona
+    ? {
+        data: {
+          user: cuentas[persona],
+          session: { access_token: tokenDePersona(persona), refresh_token: tokenDePersona(persona) },
+        },
+        error: null,
+      }
+    : { data: { user: null, session: null }, error: credencialesInvalidas });
+
   return {
     from(tabla: string) {
       // Se lee de TABLAS en cada consulta, no de una copia: así el relleno
@@ -303,29 +326,51 @@ export function crearClienteDemo(tablas?: Tablas) {
     // solo lectura no se llaman, y si se llamaran no deben hacer nada.
     rpc: async () => ({ data: null, error: null }),
     auth: {
-      // La sesión de la demo la fabrica `server/demo/sesion.ts`. Aquí vive la
-      // parte `admin`, que es por donde el Radar guarda los favoritos, el cupo
-      // y las preferencias: no están en una tabla, están en los metadatos del
-      // usuario de Supabase Auth.
+      // La sesión de la demo de siempre la fabrica `server/demo/sesion.ts` y no
+      // llega aquí. En la demo «elegir» sí: el token se cambia por su cuenta igual
+      // que en Supabase, y los permisos los decide el código de verdad.
+      getUser: async (token?: string) => {
+        const persona = personaDeToken(token);
+        return { data: { user: persona ? cuentas[persona] : null }, error: null };
+      },
+      signInWithPassword: async ({ email }: { email: string; password: string }) => sesionDe(personaDeCorreo(email)),
+      refreshSession: async ({ refresh_token }: { refresh_token: string }) => sesionDe(personaDeToken(refresh_token)),
+      // La parte `admin` es por donde el Radar guarda los favoritos, el cupo y las
+      // preferencias: no están en una tabla, están en los metadatos del usuario de
+      // Supabase Auth.
       //
       // En la demo esos metadatos son un objeto en memoria. Guardar un favorito
       // funciona a la vista —el corazón se pinta, el contador sube— y se pierde
       // al reiniciar. Para enseñar el producto sobra, y evita que `listFavorites`
       // devuelva 500 y deje la barra diciendo «Ingresar» con la sesión puesta.
-      getUser: async () => ({ data: { user: null }, error: null }),
       admin: {
         getUserById: async (id: string) => ({
-          data: { user: { id, email: 'demo@radarcrece.co', user_metadata: metadatosDemo, app_metadata: metadatosDemo } },
+          data: {
+            user: cuentaPorId(id)
+              ?? { id, email: 'demo@radarcrece.co', user_metadata: metadatosDemo, app_metadata: metadatosDemo },
+          },
           error: null,
         }),
         updateUserById: async (id: string, cambios: any) => {
+          const cuenta = cuentaPorId(id);
+          if (cuenta) {
+            const nueva: CuentaDemo = {
+              ...cuenta,
+              user_metadata: { ...cuenta.user_metadata, ...cambios?.user_metadata },
+              app_metadata: { ...cuenta.app_metadata, ...cambios?.app_metadata },
+            };
+            cuentas = Object.fromEntries(
+              Object.entries(cuentas).map(([persona, c]) => [persona, c.id === id ? nueva : c]),
+            ) as Record<Persona, CuentaDemo>;
+            return { data: { user: nueva }, error: null };
+          }
           Object.assign(metadatosDemo, cambios?.user_metadata ?? {}, cambios?.app_metadata ?? {});
           return {
             data: { user: { id, email: 'demo@radarcrece.co', user_metadata: metadatosDemo, app_metadata: metadatosDemo } },
             error: null,
           };
         },
-        listUsers: async () => ({ data: { users: [] }, error: null }),
+        listUsers: async () => ({ data: { users: Object.values(cuentas) }, error: null }),
         createUser: async () => ({ data: { user: null }, error: { message: 'demo: sin registro' } }),
         generateLink: async () => ({ data: null, error: { message: 'demo: sin correo' } }),
       },

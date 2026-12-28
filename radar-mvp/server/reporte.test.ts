@@ -441,7 +441,7 @@ test('reporte: el descuento de un remate se mide contra su avalúo, no contra la
   assert.equal(Math.round(d.descuentoPct ?? 0), 30);
   assert.equal(d.remate?.juzgado, 'Juzgado X');
   assert.equal(d.remate?.avaluo, 400_000_000);
-  assert.equal(d.titulo, 'Casa en Bogota');
+  assert.equal(d.titulo, 'Casa en Bogotá');
 });
 
 test('reporte: un crece_tier desconocido no inventa categoría', () => {

@@ -75,9 +75,7 @@ function renderPendingContext() {
   const parts = [];
   if (radarPreferences) {
     const type = ({ apartment: 'apartamentos', house: 'casas', lot: 'lotes', commercial: 'locales' }[radarPreferences.type] || 'inmuebles');
-    const city = radarPreferences.city
-      ? radarPreferences.city.charAt(0).toUpperCase() + radarPreferences.city.slice(1)
-      : 'Colombia';
+    const city = RadarNombres.ciudad(radarPreferences.city) || 'Colombia';
     parts.push(`Radar de ${type} en ${city}`);
   }
   if (guestFavorites.length) parts.push(`${guestFavorites.length} guardado${guestFavorites.length === 1 ? '' : 's'}`);

@@ -609,12 +609,22 @@ h1 .gold { color: var(--gold); }
   .modal-box > * { min-width: 0; }
 }
 .modal-close { position: absolute; top: 16px; right: 18px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,0.96); border: none; cursor: pointer; color: var(--pp); font-size: 1.3rem; font-weight: 700; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+/* Dónde está el teclado dentro de la ficha. El dorado del resto de la página no se ve sobre
+   blanco (contraste 1,6); con dos tonos, el morado se ve en el papel y el blanco en la foto. */
+.modal :focus-visible { outline: 3px solid var(--pp-dark); outline-offset: 3px; box-shadow: 0 0 0 3px #fff; }
 .gallery { position: relative; background: #0f0a14; display: flex; flex-direction: column; min-height: 0; max-height: 94vh; }
 .gallery-main { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-height: 320px; overflow: hidden; background: radial-gradient(circle at 50% 45%, #241233 0%, #12081a 100%); }
 .gallery-main img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .gnav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.92); border: none; cursor: pointer; color: var(--pp); font-size: 1.4rem; font-weight: 700; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
 .gnav.prev { left: 14px; } .gnav.next { right: 14px; }
 .gcounter { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); color: #fff; padding: 5px 13px; border-radius: 99px; font-size: 0.75rem; font-weight: 600; }
+.gallery-nota { position: absolute; bottom: 14px; left: 14px; right: 14px; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.7); color: #fff; padding: 8px 14px; border-radius: 12px; font-size: 0.85rem; font-weight: 600; line-height: 1.35; }
+.gallery-nota .ic { width: 16px; height: 16px; flex: none; }
+/* La portada de la tarjeta, a la escala de la ficha. */
+.gallery .bank-ph { gap: 8px; min-height: inherit; padding-bottom: 44px; }
+.gallery .bank-ph-icon { font-size: 3.6rem; }
+.gallery .bank-ph-label { font-size: 0.8rem; }
+.gallery .bank-ph-type { font-size: 2rem; }
 .gthumbs { display: flex; gap: 8px; padding: 10px; overflow-x: auto; background: rgba(0,0,0,0.4); }
 .gthumb { flex-shrink: 0; width: 64px; height: 46px; border-radius: 6px; overflow: hidden; cursor: pointer; opacity: 0.55; border: 2px solid transparent; }
 .gthumb.active { opacity: 1; border-color: var(--gold); }
@@ -625,7 +635,9 @@ h1 .gold { color: var(--gold); }
 .detail .loc { font-size: 1rem; color: #4b5563; margin-bottom: 20px; }
 .detail .loc strong { color: var(--pp); font-weight: 700; }
 .priceblock { background: linear-gradient(135deg, var(--pp) 0%, var(--pp-dark) 100%); color: #fff; padding: 20px 24px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(97,49,116,0.18); }
-.priceblock .p { font-family: 'Tilt Warp', cursive; font-size: 2.1rem; color: var(--gold); line-height: 1; }
+/* Los topes en `vw` de esta hoja están para la letra del celular agrandada: sin ellos, un precio
+   no cabe y se corta. Con la letra normal solo se notan, y poco, en una pantalla de 320 px. */
+.priceblock .p { font-family: 'Tilt Warp', cursive; font-size: min(2.1rem, 10.5vw); color: var(--gold); line-height: 1; }
 .priceblock .s { font-size: 0.92rem; color: rgba(255,255,255,0.88); margin-top: 8px; }
 /* Tres columnas fijas para un contenido que es «112 m²» o «3».
    
@@ -638,7 +650,8 @@ h1 .gold { color: var(--gold); }
    disponible: cinco por fila en la ficha de escritorio, dos en móvil, sin una
    media query por cada corte.
    
-   El mínimo son 84 px y el número sale de medir, no de tantear: «HABITACIONES»
+   El mínimo son 84 px (en `rem`, para que crezca con la letra del celular) y el
+   número sale de medir, no de tantear: «HABITACIONES»
    —la etiqueta más larga que existe— ocupa 61 px a 0,6 rem con su interletraje,
    más 20 de relleno son 81. Con 84 caben cinco columnas en la ficha de
    escritorio y las seis quedan descartadas por tres píxeles, que es justo lo que
@@ -646,22 +659,27 @@ h1 .gold { color: var(--gold); }
    caja crecería a lo alto lo que hubiéramos ahorrado a lo ancho.
    La media query de 1200 px sobra: `auto-fill` ya hace eso solo. */
 .feats {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
   gap: 7px; margin-bottom: 18px;
 }
 .feat { background: #faf6fc; padding: 7px 9px; border-radius: 9px; border: 1px solid #f0e6f7; }
 .feat .l { color: var(--pp); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; line-height: 1.25; }
-.feat .v { font-size: 0.86rem; font-weight: 700; margin-top: 1px; }
+/* El margen le presta al dato casi todo el relleno de la derecha: «$380.000/mes» cabe en una
+   línea y solo una administración de más de un millón baja el «/mes». */
+.feat .v { font-size: 0.86rem; font-weight: 700; margin: 1px -7px 0 0; }
 .section { margin-bottom: 20px; }
 .section h3 { font-size: 0.74rem; color: var(--pp); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 9px; display: flex; align-items: center; gap: 8px; }
 .section h3::before { content: ''; width: 4px; height: 15px; background: var(--gold); border-radius: 2px; }
 .section p { font-size: 0.9rem; line-height: 1.6; color: #374151; margin: 0; }
 .market { background: linear-gradient(135deg, #faf6fc 0%, #f4ebf8 100%); border: 1px solid #e3d4ee; border-radius: 12px; padding: 14px 16px; }
-.market-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-bottom: 10px; }
+/* Dos columnas, y una sola cuando la letra agrandada no las deja caber. */
+.market-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(7rem, 40%), 1fr)); gap: 12px 16px; margin-bottom: 10px; }
 .market-grid > div { display: flex; flex-direction: column; gap: 3px; }
 .market-grid .l { font-size: 0.64rem; color: var(--pp); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
 .market-grid strong { font-size: 1.05rem; font-weight: 800; color: #1a1a1a; }
-.market-grid .sub { font-size: 0.72rem; color: #6b7280; font-weight: 600; }
+.market-grid .es-mejor { color: #166534; }
+.market-grid .es-peor { color: #991b1b; }
+.market-grid .sub { font-size: 0.72rem; color: #4b5563; font-weight: 600; }
 .market-crit { margin: 12px 0 4px; padding-top: 12px; border-top: 1px dashed #e3d4ee; }
 .crit-title { display: block; font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pp); margin-bottom: 7px; }
 .crit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -675,7 +693,7 @@ h1 .gold { color: var(--gold); }
 /* Bloque de postura del remate (postura destacada — pedido del cliente) */
 .priceblock.remate .pb-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
 .pb-label { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(255,255,255,0.72); margin-bottom: 6px; }
-.pb-amount { font-family: 'Tilt Warp', cursive; font-size: 2.3rem; color: var(--gold); line-height: 1; }
+.pb-amount { font-family: 'Tilt Warp', cursive; font-size: min(2.3rem, 10.3vw); color: var(--gold); line-height: 1; }
 .pb-side { text-align: right; }
 .pb-aval { font-size: 1.3rem; font-weight: 800; color: #fff; line-height: 1; }
 .pb-pct { font-size: 0.78rem; color: rgba(255,255,255,0.7); margin-top: 5px; }
@@ -717,7 +735,7 @@ h1 .gold { color: var(--gold); }
 .calc { background: linear-gradient(135deg, #faf6fc 0%, #f4ebf8 100%); border: 1px solid #e3d4ee; border-radius: 12px; padding: 14px 16px; }
 .calc-label { display: block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); margin-bottom: 6px; }
 .calc-input { width: 100%; padding: 11px 13px; border: 1px solid #d9c7e6; border-radius: 9px; font-family: 'Tilt Warp', cursive; font-size: 1.2rem; color: var(--pp-dark); background: #fff; }
-.calc-input:focus { outline: none; border-color: var(--pp); }
+.calc-input:focus { outline: 2px solid var(--pp); outline-offset: 0; border-color: var(--pp); }
 .calc-rows { margin: 14px 0 6px; }
 .calc-row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed #e3d4ee; font-size: 0.9rem; color: #374151; }
 .calc-row strong { color: #1a1a1a; font-weight: 700; }
@@ -741,7 +759,7 @@ h1 .gold { color: var(--gold); }
 .rent-box { margin-top: 16px; padding: 14px; border: 1px solid #e2d7e8; border-radius: 11px; background: #faf7fb; }
 .rent-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .rent-head .calc-label { margin: 0; }
-.rent-head small { color: #7c6a86; }
+.rent-head small { color: #7c6a86; overflow-wrap: anywhere; }
 .rent-market-status { margin-top: 10px; padding: 12px; border: 1px solid rgba(97,49,116,.16); border-radius: 10px; background: #fff; color: #5f5268; font-size: .78rem; line-height: 1.45; }
 .rent-market-status.is-empty { background: #fffaf0; border-color: #eadca5; color: #675d3d; }
 .rent-market-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -849,7 +867,7 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 .rec-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgba(97,49,116,0.35); background: linear-gradient(135deg, #f4ebf8, #e9dcf2); }
 .rec-disc { position: absolute; top: 8px; left: 8px; background: #16a34a; color: #fff; font-family: 'Tilt Warp', cursive; font-size: 0.82rem; padding: 3px 9px; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.18); }
 .rec-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; }
-.rec-kind { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-kind { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); display: flex; align-items: center; gap: 5px; line-height: 1.25; }
 .rec-type { font-size: 0.82rem; font-weight: 700; color: #1a1a1a; line-height: 1.25; }
 .rec-price { font-family: 'Tilt Warp', cursive; font-size: 1rem; color: var(--pp-dark); margin-top: 2px; }
 .rec-meta { font-size: 0.7rem; color: #6b7280; font-weight: 600; }
@@ -886,7 +904,7 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 .lock-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .lock-txt strong { color: var(--pp-dark); font-size: 0.95rem; }
 .lock-txt span { font-size: 0.78rem; color: #6b7280; }
-.lock-cta { background: var(--pp); color: #fff; font-size: 0.78rem; font-weight: 700; padding: 7px 14px; border-radius: 99px; white-space: nowrap; }
+.lock-cta { background: var(--pp); color: #fff; font-size: min(0.78rem, 4.1vw); font-weight: 700; padding: 7px 14px; border-radius: 99px; white-space: nowrap; }
 /* ───── MURO DE REGISTRO ─────
    La imagen no es decoración: enseña de un vistazo lo que hace el producto
    (el radar barre el barrio y solo marca las pocas que valen). Por eso ocupa
@@ -1105,7 +1123,7 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
      la barra en dos filas la próxima vez que se toque. `minmax(0, 1fr)` es lo que
      impide que un rótulo largo empuje la barra fuera de los 375px. */
   .tabs-inner { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 0 2px; }
-  .tabs-group, .nav-right, .authbar { display: contents; }
+  .tabs-group { display: contents; }
   /* `#auth-logout` YA NO se oculta aquí. Esa regla es de cuando «Salir» era un
      enlace suelto de la barra y en móvil no cabía; desde que vive dentro del
      menú de la cuenta, ocultarlo dejaba a quien entra por el móvil sin ninguna
@@ -1127,32 +1145,15 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
      `text-overflow: ellipsis` no sirve: el texto es un elemento flex anónimo,
      no una caja de bloque, y la propiedad no le llega. Partir en dos renglones
      sí, y la barra solo crece de 60 a 62 px. */
-  .tab-btn, .nav-right .tab-btn {
+  .tabs-bar .tab-btn {
     min-width: 0; min-height: 60px; padding: 6px 2px 5px;
     justify-content: center; flex-direction: column; gap: 4px;
     font-size: 0.7rem; line-height: 1; overflow: hidden;
     white-space: normal; text-align: center; line-height: 1.08;
     border-top: 3px solid transparent; border-bottom: 0;
   }
-  .tab-btn.active { border-top-color: var(--gold); border-bottom-color: transparent; }
-  .tab-btn .ic { width: 20px; height: 20px; }
-  .tab-btn .tab-count { display: none; }
-  .nav-right .nav-label { display: inline; }
-  .auth-link, .auth-link.primary {
-    min-width: 0; min-height: 60px; padding: 6px 2px 5px; border: 0; border-radius: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    background: transparent; color: #6b7280; font-family: inherit; font-size: 0.7rem;
-    line-height: 1; text-decoration: none; white-space: nowrap;
-  }
-  .auth-link.primary:hover { background: transparent; color: var(--pp); }
-  .auth-link .ic { width: 20px; height: 20px; }
-  .auth-user {
-    min-width: 0; min-height: 60px; padding: 6px 2px 5px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    color: #6b7280; font-size: 0.7rem; line-height: 1; overflow: hidden;
-  }
-  .auth-user .ic { width: 20px; height: 20px; }
-  .auth-user .auth-plan { display: none; }
+  .tabs-bar .tab-btn.active { border-top-color: var(--gold); border-bottom-color: transparent; }
+  .tabs-bar .tab-btn .ic { width: 20px; height: 20px; }
 
   .legend { margin-top: 12px; padding: 0 12px; }
   .legend-card { display: block; padding: 0 14px; }
@@ -1235,7 +1236,8 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
   .card-img-wrap { min-height: 172px; height: 100%; aspect-ratio: auto; }
   .card:hover .card-img-wrap img { transform: none; }
   .card-body { min-width: 0; padding: 12px; }
-  .card-price { font-size: 1.08rem; gap: 6px; }
+  .card-price { font-size: min(1.08rem, 6.5vw); gap: 6px; }
+  .card .bank-ph-type { font-size: min(1.3rem, 6vw); }
   .card-price-label { font-size: 0.56rem; }
   .card-ppm2, .card-sub { font-size: 0.7rem; }
   .card-titulo {
@@ -1372,6 +1374,7 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 /* ───── CUPO AGOTADO ─────
    Aparece al intentar abrir la ficha veintiuna, que es cuando la suscripción
    significa algo. Antes de eso sería publicidad. */
+.modal-box:has(.cupo-agotado) { grid-template-columns: 1fr; max-width: 620px; }
 .cupo-agotado { padding: 34px 30px 30px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .cupo-ic {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1563,7 +1566,7 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
    CUÁNTO está por debajo; las estrellas dicen qué tan bueno es ese cuánto contra
    el mercado de su zona, que no es lo mismo y por eso conviven. */
 .crece-sello {
-  display: inline-flex; align-items: center; gap: 7px;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 7px;
   margin-bottom: 9px; padding: 4px 10px; border-radius: 7px;
   background: #f4ebf8; color: var(--pp-dark);
   font-size: 0.7rem; font-weight: 800; letter-spacing: 0.01em;
@@ -1595,9 +1598,12 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
 
    En móvil hay una barra de pestañas fija abajo, así que el botón sube por
    encima de ella; si no, quedaría justo sobre «Remates» y cada intento de
-   cambiar de sección abriría el chat. */
+   cambiar de sección abriría el chat.
+
+   `--alto-aviso` es lo que mide el aviso de cookies mientras está en pantalla, y lo
+   escribe `cookies.js`. Sin sumarlo, el botón tapa «Aceptar todo». */
 .asis-btn {
-  position: fixed; right: 20px; bottom: 20px; z-index: 1300;
+  position: fixed; right: 20px; bottom: calc(20px + var(--alto-aviso, 0px)); z-index: 1300;
   width: 60px; height: 60px; border-radius: 50%; border: 0; cursor: pointer;
   background: linear-gradient(140deg, var(--pp) 0%, var(--pp-dark) 100%);
   box-shadow: 0 10px 30px rgba(97, 49, 116, 0.42), 0 2px 8px rgba(0,0,0,0.18);
@@ -1618,8 +1624,8 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
 }
 
 .asis-panel {
-  position: fixed; right: 20px; bottom: 92px; z-index: 1301;
-  width: min(400px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 130px));
+  position: fixed; right: 20px; bottom: calc(92px + var(--alto-aviso, 0px)); z-index: 1301;
+  width: min(400px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 130px - var(--alto-aviso, 0px)));
   background: #fff; border-radius: 18px; overflow: hidden;
   border: 1px solid #e9e3f0;
   box-shadow: 0 24px 60px rgba(43, 20, 56, 0.28);
@@ -1738,12 +1744,12 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
      segura del dispositivo. */
   .asis-btn {
     right: 14px; width: 54px; height: 54px;
-    bottom: calc(74px + env(safe-area-inset-bottom));
+    bottom: calc(74px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom));
   }
   .asis-panel {
     right: 8px; left: 8px; width: auto;
-    bottom: calc(136px + env(safe-area-inset-bottom));
-    max-height: calc(100vh - 200px);
+    bottom: calc(136px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom));
+    max-height: calc(100vh - 200px - var(--alto-aviso, 0px));
   }
 }
 
@@ -1903,11 +1909,16 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
   /* El enlace legal no es una cuarta columna: cruza el ancho por debajo de las
      tres. Sin esto, el grid lo colocaría junto a los párrafos y se leería como
      un cuarto aviso a medio escribir. */
-  .pie-legal .pie-enlaces { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid #ece6f2; }
+  .pie-legal .pie-enlaces { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid #ece6f2; }
 }
-.pie-enlaces { margin-top: 14px; }
-.pie-enlaces a { color: var(--pp); font-weight: 700; text-decoration: none; border-bottom: 1px solid #d9c9e6; }
-.pie-enlaces a:hover { border-bottom-color: var(--pp); }
+.pie-legal .pie-enlaces { max-width: none; display: flex; flex-wrap: wrap; gap: 0 24px; }
+.pie-enlaces a {
+  min-height: 44px; display: inline-flex; align-items: center; color: var(--pp); font-weight: 700;
+  text-decoration: underline 1px #cdb8d9; text-underline-offset: 4px;
+}
+.pie-enlaces a[hidden] { display: none; }
+.pie-enlaces a:hover { text-decoration-color: currentColor; }
+.pie-enlaces a:focus-visible { outline-color: var(--pp); }
 @media (max-width: 760px) {
   .pie-legal { padding: 20px 16px calc(150px + env(safe-area-inset-bottom)); }
 }
@@ -1966,6 +1977,7 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
 .cuenta-bar .tab-btn { color: rgba(255,255,255,0.86); border-bottom-color: transparent; }
 .cuenta-bar .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
 .cuenta-bar .tab-btn.active { color: var(--gold); border-bottom-color: var(--gold); }
+.cuenta-bar .tab-fav .ic { color: #ff7a9c; }
 .cuenta-bar .tab-count { background: rgba(255,255,255,0.16); color: #fff; }
 .cuenta-bar .nav-sep { background: rgba(255,255,255,0.18); }
 .cuenta-bar .auth-user, .cuenta-bar .auth-link { color: rgba(255,255,255,0.9); }
@@ -2093,21 +2105,6 @@ a.cuenta-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 3
 .menu-cuenta-op.es-doble em { font-style: normal; font-size: 0.74rem; font-weight: 600; color: #7c6a86; }
 
 
-@media (max-width: 760px) {
-  /* La marca NO se retira: se encoge.
-     
-     Retirarla entera era lo que hacía esta regla, de cuando aquí solo ponía
-     «Radar CRECE» y la barra de pestañas de debajo repetía el contexto. Con el
-     logotipo del punto 7 dentro, el efecto medido era que por debajo de 760 px
-     la página no nombraba ni a su dueño ni a sí misma: cero apariciones de
-     «Radar CRECE» en todo el documento, y la barra superior con un único botón
-     «Ingresar». El punto 7 existe justamente para el tráfico frío, que en
-     inmobiliario llega sobre todo por móvil, así que se caía donde más importa.
-     
-     Cabe: a 390 px quedan ~270 px libres junto a «Ingresar», y esto ocupa ~200. */
-  .cuenta-inner { padding: 6px 12px; gap: 8px; }
-}
-
 /* El aviso del piloto: va donde la persona duda —al pulsar desbloquear—, no solo
    en la página de planes. Discreto y en verde, porque quita un miedo; si gritara
    parecería justo lo contrario, una promoción con letra pequeña. */
@@ -2203,70 +2200,6 @@ a.cuenta-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 3
    fuera, no un anuncio para quien ya sabe dónde está. */
 .seccion-intro { margin: 0 0 12px; font-size: 0.88rem; line-height: 1.5; color: #55495e; max-width: 76ch; }
 
-/* ─────────────────────────── Consentimiento de cookies ───────────────────────────
-   El banner NO bloquea la pantalla. Un modal a pantalla completa antes de dejar
-   ver nada convierte el consentimiento en un peaje: la gente pulsa lo que sea
-   para quitarlo de en medio, y ese «sí» no vale nada. Este se queda abajo, se lee
-   entero y espera.
-
-   «Aceptar todo» y «Solo lo necesario» tienen el MISMO peso visual. Un aceptar
-   grande en color junto a un rechazar gris no es una elección libre. */
-.cookie-banner {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
-  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-  background: #2f1c3d; color: #ece6f2;
-  border-top: 3px solid var(--gold);
-  box-shadow: 0 -8px 28px rgba(20, 12, 26, 0.3);
-}
-.cookie-caja {
-  max-width: 1280px; margin: 0 auto;
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 22px;
-}
-.cookie-texto { flex: 1 1 380px; min-width: 0; }
-/* `> strong` y no `strong` a secas: el título es hijo directo, pero dentro del
-   párrafo hay negritas en medio de la frase y con el selector descendiente se
-   volvían bloque, partiendo el texto en tres renglones sueltos. */
-.cookie-texto > strong { display: block; margin-bottom: 3px; font-size: 0.9rem; color: #fff; }
-.cookie-texto p strong { color: #fff; font-weight: 700; }
-.cookie-texto p { margin: 0; font-size: 0.8rem; line-height: 1.5; max-width: 76ch; }
-.cookie-texto a { color: var(--gold); }
-.cookie-botones { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-.cookie-btn {
-  min-height: 42px; padding: 0 17px; border-radius: 9px; cursor: pointer;
-  border: 1px solid rgba(236, 230, 242, 0.4); background: transparent; color: #ece6f2;
-  font-family: inherit; font-size: 0.82rem; font-weight: 700; white-space: nowrap;
-}
-.cookie-btn:hover { background: rgba(236, 230, 242, 0.12); }
-.cookie-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.cookie-si { background: var(--gold); border-color: var(--gold); color: #2f1c3d; }
-.cookie-si:hover { filter: brightness(1.06); background: var(--gold); }
-
-/* El panel de detalle SÍ es modal: aquí ya se está decidiendo a conciencia. */
-.cookie-panel {
-  position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center;
-  padding: 18px; background: rgba(20, 12, 26, 0.55);
-}
-.cookie-panel-caja {
-  width: min(560px, 100%); max-height: 86vh; overflow-y: auto;
-  background: #fff; border-radius: 14px; padding: 22px;
-  box-shadow: 0 20px 50px rgba(20, 12, 26, 0.32);
-}
-.cookie-panel-caja h2 { margin: 0 0 6px; font-size: 1.1rem; color: #2f1c3d; }
-.cookie-panel-sub { margin: 0 0 16px; font-size: 0.82rem; line-height: 1.55; color: #6b6274; }
-.cookie-cat {
-  display: flex; gap: 11px; align-items: flex-start; padding: 13px;
-  border: 1px solid #ece6f2; border-radius: 11px; margin-bottom: 10px; cursor: pointer;
-}
-.cookie-cat:hover { border-color: #d9c9e6; }
-.cookie-cat.es-fija { background: #faf7fc; cursor: default; }
-.cookie-cat input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--pp); flex: none; }
-.cookie-cat strong { display: block; margin-bottom: 3px; font-size: 0.87rem; color: #2f1c3d; }
-.cookie-cat-txt { display: block; font-size: 0.79rem; line-height: 1.5; color: #6b6274; }
-.cookie-panel-pie { display: flex; justify-content: flex-end; gap: 9px; margin-top: 16px; flex-wrap: wrap; }
-.cookie-panel-pie .cookie-btn { border-color: #d9c9e6; color: var(--pp); }
-.cookie-panel-pie .cookie-btn:hover { background: #f4ebf8; }
-.cookie-panel-pie .cookie-si { color: #2f1c3d; }
-
 /* El mapa: sin `src` no se pinta, y en su lugar va el aviso. Se hace con CSS y no
    con JavaScript para que una ficha recién pintada nazca ya en el estado correcto
    y no haya un parpadeo del mapa antes de que nadie lo tape. */
@@ -2289,19 +2222,6 @@ body.cookies-mapas .mapa-bloqueado { display: none; }
 .mapa-btn:hover { filter: brightness(1.08); }
 .mapa-btn-sec { border: 1px solid #d9c9e6; background: transparent; color: var(--pp); }
 .mapa-btn-sec:hover { background: #f4ebf8; }
-
-@media (max-width: 760px) {
-  .cookie-caja { flex-direction: column; align-items: stretch; }
-  /* `flex: 0 0 auto` — en horizontal el texto crece para llenar el ancho, pero al
-     apilar esa misma regla lo estira EN ALTO y abría un vacío del tamaño de media
-     pantalla entre el texto y los botones. */
-  .cookie-texto { flex: 0 0 auto; }
-  .cookie-botones { justify-content: stretch; }
-  .cookie-botones .cookie-btn { flex: 1 1 auto; }
-  /* Encima de la barra de pestañas, no debajo. */
-  .cookie-banner { bottom: calc(58px + env(safe-area-inset-bottom)); padding-bottom: 14px; }
-}
-@media (prefers-reduced-motion: reduce) { .cookie-banner, .cookie-panel { animation: none; } }
 
 /* ── Bloques secundarios de la ficha ──
    Lo que profundiza, plegado. Sigue entero y a un clic, pero deja de disputarle
@@ -2355,24 +2275,7 @@ body.cookies-mapas .mapa-bloqueado { display: none; }
    desbordan, y el dato sigue estando en /cuenta. */
 @media (max-width: 900px) { .consumo { display: none; } }
 
-/* ── El Asistente no se pisa con el banner legal (B5) ──
-   El botón flotante vive en la esquina inferior derecha con z-index 1300; el
-   banner de cookies ocupa toda esa franja con z-index 90. Sin esto el botón se
-   pinta encima y tapa justo «Aceptar todo» y «Solo lo necesario», que son los
-   dos controles que el visitante necesita pulsar primero.
-
-   Se sube mientras el banner esté, y vuelve a su sitio en cuanto se decide. Las
-   medidas salen del alto real del banner: ~100 px en escritorio, ~175 en móvil,
-   donde se apila y además ya va por encima de la barra de pestañas. */
-body.con-banner-cookies .asis-btn { bottom: 118px; }
-body.con-banner-cookies .asis-panel { bottom: 186px; max-height: calc(100vh - 260px); }
-@media (max-width: 760px) {
-  body.con-banner-cookies .asis-btn { bottom: calc(250px + env(safe-area-inset-bottom)); }
-  body.con-banner-cookies .asis-panel {
-    bottom: calc(312px + env(safe-area-inset-bottom));
-    max-height: calc(100vh - 380px);
-  }
-}
+/* Al cerrarse el aviso de cookies, el asistente baja a su sitio sin saltar. */
 @media (prefers-reduced-motion: no-preference) {
   .asis-btn, .asis-panel { transition: bottom 0.2s ease; }
 }
@@ -2426,7 +2329,7 @@ body.con-banner-cookies .asis-panel { bottom: 186px; max-height: calc(100vh - 26
    `.buscador-sup` los reparte a los extremos y con poco ancho el titular se
    partía en tres renglones para dejarle sitio. */
 @media (max-width: 620px) {
-  .buscador-frescura { width: 100%; }
+  .buscador-frescura { width: 100%; white-space: normal; }
 }
 
 /* ── «Logo Andrés Giraldo | Radar CRECE» (punto 7) ──
@@ -2480,48 +2383,59 @@ body.con-banner-cookies .asis-panel { bottom: 186px; max-height: calc(100vh - 26
   width: 1px; height: 20px; background: rgba(255,255,255,0.28);
   display: inline-block; margin: 0 3px;
 }
-/* Las medidas de móvil van AQUÍ y no arriba con el resto del bloque de 760 px.
-   Puestas allí no se aplicaban: `.marca-ag { height: 26px }` está unas líneas más
-   abajo en este mismo archivo, con la misma especificidad, así que ganaba por
-   orden y el logotipo seguía a tamaño de escritorio. Es el mismo fallo que dejó
-   el titular en 15 px, y por eso se anota: en esta hoja el bloque de una
-   pantalla estrecha tiene que ir después de la regla que pretende corregir. */
+/* La cabecera en el celular: dos líneas. Arriba el Radar y la cuenta; debajo, «Aprende
+   con Andrés Giraldo», que con cuenta ya no cabía al lado: a 360 px la página entera
+   medía 404, y la ficha dejaba su X medio fuera de la pantalla.
+
+   La marca y el rótulo se quedan los dos, y a tamaño legible. Quien llega sin conocer a
+   Andrés tiene que leer de quién es la herramienta y que eso se puede pulsar.
+
+   Va AQUÍ y no arriba con el resto del bloque de 760 px: en esta hoja, lo de una pantalla
+   estrecha tiene que ir después de la regla que corrige. */
 @media (max-width: 760px) {
-  .cuenta-marca { gap: 5px; }
-  .cuenta-marca .ic { width: 15px; height: 15px; }
+  /* A la derecha: si la cuenta baja de línea (letra muy ampliada), su menú, que cuelga
+     del borde derecho del botón, sigue dentro de la pantalla. */
+  .cuenta-inner { flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; padding: 0 12px; }
+  .nav-right, .authbar { display: contents; }
+  /* Vacío a este ancho, pero suma su separación y baja la cuenta a la segunda línea. */
+  #consumo-slot { display: none; }
+
+  .cuenta-marca { gap: 6px; min-height: 52px; margin-right: auto; }
+  .marca-radar { height: 28px; }
+  .marca-nombre { font-size: 0.9rem; }
+  .sello-beta { align-self: center; margin-top: 0; }
+
+  .cuenta-bar .tab-fav {
+    min-width: 44px; min-height: 44px; padding: 0 6px; gap: 5px; justify-content: center;
+    border-top: 3px solid transparent;
+  }
+  .cuenta-bar .tab-fav .ic { width: 20px; height: 20px; }
+  .cuenta-bar .tab-count { padding: 2px 7px; }
+  .auth-icono { min-height: 40px; padding: 0 9px; }
+  .cuenta-bar .auth-link.primary { min-height: 40px; gap: 6px; font-size: 0.9rem; }
+
+  /* La comunidad baja con lo que Andrés enseña: arriba no cabe junto a «Pro». */
+  #aprende-wrap { flex: 1 0 100%; }
+  .comunidad:not([hidden]) ~ #aprende-wrap { flex-basis: calc(100% - 44px); }
+  #aprende-wrap, .auth-icono.comunidad { order: 1; border-top: 1px solid rgba(255,255,255,0.12); }
+  .auth-icono.comunidad {
+    order: 2; justify-content: center; min-width: 44px; min-height: 41px; margin-left: -8px; padding: 0;
+    border-width: 1px 0 0; border-radius: 0; background: none;
+  }
+  .aprende-btn, .aprende-marca { width: 100%; min-height: 40px; }
+  .aprende-btn {
+    flex-direction: row; align-items: center; gap: 8px;
+    padding: 0 20px 0 0; border: 0; border-radius: 0; background: none;
+  }
+  .aprende-btn:hover, .aprende-btn[aria-expanded="true"] { background: none; }
+  .aprende-eyebrow {
+    color: rgba(255,255,255,0.82); font-size: 0.84rem; font-weight: 600;
+    letter-spacing: 0; text-transform: none;
+  }
   .marca-ag { height: 16px; }
-  .marca-radar { height: 26px; }
-  .marca-nombre { font-size: 0.8rem; }
-  /* El rótulo «Aprende con» NO se retira en móvil, aunque sea lo primero que
-     apetece quitar cuando falta sitio. Sin él el botón dice solo «Andrés
-     Giraldo», que es exactamente el problema que el rótulo viene a resolver:
-     quien llega sin conocerle no sabe si es quien montó la plataforma o quien
-     enseña de esto. Sin rótulo, el botón deja de ser una invitación y pasa a ser
-     una firma — y una firma no se pulsa.
-     Lo que se encoge es el logotipo, que sí aguanta. */
-  .aprende-btn { padding: 3px 8px; }
-  .aprende-eyebrow { font-size: 0.46rem; letter-spacing: 0.08em; }
+  #aprende-menu { left: 0; top: calc(100% + 4px); min-width: 0; }
 }
-/* Por debajo de 420 px —iPhone SE y similares— sí hay que elegir, y gana el
-   logotipo: es la señal que el punto 7 pide y la que no se puede deducir de
-   ninguna otra parte de la pantalla. El nombre del producto se queda en el
-   título del documento y en el pie.
-   
-   Esta regla vivía en 560 px y no se aplicaba nunca: a 760 el contenedor entero
-   estaba ya en `display: none`, así que su comentario describía un
-   comportamiento que el navegador no llegaba a ejecutar. */
-@media (max-width: 420px) {
-  /* El nombre del producto SE QUEDA. Se ocultaba de cuando esta esquina llevaba
-     los dos logotipos y no cabían; ahora solo lleva el del Radar, y sin el
-     nombre el sello «beta» quedaba colgando de un icono sin nombre, diciendo que
-     algo está en pruebas sin decir qué. Se encoge en vez de irse. */
-  .cuenta-marca { gap: 4px; }
-  .marca-nombre { font-size: 0.72rem; }
-  .marca-sep, .cuenta-marca .ic { display: none; }
-  /* 13 px, MENOS que los 16 del bloque de 760. Estaba en 13 cuando el de 760
-     ponía 12, así que el logotipo CRECÍA al estrecharse la pantalla y reventaba
-     la barra justo donde menos sitio hay. Las tres medidas van de mayor a menor
-     a propósito: 20 → 16 → 13. */
-  .marca-ag { height: 13px; }
-  .marca-radar { height: 24px; }
+/* A 320 px el sello «Pro» ya no cabe al lado de la marca. El plan sigue en el menú. */
+@media (max-width: 350px) {
+  .auth-plan { display: none; }
 }

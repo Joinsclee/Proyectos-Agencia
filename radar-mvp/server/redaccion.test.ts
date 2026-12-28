@@ -17,7 +17,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { redactar, type Acceso } from './acceso.js';
+import { esHojaDeBanco, redactar, type Acceso } from './acceso.js';
 
 const BLOQUEADA: Acceso = { completa: false, motivo: 'remate', avisoRiesgo: false, requiere: 'registro' };
 const ABIERTA: Acceso = { completa: true, motivo: null, avisoRiesgo: false };
@@ -118,6 +118,24 @@ test('redacción: las claves de `features` que nombran lo que ocultan se van', (
   assert.deepEqual(f.images, ['1.jpg', '2.jpg', '3.jpg'], 'las fotos se recortan, no se borran');
 });
 
+test('redacción: las notas internas de un remate cerrado no salen', () => {
+  // `cuota_parte_evidencia` es el trozo del aviso del juzgado que explica el porcentaje:
+  // ahí van el nombre y la cédula de la persona demandada. La cifra sí se conserva.
+  const salida = redactar({
+    id: 'r-1', city: 'pereira', cuota_parte: 50,
+    features: {
+      cuota_parte_evidencia: 'el 50% del inmueble de PERSONA INVENTADA, C.C. 0.000.000',
+      title: 'Casa en la CALLE INVENTADA 1',
+      ai_descartado: { motivo: 'la CALLE INVENTADA 1 no coincide', version: 3 },
+      bank_name: 'Banco de ejemplo',
+    },
+  }, BLOQUEADA);
+
+  assert.doesNotMatch(JSON.stringify(salida), /INVENTADA/);
+  assert.equal(salida.cuota_parte, 50);
+  assert.equal(salida.features.bank_name, 'Banco de ejemplo');
+});
+
 test('redacción: una ficha abierta sale intacta', () => {
   // La otra dirección del muro: pasarse de celoso con quien ya pagó es tan grave
   // como filtrar. Se comprueba que NADA se anula cuando el acceso es completo.
@@ -128,4 +146,71 @@ test('redacción: una ficha abierta sale intacta', () => {
   }
   assert.equal(salida._bloqueada, undefined);
   assert.deepEqual((salida.features as any).images, ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'], 'la galería completa');
+});
+
+// ── La hoja del banco ──
+//
+// BBVA y Aval no publican fotos: publican una hoja por inmueble, con la dirección,
+// la matrícula y el teléfono de quien vende. El Radar la guardaba como imagen de la
+// ficha y la entregaba también en las cerradas, así que todo lo que `redactar()`
+// quitaba por un lado se podía leer en la imagen por el otro.
+
+const ALMACEN = 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf';
+const HOJA = `${ALMACEN}/bbva/DEMO-0001.jpg`;
+const GENERICA = `${ALMACEN}/placeholders/ai/house.png`;
+const foto = (n: number) => `https://fotos.radar.example/casa-${n}.jpg`;
+
+test('redacción: la hoja del banco se quita y las fotos permitidas siguen siendo tres', () => {
+  // La hoja va PRIMERA a propósito: recortar a tres antes de quitarla dejaría dos.
+  const salida = redactar({
+    id: 'b-2',
+    source: 'bbva',
+    image_url: HOJA,
+    features: {
+      images: [HOJA, foto(1), foto(2), foto(3), foto(4)],
+      photos: [foto(1), HOJA, foto(2)],
+      image_url: HOJA,
+      thumbnail: HOJA,
+    },
+  }, BLOQUEADA) as any;
+
+  assert.deepEqual(salida.features.images, [foto(1), foto(2), foto(3)]);
+  assert.deepEqual(salida.features.photos, [foto(1), foto(2)]);
+  assert.equal(salida.image_url, null);
+  assert.doesNotMatch(textoDe(salida), /inmuebles-pdf/, 'la hoja sigue viajando en algún campo');
+  assert.equal(salida._hoja_reservada, true, 'la ficha tiene que poder decir que hay una hoja');
+});
+
+test('redacción: la hoja también se quita cuando la galería trae objetos y no textos', () => {
+  const salida = redactar({
+    id: 'b-3', features: { images: [{ image: HOJA }, { url: HOJA }, { image: foto(1) }] },
+  }, BLOQUEADA) as any;
+  assert.deepEqual(salida.features.images, [{ image: foto(1) }]);
+  assert.equal(salida._hoja_reservada, true);
+});
+
+test('redacción: las imágenes genéricas viven en el mismo almacén y no se tocan', () => {
+  // Sin esta excepción, todos los remates cerrados se quedarían sin imagen.
+  const salida = redactar({ ...remate(), image_url: GENERICA }, BLOQUEADA) as any;
+  assert.equal(salida.image_url, GENERICA);
+  assert.equal('_hoja_reservada' in salida, false, 'no hay ninguna hoja que anunciar');
+});
+
+test('redacción: con la ficha abierta la hoja llega entera y en su sitio', () => {
+  const imagenes = [foto(1), HOJA, foto(2), foto(3), foto(4)];
+  const salida = redactar({ id: 'b-4', image_url: HOJA, features: { images: imagenes } }, ABIERTA) as any;
+  assert.equal(salida.image_url, HOJA);
+  assert.deepEqual(salida.features.images, imagenes);
+  assert.equal('_hoja_reservada' in salida, false);
+});
+
+test('hoja del banco: se reconoce por la carpeta y no por el nombre del banco', () => {
+  assert.equal(esHojaDeBanco(HOJA), true);
+  assert.equal(esHojaDeBanco(`${ALMACEN}/aval/1234.jpg?v=2`), true);
+  // El día que otro banco publique hojas, la suya nace protegida.
+  assert.equal(esHojaDeBanco(`${ALMACEN}/otro-banco/1.jpg`), true);
+
+  assert.equal(esHojaDeBanco(GENERICA), false);
+  assert.equal(esHojaDeBanco('https://fotos.radar.example/bbva/1.jpg'), false, 'una foto normal que nombra al banco');
+  for (const nada of [null, undefined, '', 7, {}]) assert.equal(esHojaDeBanco(nada), false);
 });
