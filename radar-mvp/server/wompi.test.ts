@@ -91,6 +91,10 @@ test('un evento del otro entorno no vale, aunque la firma cuadre', () => {
 /**
  * El evento de ejemplo de docs.wompi.co/docs/colombia/eventos, con la hora como la manda Wompi: en segundos.
  * Aquí se exigían milisegundos, así que se rechazaban todos los avisos: se cobraba y el plan no se activaba.
+ *
+ * El secreto es el del ejemplo público. La cadena que se firma es la que ellos escriben paso a paso, pero
+ * el resultado que publican (`3476DD…`) no sale de ella, así que aquí va calculado. Que la firma cuadra
+ * con la de Wompi solo lo confirma un pago de prueba de verdad: está en el runbook.
  */
 test('acepta un evento como los que manda Wompi de verdad', () => {
   const secreto = 'prod_events_OcHnIzeBl5socpwByQ4hA52Em3USQ93Z';
