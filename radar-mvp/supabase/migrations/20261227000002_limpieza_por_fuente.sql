@@ -11,12 +11,18 @@
 --
 -- QUÉ BORRA AHORA. Lo que lleva `p_days` días sin verse, y además:
 --
---   · si la ficha sigue activa, su CIUDAD tiene que haberse leído bien cuatro veces desde
---     entonces. Bien es al menos la mitad de avisos que en su mejor lectura de los últimos
---     180 días, dentro de una carga que también guardó la mitad que la mejor. Así, ni una
---     fuente parada, ni una ciudad que dejó de leerse borran nada.
---     No se pide una carga completa porque no existe: de julio a diciembre de 2026
---     FincaRaíz no llegó al final de todas sus ciudades ni una vez.
+--   · si la ficha sigue activa, su CIUDAD tiene que haberse leído ENTERA cuatro veces desde
+--     entonces: hasta la última página, sin que fallara ninguna, con al menos la mitad de
+--     avisos que en su mejor lectura de los últimos 180 días y dentro de una carga que
+--     también guardó la mitad que la mejor. Así, ni una fuente parada, ni una ciudad que
+--     dejó de leerse borran nada.
+--     Se pide por ciudad y no por carga porque de julio a diciembre de 2026 FincaRaíz no
+--     llegó al final de todas sus ciudades ni una vez.
+--
+--     OJO con las ciudades grandes. De cada una solo se leen las 120 primeras páginas: en
+--     Bogotá, 2.520 avisos de 42.363. Que una ficha suya lleve 45 días sin verse no dice
+--     nada: el 2026-12-27, 18 de 30 seguían publicadas. De esas ciudades no se borra nada
+--     activo; para limpiarlas hay que leerlas enteras o mirar cada ficha una a una.
 --   · de un banco, nada que siga activo: no apunta qué leyó, y retirar lo que ya no
 --     publica le toca a su propia carga.
 --   · nunca una ficha que alguien tenga en favoritos, en una simulación guardada o
@@ -29,8 +35,8 @@
 -- Borrar no encoge el archivo de la base, solo deja sitio para reutilizar. Para recuperar
 -- el espacio hace falta `vacuum full` una vez, con la carga parada.
 
--- Las ciudades que esta fuente ha leído bien al menos cuatro veces, y la fecha de la cuarta
--- más reciente: lo que no se ha visto desde entonces ya no está publicado.
+-- Las ciudades que esta fuente ha leído enteras al menos cuatro veces, y la fecha de la
+-- cuarta más reciente: lo que no se ha visto desde entonces ya no está publicado.
 create or replace function public.ciudades_comprobadas(p_fuente text)
 returns table (ciudad text, desde timestamptz)
 language sql
@@ -44,7 +50,8 @@ as $$
        and records_inserted > 0
        and started_at > now() - interval '180 days'
   ), lecturas as (
-    select z.zona ->> 'zona' as ciudad, c.id, c.started_at, max((z.zona ->> 'seen')::integer) as avisos
+    select z.zona ->> 'zona' as ciudad, c.id, c.started_at, max((z.zona ->> 'seen')::integer) as avisos,
+           bool_and(coalesce((z.zona ->> 'completed')::boolean, false)) as entera
       from cargas c
      cross join lateral jsonb_array_elements(case when jsonb_typeof(c.meta -> 'zonas') = 'array' then c.meta -> 'zonas' else '[]' end) z(zona)
      where c.records_inserted * 2 >= c.mejor
@@ -52,7 +59,7 @@ as $$
   ), buenas as (
     select l.ciudad, l.started_at, row_number() over (partition by l.ciudad order by l.started_at desc) as n
       from (select *, max(avisos) over (partition by lecturas.ciudad) as mejor from lecturas) l
-     where l.avisos > 0 and l.avisos * 2 >= l.mejor
+     where l.entera and l.avisos > 0 and l.avisos * 2 >= l.mejor
   )
   select b.ciudad, b.started_at from buenas b where b.n = 4
 $$;
@@ -97,7 +104,8 @@ begin
      order by i.last_seen_at
      limit p_max
   )
-  delete from public.inmuebles i using caducadas c where i.id = c.id;
+  -- La fecha se vuelve a mirar al borrar: si una carga renueva la ficha mientras tanto, se queda.
+  delete from public.inmuebles i using caducadas c where i.id = c.id and i.last_seen_at < plazo;
   get diagnostics en_venta = row_count;
 
   if en_venta < p_max then
@@ -114,7 +122,7 @@ begin
        order by r.last_seen_at
        limit p_max - en_venta
     )
-    delete from public.rental_listings r using caducados c where r.id = c.id;
+    delete from public.rental_listings r using caducados c where r.id = c.id and r.last_seen_at < plazo;
     get diagnostics en_arriendo = row_count;
   end if;
 

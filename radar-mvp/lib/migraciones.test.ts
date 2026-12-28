@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { setTimeout as esperar } from 'node:timers/promises';
 import { ALCANCE_PUBLICO, FUNCIONES_PUBLICAS } from './pruebas/alcance-publico.js';
 import { arrancarPostgres, type PostgresTemporal } from './pruebas/postgres-temporal.js';
 
@@ -62,11 +63,18 @@ describe('permisos de la base', { skip: posible ? false : 'sin Postgres en este 
 describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres en este equipo' }, () => {
   const CADA_SEMANA = [4, 11, 18, 25, 32, 39, 46, 53, 60];
 
-  /** Cargas de una fuente. `ciudades` es cuántos avisos enseñó cada una, como lo apunta FincaRaíz; un banco no lo apunta. */
-  const cargas = (fuente: string, haceDias: number[], guardadas = 1000, ciudades: Record<string, number> | null = { cali: 600 }): string =>
+  /** Lo que apunta FincaRaíz de cada ciudad: cuántos avisos enseñó y si llegó a la última página. */
+  interface Lectura { seen: number; completed: boolean; failed_pages: number }
+  const sinLlegarAlFinal = (seen: number, failed_pages = 0): Lectura => ({ seen, completed: false, failed_pages });
+  /** Cargas de una fuente. Una cifra a secas es una ciudad leída entera; un banco no apunta ciudades. */
+  const cargas = (fuente: string, haceDias: number[], guardadas = 1000, ciudades: Record<string, number | Lectura> | null = { cali: 600 }): string =>
     haceDias.map((dias) => `insert into public.scraping_logs (country_code, source, status, started_at, records_found, records_inserted, meta)
       values ('CO', '${fuente}', 'partial', now() - interval '${dias} days', ${guardadas}, ${guardadas}, '${JSON.stringify(
-        ciudades ? { zonas: Object.entries(ciudades).map(([zona, seen]) => ({ zona, seen })) } : {},
+        ciudades ? {
+          zonas: Object.entries(ciudades).map(([zona, leida]) => ({
+            zona, ...(typeof leida === 'number' ? { seen: leida, completed: leida > 0, failed_pages: 0 } : leida),
+          })),
+        } : {},
       )}');`).join('\n');
   const ficha = (nombre: string, fuente: string, haceDias: number, activa = true, ciudad = 'cali'): string =>
     `insert into public.inmuebles (country_code, city, source, source_id, source_url, price, is_active, last_seen_at)
@@ -109,6 +117,45 @@ describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres
     assert.equal(limpiar(), 1);
     assert.equal(quedan(), 'de-mocoa,de-otra-parte');
   });
+
+  // Bogotá tiene 42.363 avisos y la carga para en la página 120: ve siempre 2.520.
+  test('de una ciudad que nunca se lee hasta el final no se borra nada, por mucho que se lea', () => {
+    base.sql(cargas('fincaraiz', CADA_SEMANA, 1000, { bogota: sinLlegarAlFinal(2520), cali: 600 })
+      + ficha('de-la-pagina-300', 'fincaraiz', 60, true, 'bogota') + ficha('de-cali', 'fincaraiz', 60));
+
+    assert.equal(limpiar(), 1);
+    assert.equal(quedan(), 'de-la-pagina-300');
+  });
+
+  test('una lectura a la que le falló una página no cuenta, aunque trajera la mitad larga', () => {
+    base.sql(cargas('fincaraiz', [62], 1000, { cali: 1000 }) + cargas('fincaraiz', [25, 18, 11, 4], 1000, { cali: sinLlegarAlFinal(510, 1) })
+      + ficha('del-final-de-la-lista', 'fincaraiz', 62));
+
+    assert.equal(limpiar(), 0);
+  });
+
+  for (const tabla of ['inmuebles', 'rental_listings']) {
+    test(`si otra carga renueva la ficha mientras se limpia, se queda (${tabla})`, async () => {
+      base.sql(cargas('fincaraiz-arriendo', CADA_SEMANA) + (tabla === 'inmuebles' ? ficha('ha-vuelto', 'fincaraiz', 60, false) : `
+        insert into public.rental_listings (country_code, city, source, source_id, source_url, monthly_rent, last_seen_at)
+        values ('CO', 'cali', 'fincaraiz', 'ha-vuelto', 'https://example.com/1', 100, now() - interval '60 days');`));
+
+      const renovacion = base.aLaVez(`begin;
+        update public.${tabla} set last_seen_at = now(), is_active = true;
+        select pg_sleep(1);
+        commit;`, 'service_role');
+      const yaLaTiene = `select count(*) from pg_locks where relation = 'public.${tabla}'::regclass and mode = 'RowExclusiveLock';`;
+      const limite = Date.now() + 10_000;
+      while (base.sql(yaLaTiene) === '0') {
+        assert.ok(Date.now() < limite, 'la otra carga no llegó a tocar la ficha');
+        await esperar(20);
+      }
+
+      assert.equal(limpiar(), 0);
+      await renovacion;
+      assert.equal(quedan(tabla), 'ha-vuelto');
+    });
+  }
 
   test('leer solo el principio de una ciudad tampoco cuenta como haberla mirado', () => {
     base.sql(cargas('fincaraiz', [62], 1000, { cali: 600, tunja: 300 })

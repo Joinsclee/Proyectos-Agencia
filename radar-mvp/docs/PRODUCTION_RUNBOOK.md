@@ -146,8 +146,9 @@ psql "$RADAR_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/ARCHIVO.sql
 El paso 3, lejos del motor (de 9:50 a 10:35 UTC) y de las cargas: durante unos minutos nadie
 puede escribir fichas y la web irá más lenta, aunque sigue funcionando.
 
-Tras el paso 5, la primera carga de bancos borra lo que ya no publica nadie: el 27/12/2026
-eran unas 28.900 fichas y 75.900 arriendos. Los detalles, en
+Tras el paso 5, la primera carga de bancos borra lo que se sabe que ya no publica nadie: el
+27/12/2026 eran unas 4.100 fichas y 23.900 arriendos. Otros 78.000 llevan el mismo tiempo sin
+verse y se quedan, porque son de ciudades que no se leen hasta el final. Los detalles, en
 [`vercel-y-cron-manual.md`](./vercel-y-cron-manual.md).
 
 ### Conceder o retirar el plan Pro a una cuenta

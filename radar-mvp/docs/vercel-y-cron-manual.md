@@ -126,10 +126,16 @@ que ya no enseña ninguna fuente (`purgar_no_vistos`, en
 `supabase/migrations/20261227000002_limpieza_por_fuente.sql`). Borra lo que lleva
 45 días sin verse, y además:
 
-- **Si la ficha sigue activa, su ciudad tiene que haberse leído bien cuatro veces
-  desde entonces.** Va por ciudad y no por fuente porque FincaRaíz nunca recorre todas
-  en una carga: una ciudad que nadie ha vuelto a leer no pierde nada, y una fuente
-  parada tampoco. Qué ciudades se han leído lo dice `ciudades_comprobadas('fincaraiz')`.
+- **Si la ficha sigue activa, su ciudad tiene que haberse leído entera cuatro veces
+  desde entonces**, hasta la última página. Va por ciudad y no por fuente porque
+  FincaRaíz nunca recorre todas en una carga: una ciudad que nadie ha vuelto a leer no
+  pierde nada, y una fuente parada tampoco. Cuáles son lo dice
+  `ciudades_comprobadas('fincaraiz')`.
+- **De las ciudades grandes no borra nada activo.** Solo se leen sus 120 primeras páginas
+  (en Bogotá, 2.520 avisos de 42.363), así que no salir no quiere decir nada. El
+  27/12/2026 se miraron una a una en el portal: de las que esta regla borra, 59 de 60 ya
+  no estaban; de las de ciudades grandes, 18 de 30 seguían publicadas. Para limpiarlas
+  hay que leerlas enteras o comprobar cada ficha.
 - **De un banco no borra nada activo.** Sus bajas las decide su propia carga.
 - **Lo que alguien guardó no se borra nunca:** favoritos, simulaciones y fichas
   desbloqueadas.

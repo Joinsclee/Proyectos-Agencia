@@ -7,7 +7,7 @@
  *
  * Sin Postgres en el equipo devuelve `null` y quien lo use se salta la prueba.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,8 @@ export interface ProyectoNuevo {
   url: string;
   /** Ejecuta SQL con ese papel y devuelve la salida sin adornos. Lanza si la base lo rechaza. */
   sql: (texto: string, papel?: string) => string;
+  /** Lo mismo desde otra conexión y sin esperarla: para probar dos órdenes a la vez. */
+  aLaVez: (texto: string, papel?: string) => Promise<string>;
 }
 
 export interface ServidorTemporal {
@@ -51,8 +53,7 @@ export interface ServidorTemporal {
   parar: () => void;
 }
 
-export interface PostgresTemporal {
-  sql: ProyectoNuevo['sql'];
+export interface PostgresTemporal extends Pick<ProyectoNuevo, 'sql' | 'aLaVez'> {
   /** Aplica un archivo de `supabase/migrations` como lo haría quien administra la base. */
   aplicar: (migracion: string) => void;
   parar: () => void;
@@ -83,16 +84,17 @@ export function arrancarServidor(): ServidorTemporal | null {
   // Ruta corta a propósito: la del socket no puede pasar de unas 100 letras.
   const dir = mkdtempSync('/tmp/radar-pg-');
   const datos = join(dir, 'datos');
+  const opciones = { encoding: 'utf8', timeout: ORDEN_MAX_MS, env: { PATH: process.env.PATH, LC_ALL: 'C' } } as const;
   const correr = (programa: string, args: string[], entrada = ''): string =>
-    execFileSync(join(bin, programa), args, {
-      input: entrada,
-      encoding: 'utf8',
-      stdio: 'pipe',
-      timeout: ORDEN_MAX_MS,
-      env: { PATH: process.env.PATH, LC_ALL: 'C' },
-    }).trim();
-  const psql = (base: string, texto: string): string =>
-    correr('psql', ['-h', dir, '-U', 'supabase_admin', '-d', base, '-XqtA', '-v', 'ON_ERROR_STOP=1', '-f', '-'], texto);
+    execFileSync(join(bin, programa), args, { ...opciones, input: entrada, stdio: 'pipe' }).trim();
+  const argumentos = (base: string): string[] =>
+    ['-h', dir, '-U', 'supabase_admin', '-d', base, '-XqtA', '-v', 'ON_ERROR_STOP=1', '-f', '-'];
+  const psql = (base: string, texto: string): string => correr('psql', argumentos(base), texto);
+  const psqlALaVez = (base: string, texto: string): Promise<string> => new Promise((listo, fallo) => {
+    const hijo = execFile(join(bin, 'psql'), argumentos(base), opciones, (error, salida) => (error ? fallo(error) : listo(salida.trim())));
+    // El salto final importa: sin él, `psql` no ejecuta la última orden hasta que se cierra la entrada.
+    hijo.stdin?.end(`${texto}\n`);
+  });
 
   let proyectos = 0;
   const proyectoNuevo = (): ProyectoNuevo => {
@@ -103,6 +105,7 @@ export function arrancarServidor(): ServidorTemporal | null {
     return {
       url: `postgresql:///${base}?host=${dir}&user=postgres`,
       sql: (texto, papel = 'postgres') => psql(base, `set role ${papel};\n${texto}`),
+      aLaVez: (texto, papel = 'postgres') => psqlALaVez(base, `set role ${papel};\n${texto}`),
     };
   };
   const parar = (): void => {
@@ -125,14 +128,14 @@ export function arrancarPostgres(hasta: string): PostgresTemporal | null {
   const servidor = arrancarServidor();
   if (!servidor) return null;
   try {
-    const { sql } = servidor.proyectoNuevo();
+    const { sql, aLaVez } = servidor.proyectoNuevo();
     const aplicar = (migracion: string): void => { sql(readFileSync(join(MIGRACIONES, migracion), 'utf8')); };
     sql(sinVector('01-esquema-pre.sql'));
     sql(sinVector('03-esquema-post.sql'));
     readdirSync(MIGRACIONES).sort()
       .filter((nombre) => nombre > FECHA_DEL_ESQUEMA && nombre < hasta)
       .forEach(aplicar);
-    return { sql, aplicar, parar: servidor.parar };
+    return { sql, aLaVez, aplicar, parar: servidor.parar };
   } catch (error) {
     servidor.parar();
     throw error;
