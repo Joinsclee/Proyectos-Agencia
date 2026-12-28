@@ -267,19 +267,22 @@ test('quien crea su cuenta se lleva todo lo que preparó sin ella', async () => 
   assert.deepEqual(cuenta.alerts.map(({ city }) => city), ['cali']);
 });
 
-test('si la cuenta no se deja leer no se manda nada, y se suma la próxima vez', async () => {
-  const cuenta = LO_DE_BETO();
-  const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
-  let falla = true;
-  const contestar: Contestar = (url, opciones) =>
-    (falla && url === '/api/account' ? Response.json({ ok: false }, { status: 503 }) : servidorCon(cuenta)(url, opciones));
+test('si no se pudo sumar, la próxima vez se vuelve a leer la cuenta antes de mandar nada', async () => {
+  for (const fallo of ['/api/account', '/api/account/sync']) {
+    const cuenta = LO_DE_BETO();
+    const nav = navegador({ ...LO_DE_ANA, ...sesionDe('beto') });
+    let falla = true;
+    const contestar: Contestar = (url, opciones) =>
+      (falla && url === fallo ? Response.json({ ok: false }, { status: 503 }) : servidorCon(cuenta)(url, opciones));
 
-  await nav.abrir('la aplicación', contestar).sincronizar();
-  assert.deepEqual(claves(cuenta), ['banco:9']);
+    await nav.abrir('la aplicación', contestar).sincronizar();
+    assert.deepEqual(claves(cuenta), ['banco:9'], fallo);
 
-  falla = false;
-  await nav.abrir('la aplicación', contestar).sincronizar();
-  assert.deepEqual(claves(cuenta), ['banco:1', 'banco:9']);
+    falla = false;
+    cuenta.simulations.push(simulacion('7')); // Guardada entre tanto desde otro aparato.
+    await nav.abrir('la aplicación', contestar).sincronizar();
+    assert.deepEqual(claves(cuenta), ['banco:1', 'banco:7', 'banco:9'], fallo);
+  }
 });
 
 test('una pestaña que se abrió antes de sumar tampoco pisa la cuenta', async () => {

@@ -346,7 +346,6 @@ async function sumarLaCuenta() {
     radarAlertDraft = { ...account.alerts[0], status: 'active' };
     persistRadarAlert();
   }
-  RadarSesion.yaSumado();
   return true;
 }
 async function syncAccountContext() {
@@ -364,6 +363,7 @@ async function syncAccountContext() {
   if (!response.ok) return;
   const data = await response.json();
   if (!data.ok || !data.account) return;
+  RadarSesion.yaSumado(); // Antes no: si no llegó, la próxima vez hay que volver a leer la cuenta.
   auth.account = data.account;
   if (!radarPreferences.complete && data.account.preferences) {
     radarPreferences = normalizeRadarPreferences(data.account.preferences);
