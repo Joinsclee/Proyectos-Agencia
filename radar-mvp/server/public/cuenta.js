@@ -194,15 +194,25 @@ async function downloadAccountExport(path, filename) {
   }
 }
 
+/** Cómo van los correos. Si no se puede saber, la cuenta se enseña igual y de eso no se dice nada. */
+async function leerConfiguracion() {
+  try {
+    const response = await RadarSesion.fetch('/api/config');
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function init() {
   if (!token) {
     document.getElementById('signed-out').hidden = false;
     document.getElementById('logout').hidden = true;
     return;
   }
-  const [response, configResponse] = await Promise.all([
+  const [response, config] = await Promise.all([
     RadarSesion.fetch('/api/account', { headers: authHeaders() }),
-    RadarSesion.fetch('/api/config'),
+    leerConfiguracion(),
   ]);
   if (response.status === 401) {
     document.getElementById('signed-out').hidden = false;
@@ -211,13 +221,12 @@ async function init() {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   account = data.account;
-  const config = await configResponse.json();
   const deliveryNote = document.getElementById('delivery-note');
-  deliveryNote.hidden = false;
+  deliveryNote.hidden = !config;
   // Tres estados reales, no dos: el proveedor de correo puede estar listo y el
   // despachador semanal seguir apagado. Prometer envíos que no salen es la forma
   // más rápida de perder la confianza en el Radar.
-  if (!config.alertEmailDeliveryReady) {
+  if (!config?.alertEmailDeliveryReady) {
     deliveryNote.textContent = 'La alerta se guardará, pero el envío por correo seguirá pendiente hasta configurar el proveedor y el ciclo programado.';
   } else if (config.alertDispatchEnabled) {
     deliveryNote.textContent = 'El canal de correo está configurado. Las alertas se procesan en el ciclo semanal.';

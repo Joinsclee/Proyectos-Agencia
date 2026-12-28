@@ -22,6 +22,7 @@ const laCuenta = (cambios: object = {}): Respuesta => ({ cuerpo: { ok: true, acc
 const nunca = () => new Promise<Respuesta>(() => {});
 /** Lo que llega cuando la base falla: el proxy cambia cualquier error del servidor por su página. */
 const averia = (): Respuesta => ({ status: 502, cuerpo: '<html>Service is not reachable</html>' });
+const demasiadas = (): Respuesta => ({ status: 429, cuerpo: { ok: false, error: 'Demasiadas solicitudes.' } });
 
 async function abrir(html: string, guiones: string[], red: Red, guardado: Record<string, string> = {}) {
   const pagina = await abrirPagina({
@@ -105,6 +106,12 @@ test('planes: si no se pudo leer la cuenta, no se ofrece activar un plan que pue
   }
 });
 
+test('planes: si los planes no se pueden leer se dice, en vez de enseñar la página vacía', async () => {
+  for (const contesta of [averia, demasiadas]) {
+    assert.match((await abrirPlanes({ '/api/plans': contesta })).dice(), /No se pudieron cargar los planes/);
+  }
+});
+
 test('planes: a quien se le acabó la sesión se le ofrece entrar, como a cualquiera', async () => {
   const p = await abrirPlanes({ '/api/account': () => ({ status: 401, cuerpo: { ok: false } }) });
 
@@ -141,6 +148,16 @@ for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS))
     assert.equal(p.el('alert-message').textContent, 'Alerta eliminada.');
   });
 }
+
+test('mi cuenta: si falla solo la configuración, la cuenta se ve y de los correos no se dice nada', async () => {
+  for (const contesta of [averia, demasiadas, FALLOS['no hay conexión']!.contesta]) {
+    const p = await abrirCuenta({ '/api/config': contesta });
+
+    assert.equal(p.el('account-content').hidden, false);
+    assert.equal(p.el('account-name').textContent, 'Ana');
+    assert.equal(p.el('delivery-note').hidden, true, 'no se sabe si salen');
+  }
+});
 
 test('mi cuenta: una descarga que falla se dice al lado del botón', async () => {
   for (const [boton, ruta] of [['export-csv-link', '/api/account/export.csv'], ['export-link', '/api/account/resumen']] as const) {

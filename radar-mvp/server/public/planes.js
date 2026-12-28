@@ -126,11 +126,17 @@ function submitCheckout(checkout) {
   form.submit();
 }
 
+async function leer(ruta) {
+  const response = await RadarSesion.fetch(ruta);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
 /** La cuenta de quien mira. Si no se puede leer, los planes se enseñan igual. */
 async function leerLaCuenta() {
   if (!RadarSesion.token()) return;
   try {
-    account = (await RadarSesion.fetch('/api/account').then((response) => response.json())).account ?? null;
+    account = (await leer('/api/account')).account ?? null;
   } catch { /* se distingue aquí abajo */ }
   // Si la sesión ya no valía, al preguntar se ha cerrado. Si sigue abierta, lo que falló fue la lectura.
   planSinComprobar = !account && !!RadarSesion.token();
@@ -138,11 +144,11 @@ async function leerLaCuenta() {
 
 async function init() {
   const [plansData, config] = await Promise.all([
-    RadarSesion.fetch('/api/plans').then((response) => response.json()),
-    RadarSesion.fetch('/api/config').then((response) => response.json()),
+    leer('/api/plans'),
+    leer('/api/config'),
     leerLaCuenta(),
   ]);
-  plans = plansData.plans || [];
+  plans = plansData.plans;
   paymentDemoReady = config.paymentDemoReady === true;
   demoPlanActivation = config.demoPlanActivation === true;
   if (RadarSesion.token()) {
