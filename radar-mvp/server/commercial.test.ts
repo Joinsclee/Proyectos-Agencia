@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from '../lib/env.js';
 import {
   AccountSyncSchema,
   RadarAlertInputSchema,
@@ -288,4 +289,23 @@ test('el plan cubre las primeras búsquedas activas; las iguales cuentan una vez
 
   assert.deepEqual([...alertasQueCubre('free', alertas)], ['primera', 'gemela']);
   assert.deepEqual([...alertasQueCubre('pro', alertas)], ['primera', 'gemela', 'segunda']);
+});
+
+test('lo que concede un administrador y las cortesías vencen en su fecha', () => {
+  const ahora = new Date('2027-01-10T12:00:00Z');
+  const con = (origen: string, hasta?: string) => entitledPlanFromMetadata({
+    subscription_status: 'active', plan: 'pro', subscription_source: origen, subscription_valid_until: hasta,
+  }, ahora);
+  const [ayer, manana] = ['2027-01-09T12:00:00Z', '2027-01-11T12:00:00Z'];
+
+  assert.deepEqual([con('admin', manana), con('admin', ayer)], ['pro', 'free']);
+  assert.equal(con('admin'), 'pro', 'sin fecha no vence');
+
+  const antes = env.RADAR_DEMO_PLAN;
+  try {
+    env.RADAR_DEMO_PLAN = '1';
+    assert.equal(con('demo', ayer), 'pro', 'mientras se regala, cualquiera puede volver a pedirla');
+    env.RADAR_DEMO_PLAN = '0';
+    assert.deepEqual([con('demo', manana), con('demo', ayer)], ['pro', 'free']);
+  } finally { env.RADAR_DEMO_PLAN = antes; }
 });

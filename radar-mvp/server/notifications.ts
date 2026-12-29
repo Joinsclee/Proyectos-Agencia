@@ -5,6 +5,8 @@ import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { esHojaDeBanco } from './acceso.js';
+import { metadatosDeCuenta } from './account-metadata.js';
+import { todasLasCuentas } from './cuentas.js';
 import { enFila } from './fila-por-cuenta.js';
 import {
   alertasQueCubre,
@@ -529,6 +531,8 @@ async function sendDigest(
   });
   if (!response.ok) throw new Error(`Proveedor de correo respondió HTTP ${response.status}`);
   const result = await response.json().catch(() => ({})) as { id?: string };
+  // Se repite con la misma clave, así que si el correo sí salió no llega dos veces.
+  if (!result.id) throw new Error('El proveedor de correo no confirmó el envío');
   return { sent: true as const, providerMessageId: result.id };
 }
 
@@ -609,132 +613,126 @@ export async function runAlertDispatch(now = new Date(), canary?: AlertDispatchC
   let targetAlertFound = !canary;
   let targetAlertActive = !canary;
 
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error(error.message);
-    for (const user of data.users) {
-      if (canary && (user.email ?? '').trim().toLowerCase() !== canary.email) continue;
-      scannedUsers += 1;
-      if (canary) targetFound = true;
-      const alerts = readAlerts(user.user_metadata);
-      const deliveries: RadarDeliveryRecord[] = [];
-      // Quién manda en cada grupo de alertas gemelas. En modo canario no se
-      // agrupa: ahí se prueba UNA alerta concreta por su id, y saltársela porque
-      // tiene una hermana sería contestar sobre otra cosa.
-      const mando = canary ? null : principalesDeAlertas(alerts);
-      const cubiertas = alertasQueCubre(entitledPlanFromMetadata(user.user_metadata), alerts);
-      // Lo que le pasó a cada principal, para copiárselo a sus gemelas después.
-      const resultados = new Map<string, { attemptedAt: string; matchCount: number; enviada: boolean }>();
-      for (const alert of alerts) {
-        if (canary && alert.id !== canary.alertId) continue;
-        if (mando && mando.get(alert.id) !== alert.id) continue;
-        if (mando && !cubiertas.has(alert.id)) continue;
-        if (canary) {
-          targetAlertFound = true;
-          targetAlertActive = alert.active;
-        }
-        if (canary ? !alert.active : !isAlertDue(alert, now)) continue;
-        dueAlerts += 1;
-        const attemptedAt = now.toISOString();
-        let matchCount = 0;
-        try {
-          const matches = await alertMatches(alert, Boolean(canary), hasta);
-          matchCount = matches.length;
-          let delivery: RadarDeliveryRecord;
-          if (matches.length) {
-            if (!user.email) throw new Error('Correo de cuenta no disponible');
-            const result = await sendDigest(
-              user.email,
-              alert,
-              matches,
-              alertDeliveryIdempotencyKey(user.id, alert, matches),
-            );
-            alert.lastSentAt = attemptedAt;
-            alert.lastDeliveryStatus = 'sent';
-            delivery = {
-              id: randomUUID(),
-              alertId: alert.id,
-              attemptedAt,
-              status: 'sent',
-              matchCount: matches.length,
-              providerMessageId: result && result.providerMessageId
-                ? result.providerMessageId
-                : undefined,
-            };
-            sent += 1;
-          } else {
-            alert.lastDeliveryStatus = 'no_matches';
-            delivery = {
-              id: randomUUID(),
-              alertId: alert.id,
-              attemptedAt,
-              status: 'no_matches',
-              matchCount: matches.length,
-            };
-            noMatches += 1;
-          }
-          alert.lastCheckedAt = revisadoHasta(alert, hasta);
-          alert.lastMatchCount = matches.length;
-          alert.consecutiveFailures = 0;
-          delete alert.nextRetryAt;
-          delete alert.lastError;
-          deliveries.unshift(delivery);
-          resultados.set(alert.id, { attemptedAt, matchCount: matches.length, enviada: matches.length > 0 });
-        } catch (alertError) {
-          const errorMessage = (alertError instanceof Error ? alertError.message : String(alertError)).slice(0, 500);
-          const failures = Math.min((alert.consecutiveFailures ?? 0) + 1, 10);
-          const retryAt = nextAlertRetryAt(failures, now);
-          alert.consecutiveFailures = failures;
-          alert.nextRetryAt = retryAt;
-          alert.lastError = errorMessage;
-          alert.lastDeliveryStatus = 'failed';
-          deliveries.unshift({
+  for await (const user of todasLasCuentas()) {
+    if (canary && (user.email ?? '').trim().toLowerCase() !== canary.email) continue;
+    scannedUsers += 1;
+    if (canary) targetFound = true;
+    const alerts = readAlerts(user.user_metadata);
+    const deliveries: RadarDeliveryRecord[] = [];
+    // Quién manda en cada grupo de alertas gemelas. En modo canario no se
+    // agrupa: ahí se prueba UNA alerta concreta por su id, y saltársela porque
+    // tiene una hermana sería contestar sobre otra cosa.
+    const mando = canary ? null : principalesDeAlertas(alerts);
+    const cubiertas = alertasQueCubre(entitledPlanFromMetadata(metadatosDeCuenta(user)), alerts);
+    // Lo que le pasó a cada principal, para copiárselo a sus gemelas después.
+    const resultados = new Map<string, { attemptedAt: string; matchCount: number; enviada: boolean }>();
+    for (const alert of alerts) {
+      if (canary && alert.id !== canary.alertId) continue;
+      if (mando && mando.get(alert.id) !== alert.id) continue;
+      if (mando && !cubiertas.has(alert.id)) continue;
+      if (canary) {
+        targetAlertFound = true;
+        targetAlertActive = alert.active;
+      }
+      if (canary ? !alert.active : !isAlertDue(alert, now)) continue;
+      dueAlerts += 1;
+      const attemptedAt = now.toISOString();
+      let matchCount = 0;
+      try {
+        const matches = await alertMatches(alert, Boolean(canary), hasta);
+        matchCount = matches.length;
+        let delivery: RadarDeliveryRecord;
+        if (matches.length) {
+          if (!user.email) throw new Error('Correo de cuenta no disponible');
+          const result = await sendDigest(
+            user.email,
+            alert,
+            matches,
+            alertDeliveryIdempotencyKey(user.id, alert, matches),
+          );
+          alert.lastSentAt = attemptedAt;
+          alert.lastDeliveryStatus = 'sent';
+          delivery = {
             id: randomUUID(),
             alertId: alert.id,
             attemptedAt,
-            status: 'failed',
-            matchCount,
-            error: errorMessage,
-            retryAt,
-          });
-          failed += 1;
-          errors.push(`${user.id.slice(0, 8)}:${alert.id.slice(0, 8)} ${errorMessage}`);
-        }
-      }
-      // Las gemelas no envían, pero SÍ se ponen al día. Dejarlas intactas las
-      // dejaría vencidas para siempre: cada ciclo volverían a contarse como
-      // pendientes y el informe diría que hay envíos atrasados que nadie va a
-      // hacer. Se anotan con la fecha y el recuento de la que sí salió.
-      if (mando) {
-        for (const alert of alerts) {
-          const jefa = mando.get(alert.id);
-          if (!jefa || jefa === alert.id) continue;
-          const r = resultados.get(jefa);
-          if (!r) continue;
-          alert.lastCheckedAt = revisadoHasta(alert, hasta);
-          alert.lastMatchCount = r.matchCount;
-          if (r.enviada) alert.lastSentAt = r.attemptedAt;
-          alert.lastDeliveryStatus = r.enviada ? 'sent' : 'no_matches';
-          alert.consecutiveFailures = 0;
-          delete alert.nextRetryAt;
-          delete alert.lastError;
-          deliveries.unshift({
+            status: 'sent',
+            matchCount: matches.length,
+            providerMessageId: result && result.providerMessageId
+              ? result.providerMessageId
+              : undefined,
+          };
+          sent += 1;
+        } else {
+          alert.lastDeliveryStatus = 'no_matches';
+          delivery = {
             id: randomUUID(),
             alertId: alert.id,
-            attemptedAt: r.attemptedAt,
-            status: r.enviada ? 'sent' : 'no_matches',
-            matchCount: r.matchCount,
-          });
+            attemptedAt,
+            status: 'no_matches',
+            matchCount: matches.length,
+          };
+          noMatches += 1;
         }
+        alert.lastCheckedAt = revisadoHasta(alert, hasta);
+        alert.lastMatchCount = matches.length;
+        alert.consecutiveFailures = 0;
+        delete alert.nextRetryAt;
+        delete alert.lastError;
+        deliveries.unshift(delivery);
+        resultados.set(alert.id, { attemptedAt, matchCount: matches.length, enviada: matches.length > 0 });
+      } catch (alertError) {
+        const errorMessage = (alertError instanceof Error ? alertError.message : String(alertError)).slice(0, 500);
+        const failures = Math.min((alert.consecutiveFailures ?? 0) + 1, 10);
+        const retryAt = nextAlertRetryAt(failures, now);
+        alert.consecutiveFailures = failures;
+        alert.nextRetryAt = retryAt;
+        alert.lastError = errorMessage;
+        alert.lastDeliveryStatus = 'failed';
+        deliveries.unshift({
+          id: randomUUID(),
+          alertId: alert.id,
+          attemptedAt,
+          status: 'failed',
+          matchCount,
+          error: errorMessage,
+          retryAt,
+        });
+        failed += 1;
+        errors.push(`${user.id.slice(0, 8)}:${alert.id.slice(0, 8)} ${errorMessage}`);
       }
-      if (deliveries.length) {
-        const fallo = await anotarConReintentos(user.id, alerts, deliveries);
-        if (fallo) errors.push(`${user.id.slice(0, 8)} metadata ${fallo.message}`);
-      }
-      if (canary) break;
     }
-    if (canary && targetFound) break;
-    if (data.users.length < 1000) break;
+    // Las gemelas no envían, pero SÍ se ponen al día. Dejarlas intactas las
+    // dejaría vencidas para siempre: cada ciclo volverían a contarse como
+    // pendientes y el informe diría que hay envíos atrasados que nadie va a
+    // hacer. Se anotan con la fecha y el recuento de la que sí salió.
+    if (mando) {
+      for (const alert of alerts) {
+        const jefa = mando.get(alert.id);
+        if (!jefa || jefa === alert.id) continue;
+        const r = resultados.get(jefa);
+        if (!r) continue;
+        alert.lastCheckedAt = revisadoHasta(alert, hasta);
+        alert.lastMatchCount = r.matchCount;
+        if (r.enviada) alert.lastSentAt = r.attemptedAt;
+        alert.lastDeliveryStatus = r.enviada ? 'sent' : 'no_matches';
+        alert.consecutiveFailures = 0;
+        delete alert.nextRetryAt;
+        delete alert.lastError;
+        deliveries.unshift({
+          id: randomUUID(),
+          alertId: alert.id,
+          attemptedAt: r.attemptedAt,
+          status: r.enviada ? 'sent' : 'no_matches',
+          matchCount: r.matchCount,
+        });
+      }
+    }
+    if (deliveries.length) {
+      const fallo = await anotarConReintentos(user.id, alerts, deliveries);
+      if (fallo) errors.push(`${user.id.slice(0, 8)} metadata ${fallo.message}`);
+    }
+    if (canary) break;
   }
 
   if (canary && !targetFound) errors.push('Cuenta canario no encontrada');

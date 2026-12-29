@@ -230,10 +230,11 @@ async function funcionDe(archivo: string, nombre: string, alrededor: Record<stri
   return vm.runInNewContext(`(${nodo.getText(arbol)})`, { ...globalThis, ...alrededor });
 }
 
-test('tu cuenta: la cortesía no enseña una fecha que nadie hace cumplir', async () => {
-  const plan = await funcionDe('cuenta.js', 'comoSeLlamaElPlan', { formatDate: () => '26 de enero' });
+test('tu cuenta: la cortesía dice que es gratis por ahora, y su fecha cuando ya se cobra', async () => {
+  const plan = await funcionDe('cuenta.js', 'comoSeLlamaElPlan', { formatDate: () => '26 de enero', PAGADO: ['wompi', 'wompi_sandbox'] });
   const cortesia = { plan: 'pro', subscriptionSource: 'demo', subscriptionValidUntil: '2027-01-26T15:00:00Z' };
-  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro, gratis por ahora', vigencia: '' });
+  assert.deepEqual({ ...plan({ ...cortesia, subscriptionValidUntil: null }) }, { titulo: 'Radar Pro, gratis por ahora', vigencia: '' });
+  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero' });
   assert.deepEqual({ ...plan({ ...cortesia, subscriptionSource: 'wompi_sandbox' }) },
     { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero · renovación manual' });
   assert.deepEqual({ ...plan({ plan: 'free', subscriptionValidUntil: null }) }, { titulo: 'Explorador', vigencia: '' });

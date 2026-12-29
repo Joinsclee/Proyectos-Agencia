@@ -124,20 +124,16 @@ function renderSubscriptionHistory() {
     <span>${esc(formatDate(latest.at))}${latest.note ? ` · ${esc(latest.note)}` : ''}</span>`;
 }
 
-/**
- * El nombre del plan y hasta cuándo dura.
- *
- * La cortesía guarda una fecha, pero ningún proceso la hace cumplir: enseñarla sería
- * anunciar un corte que no va a pasar.
- */
+/** Lo que se pagó, con dinero real o de prueba. */
+const PAGADO = ['wompi', 'wompi_sandbox'];
+
+/** El nombre del plan y hasta cuándo dura. La fecha solo llega si el plan se acaba ese día. */
 function comoSeLlamaElPlan(cuenta) {
   if (cuenta.plan !== 'pro') return { titulo: 'Explorador', vigencia: '' };
-  if (cuenta.subscriptionSource === 'demo') return { titulo: 'Radar Pro, gratis por ahora', vigencia: '' };
-  return {
-    titulo: 'Radar Pro',
-    vigencia: cuenta.subscriptionValidUntil
-      ? `Activo hasta el ${formatDate(cuenta.subscriptionValidUntil)} · renovación manual` : '',
-  };
+  const { subscriptionSource: origen, subscriptionValidUntil: hasta } = cuenta;
+  if (origen === 'demo' && !hasta) return { titulo: 'Radar Pro, gratis por ahora', vigencia: '' };
+  const comoSeRenueva = PAGADO.includes(origen) ? ' · renovación manual' : '';
+  return { titulo: 'Radar Pro', vigencia: hasta ? `Activo hasta el ${formatDate(hasta)}${comoSeRenueva}` : '' };
 }
 
 function renderAccount() {
@@ -154,13 +150,15 @@ function renderAccount() {
   document.getElementById('account-plan').textContent = account.plan === 'pro' ? 'Radar Pro' : 'Explorador';
   const plan = comoSeLlamaElPlan(account);
   document.getElementById('plan-title').textContent = plan.titulo;
-  const seAcabo = account.subscriptionStatus === 'past_due' && ['wompi', 'wompi_sandbox'].includes(account.subscriptionSource);
-  document.getElementById('plan-link').textContent = seAcabo || account.puedeRenovar ? 'Renovar Radar Pro' : 'Ver planes';
+  // Con fecha se acabó solo; sin ella lo pausó una persona del equipo.
+  const seAcabo = account.subscriptionStatus === 'past_due' && Boolean(account.subscriptionValidUntil);
+  const loPago = PAGADO.includes(account.subscriptionSource);
+  document.getElementById('plan-link').textContent = (seAcabo && loPago) || account.puedeRenovar ? 'Renovar Radar Pro' : 'Ver planes';
   const status = document.getElementById('subscription-status');
   status.textContent = seAcabo ? 'Terminada' : statusLabels[account.subscriptionStatus] || 'Sin suscripción';
   status.className = `status-chip status-${account.subscriptionStatus || 'none'}`;
   document.getElementById('plan-copy').textContent = seAcabo
-    ? 'Se acabaron los 30 días que pagaste. Tus guardados siguen aquí.'
+    ? `${loPago ? 'Se acabaron los 30 días que pagaste.' : 'Se acabó el tiempo de tu Radar Pro.'} Tus guardados siguen aquí.`
     : account.subscriptionStatus === 'past_due'
     ? 'El acceso Pro está pausado hasta regularizar el pago con el equipo comercial.'
     : account.subscriptionStatus === 'canceled'

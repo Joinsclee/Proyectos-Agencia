@@ -9,6 +9,7 @@ import { guardarParametrosGastos } from './parametros-gastos.js';
 import { consumirCupoReportes, estadoCupoReportes, leerCupoReportes, type ResultadoReporte } from './cupo-reportes.js';
 import { consumirConsulta, estadoConsultas, leerConsultas, type Consultas, type ResultadoConsulta } from './asistente.js';
 import { conHito, leerHitos, type Hito } from './bienvenida.js';
+import { todasLasCuentas } from './cuentas.js';
 import { enFila } from './fila-por-cuenta.js';
 import { env } from '../lib/env.js';
 import { createLogger } from '../lib/logger.js';
@@ -30,6 +31,7 @@ import {
   readSubscriptionAudit,
   subscriptionStatusFromMetadata,
   sumarSimulaciones,
+  venceEnSuFecha,
   type RadarAlert,
   type RadarAlertInput,
   type Simulation,
@@ -68,7 +70,9 @@ function publicAccount(user: CuentaCruda) {
     name: typeof metadata.name === 'string' ? metadata.name : undefined,
     plan,
     subscriptionStatus: subscriptionStatusFromMetadata(metadata),
-    subscriptionValidUntil: typeof metadata.subscription_valid_until === 'string'
+    // Mientras la cortesía se regala no vence: enseñar su fecha anunciaría un corte que no va a pasar.
+    subscriptionValidUntil: venceEnSuFecha(metadata.subscription_source)
+      && typeof metadata.subscription_valid_until === 'string'
       && Number.isFinite(Date.parse(metadata.subscription_valid_until))
       ? metadata.subscription_valid_until
       : null,
@@ -299,12 +303,7 @@ export const esCuentaDePrueba = (correo: string | null | undefined): boolean =>
  */
 async function listAllUsers({ incluirPruebas = false } = {}) {
   const users: any[] = [];
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error(error.message);
-    users.push(...data.users);
-    if (data.users.length < 1000) break;
-  }
+  for await (const user of todasLasCuentas()) users.push(user);
   return incluirPruebas ? users : users.filter((u) => !esCuentaDePrueba(u?.email));
 }
 
@@ -604,6 +603,8 @@ export async function updateAdminSubscription(
     metadata.plan = parsed.data.status === 'active' || parsed.data.status === 'trialing' ? 'pro' : 'free';
     metadata.subscription_updated_at = now;
     metadata.subscription_source = 'admin';
+    // La fecha era de lo que tuviera antes: lo que se concede desde el panel dura hasta que se quite.
+    metadata.subscription_valid_until = undefined;
     metadata.subscription_audit = [
       auditEvent,
       ...readSubscriptionAudit(metadata),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { env } from '../lib/env.js';
 import { ciudadParaGuardar } from './ciudades-guardadas.js';
 
 export const PLAN_CATALOG = [
@@ -210,9 +211,17 @@ export function commercialPlanFromMetadata(metadata: Record<string, unknown> | n
   return value === 'suscrito' || value === 'pro' || value === 'premium' ? 'pro' : 'free';
 }
 
-/** ¿Lo pagó la persona, con dinero real o de prueba? Lo pagado es lo único que caduca. */
+/** ¿Lo pagó la persona, con dinero real o de prueba? */
 export const esDePago = (origen: unknown): origen is 'wompi' | 'wompi_sandbox' => (
   origen === 'wompi' || origen === 'wompi_sandbox'
+);
+
+/**
+ * ¿El plan se acaba al llegar su fecha? Lo pagado y lo que concede un administrador, siempre.
+ * La cortesía, cuando ya se cobra: mientras se regala, cualquiera puede volver a pedirla.
+ */
+export const venceEnSuFecha = (origen: unknown): boolean => (
+  esDePago(origen) || origen === 'admin' || (origen === 'demo' && env.RADAR_DEMO_PLAN !== '1')
 );
 
 /** Cuántos días antes de que termine se puede pagar el siguiente. */
@@ -230,8 +239,8 @@ export function subscriptionStatusFromMetadata(
   now = new Date(),
 ): SubscriptionStatus {
   const value = String(metadata?.subscription_status ?? '').toLowerCase();
-  if (['trialing', 'active'].includes(value) && esDePago(metadata?.subscription_source)) {
-    const validUntil = Date.parse(String(metadata.subscription_valid_until ?? ''));
+  if (['trialing', 'active'].includes(value) && venceEnSuFecha(metadata?.subscription_source)) {
+    const validUntil = Date.parse(String(metadata?.subscription_valid_until ?? ''));
     if (Number.isFinite(validUntil) && validUntil <= now.getTime()) return 'past_due';
   }
   if (['none', 'trialing', 'active', 'past_due', 'canceled'].includes(value)) return value as SubscriptionStatus;

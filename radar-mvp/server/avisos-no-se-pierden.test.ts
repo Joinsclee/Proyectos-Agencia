@@ -18,7 +18,7 @@ interface Ficha { zone: string; first_seen_at: string; valorada: boolean }
 
 let motor: { ultima_corrida: string | null; duracion_seg: number | null };
 let fichas: Ficha[];
-let persona: { id: string; email: string; user_metadata: { radar_alerts: RadarAlert[] } };
+let persona: { id: string; email: string; user_metadata: { radar_alerts: RadarAlert[] }; app_metadata?: object };
 let correos: Array<{ html: string }>;
 
 const dentroDe = (fecha: string, filtros: string[]): boolean => filtros.every((filtro) => {
@@ -126,7 +126,7 @@ test('dos avisos iguales quedan revisados hasta la misma hora, y sale un solo co
 test('quien baja al plan gratuito recibe la alerta que cubre su plan, y las demás esperan sin perderse', async () => {
   const otra = (id: string, city: string) => ({ ...avisoRevisado(id, '2026-12-16T10:05:00.000Z'), city });
   const tres = [otra('aviso-1', 'cali'), otra('aviso-2', 'bogota'), otra('aviso-3', 'pasto')];
-  const conPlan = (plan: object) => ({ ...conAvisos(...tres), user_metadata: { radar_alerts: tres, ...plan } });
+  const conPlan = (plan: object) => ({ ...conAvisos(...tres), app_metadata: plan });
 
   persona = conPlan({ subscription_status: 'canceled', plan: 'pro' });
   await runAlertDispatch(new Date('2026-12-23T10:05:00.000Z'));
@@ -139,6 +139,12 @@ test('quien baja al plan gratuito recibe la alerta que cubre su plan, y las dem�
   await runAlertDispatch(new Date('2026-12-23T10:05:00.000Z'));
 
   assert.equal(correos.length, 3, 'con el plan de pago salen todas');
+
+  correos = [];
+  persona = { ...conPlan({}), user_metadata: { radar_alerts: tres, subscription_status: 'active' } as never };
+  await runAlertDispatch(new Date('2026-12-23T10:05:00.000Z'));
+
+  assert.equal(correos.length, 1, 'el plan que alguien se escribe a sí mismo no cuenta');
 });
 
 test('si el motor no ha vuelto a pasar, la revisión no retrocede ni repite', async () => {

@@ -160,8 +160,11 @@ test('mi cuenta: a quien se le acaba lo pagado se le dice, y se le lleva a renov
     ['Terminada', 'Se acabaron los 30 días que pagaste. Tus guardados siguen aquí.', 'Renovar Radar Pro']);
   assert.equal((await plan({ plan: 'pro', subscriptionStatus: 'active', puedeRenovar: true }))[2], 'Renovar Radar Pro');
   assert.equal((await plan({ plan: 'pro', subscriptionStatus: 'active', puedeRenovar: false }))[2], 'Ver planes');
-  // Un pago pendiente que lleva una persona sigue diciendo lo de siempre.
-  assert.equal((await plan({ plan: 'free', subscriptionStatus: 'past_due', subscriptionSource: 'admin' }))[0], 'Pago pendiente');
+  // Lo que se le regaló no lo pagó: se le dice que terminó, sin hablarle de un pago.
+  assert.deepEqual(await plan({ plan: 'free', subscriptionStatus: 'past_due', subscriptionSource: 'admin' }),
+    ['Terminada', 'Se acabó el tiempo de tu Radar Pro. Tus guardados siguen aquí.', 'Ver planes']);
+  // Un pago pendiente que lleva una persona no tiene fecha, y sigue diciendo lo de siempre.
+  assert.equal((await plan({ plan: 'free', subscriptionStatus: 'past_due', subscriptionSource: 'admin', subscriptionValidUntil: null }))[0], 'Pago pendiente');
 });
 
 for (const [cual, { contesta, alCaboDe, renovacion }] of Object.entries(FALLOS)) {
