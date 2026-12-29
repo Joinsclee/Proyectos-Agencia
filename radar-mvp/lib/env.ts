@@ -40,9 +40,6 @@ const EnvSchema = z.object({
   WOMPI_INTEGRITY_SECRET: z.string().regex(/^(test|prod)_integrity_[A-Za-z0-9_-]+$/).optional(),
   WOMPI_EVENTS_SECRET: z.string().regex(/^(test|prod)_events_[A-Za-z0-9_-]+$/).optional(),
 
-  // Fase 3
-  FINCARAIZ_API_KEY: z.string().optional(),
-
   // Activación de demostración del plan de pago.
   //
   // Con esto en '1', pulsar el botón del plan de pago concede el acceso completo

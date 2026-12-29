@@ -244,6 +244,7 @@ function nodos(prompt: string, { urlRadar, credencialOpenAi, tutores }: Instalac
       type: '@n8n/n8n-nodes-langchain.agent',
       typeVersion: 2,
       position: [460, 0],
+      onError: 'continueErrorOutput',
       parameters: {
         promptType: 'define',
         // La pregunta SIEMPRE, y el texto del documento cuando lo haya.

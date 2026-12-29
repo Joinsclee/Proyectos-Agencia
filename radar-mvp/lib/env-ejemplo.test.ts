@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
-/** Las pone el sistema o la plataforma: no se configuran. */
-const DEL_SISTEMA = ['PATH', 'HOME', 'DISPLAY', 'WAYLAND_DISPLAY', 'VERCEL', 'GITHUB_STEP_SUMMARY'];
+/** Las pone el sistema, la plataforma o la imagen de Docker: no se configuran. */
+const DEL_SISTEMA = ['NODE_ENV', 'PATH', 'HOME', 'DISPLAY', 'WAYLAND_DISPLAY', 'VERCEL', 'GITHUB_STEP_SUMMARY'];
 /** Las únicas que pueden traer valor: son el comportamiento por defecto. */
 const CON_VALOR = [
   'DEFAULT_COUNTRY_CODE', 'OPENAI_MODEL', 'RADAR_DEMO_PLAN', 'RADAR_PROXIES_DELANTE', 'REMATES_HEADLESS', 'SCRAPE_LOG_LEVEL',
@@ -25,8 +25,7 @@ function variablesDelCodigo(): string[] {
     .filter((ruta) => /\.(ts|sh)$/.test(ruta) && !ruta.includes('.test.') && !ruta.includes('node_modules'));
   const usadas = archivos.flatMap((ruta) => [...leer(ruta).matchAll(/process\.env(?:\.|\[')([A-Z][A-Z0-9_]+)/g)].map((m) => m[1]!));
   const delEsquema = [...leer('lib/env.ts').matchAll(/^ {2}([A-Z][A-Z0-9_]+): z\./gm)].map((m) => m[1]!);
-  // `FINCARAIZ_API_KEY` sigue en el esquema de `lib/env.ts`, pero nadie la lee.
-  return [...new Set([...usadas, ...delEsquema])].filter((v) => !DEL_SISTEMA.includes(v) && v !== 'FINCARAIZ_API_KEY');
+  return [...new Set([...usadas, ...delEsquema])].filter((v) => !DEL_SISTEMA.includes(v));
 }
 
 const EJEMPLO = leer('.env.example');

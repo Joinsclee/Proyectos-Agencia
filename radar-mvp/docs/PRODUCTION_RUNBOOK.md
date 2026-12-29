@@ -163,6 +163,13 @@ Tras el paso 5, la primera carga de bancos borra lo que se sabe que ya no public
 verse y se quedan, porque son de ciudades que no se leen hasta el final. Los detalles, en
 [`vercel-y-cron-manual.md`](./vercel-y-cron-manual.md).
 
+### Migración del 28/12/2026: ciudades y barrios completos
+
+`20261228000002_ciudades_y_barrios_completos.sql` crea dos consultas de solo lectura con las que
+los filtros ofrecen todas las ciudades y barrios del inventario. No toca datos, tarda un instante
+y se puede aplicar antes o después de desplegar `radar`: sin ella, los filtros salen de una
+muestra, como hasta ahora (82 ciudades de portales en vez de 138).
+
 ### Conceder o retirar el plan Pro a una cuenta
 
 El panel `/admin` es el camino previsto, pero hoy no hay ninguna cuenta

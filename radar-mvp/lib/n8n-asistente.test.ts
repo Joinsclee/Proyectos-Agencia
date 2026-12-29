@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 interface Nodo {
   name: string;
+  onError?: string;
   parameters: { url?: string; options?: { systemMessage?: string; responseCode?: number } };
   credentials?: { openAiApi?: { id: string } };
 }
@@ -94,4 +95,6 @@ test('con un solo tutor se niega: sería un olvido', () => {
 
 test('el fallo responde 500, para que el Radar no lo cobre como una consulta contestada', () => {
   assert.equal(nodo(flujo(), 'Respuesta Error')?.parameters.options?.responseCode, 500);
+  // Sin esto, n8n para el flujo al fallar el agente y a «Respuesta Error» no llega nadie.
+  assert.equal(nodo(flujo(), 'AI Agent')?.onError, 'continueErrorOutput');
 });

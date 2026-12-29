@@ -4,7 +4,6 @@ import { env } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
-import { esHojaDeBanco } from './acceso.js';
 import { metadatosDeCuenta } from './account-metadata.js';
 import { todasLasCuentas } from './cuentas.js';
 import { enFila } from './fila-por-cuenta.js';
@@ -207,8 +206,9 @@ function alertSearchUrl(alert: RadarAlert): string {
 }
 
 function matchImageUrl(match: AlertMatch): string {
-  // La hoja del banco trae la dirección, la matrícula y un teléfono: eso se ve en la ficha, con cuenta.
-  const remote = esHojaDeBanco(match.image_url) ? null : safeHttpUrl(match.image_url);
+  // Nada de nuestro almacén es una foto. La hoja del banco trae la dirección y un teléfono, que se ven
+  // en la ficha, con cuenta; y la tarjeta de un remate no está subida en una instalación nueva.
+  const remote = match.image_url?.includes('/inmuebles-pdf/') ? null : safeHttpUrl(match.image_url);
   if (remote) return remote;
   const fallbackType = ['apartment', 'house', 'commercial', 'office', 'lot', 'farm', 'parking']
     .includes(match.type ?? '') ? match.type : 'unknown';
