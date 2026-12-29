@@ -67,6 +67,20 @@ test('el resumen de alerta escapa contenido y contiene una ruta administrable', 
   assert.ok(Buffer.byteLength(html, 'utf8') < 92_000, `el correo pesa ${Buffer.byteLength(html, 'utf8')} bytes`);
 });
 
+test('el correo nunca lleva la hoja del banco, que tiene la dirección y el teléfono', () => {
+  const alerta = {
+    id: 'alert-1', city: 'bogota', budget: '', type: ['apartment'] as ('apartment')[], frequency: 'weekly' as const, active: true,
+    createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z',
+  };
+  const inmueble = { id: 'p-1', source: 'aval', type: 'apartment', city: 'bogota', zone: 'Chapinero', price: 300_000_000, discount_pct: 25, area_m2: 72 };
+  const hoja = 'https://base.ejemplo.test/storage/v1/object/public/inmuebles-pdf/aval/123.jpg';
+
+  const html = buildAlertDigestHtml(alerta, [{ ...inmueble, image_url: hoja }]);
+
+  assert.ok(!html.includes('inmuebles-pdf'), 'la hoja del banco salió en el correo');
+  assert.match(html, /img\/ph\/apartment\.jpg/);
+});
+
 test('incluye una alternativa de texto útil para clientes sin HTML', () => {
   const text = buildAlertDigestText({
     id: 'alert-1',

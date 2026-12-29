@@ -4,6 +4,7 @@ import { env } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { esHojaDeBanco } from './acceso.js';
 import { enFila } from './fila-por-cuenta.js';
 import {
   alertasQueCubre,
@@ -204,7 +205,8 @@ function alertSearchUrl(alert: RadarAlert): string {
 }
 
 function matchImageUrl(match: AlertMatch): string {
-  const remote = safeHttpUrl(match.image_url);
+  // La hoja del banco trae la dirección, la matrícula y un teléfono: eso se ve en la ficha, con cuenta.
+  const remote = esHojaDeBanco(match.image_url) ? null : safeHttpUrl(match.image_url);
   if (remote) return remote;
   const fallbackType = ['apartment', 'house', 'commercial', 'office', 'lot', 'farm', 'parking']
     .includes(match.type ?? '') ? match.type : 'unknown';
