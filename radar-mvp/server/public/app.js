@@ -4710,10 +4710,12 @@ async function cargarConfig() {
     // El botón de comunidad nace oculto en el HTML y solo se enciende si hay
     // adónde ir. Así el día que cambie de plataforma —o que la comunidad se
     // abra— basta con la variable de entorno, sin desplegar código.
-    const comunidad = $('comunidad-link');
-    if (comunidad && typeof c.comunidadUrl === 'string' && c.comunidadUrl) {
-      comunidad.href = c.comunidadUrl;
-      comunidad.hidden = false;
+    // En el celular la barra no da para otro enlace: allí queda el del pie.
+    if (typeof c.comunidadUrl === 'string' && c.comunidadUrl) {
+      for (const enlace of document.querySelectorAll('[data-comunidad]')) {
+        enlace.href = c.comunidadUrl;
+        enlace.hidden = false;
+      }
     }
     montarMenuDeFormacion(c.formacion || {});
   } catch { /* sin config, la verificación queda apagada */ }

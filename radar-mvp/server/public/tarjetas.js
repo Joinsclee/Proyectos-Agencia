@@ -45,7 +45,7 @@
       area(p) && `${area(p)} m²`,
       habitaciones && (corta ? `${habitaciones} hab` : cuantos(habitaciones, 'habitación', 'habitaciones')),
       banos && cuantos(banos, 'baño', 'baños'),
-    ].filter(Boolean).join(', ');
+    ].filter(Boolean).map((medida) => medida.replace(' ', '\u00a0')).join(', '); // «72» no se separa de «m²»
   }
 
   function iguales(p) {

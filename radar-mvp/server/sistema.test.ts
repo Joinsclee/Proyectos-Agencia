@@ -54,9 +54,15 @@ test('los once tamaños de letra están en rem y son los once', () => {
   }
 });
 
+/** `min(var(--t-15), 17px)`: un tamaño de la lista que casi no crece con la letra del teléfono, donde no hay sitio. */
+const esConTope = (valor: string): boolean => {
+  const [, base, tope] = /^min\(var\(--t-(\d+)\), (\d+)px\)$/.exec(valor) ?? [];
+  return Number(tope) > Number(base) && Number(tope) - Number(base) <= 2;
+};
+
 test('ningún texto usa un tamaño fuera de la lista', () => {
   const malos = fueraDeLaRaiz.filter(({ propiedad, valor, selector }) => (propiedad === 'font-size'
-    ? !/^(var\(--t-\d+\)|inherit)$/.test(valor) && !selector.endsWith(CRECE_CON_LA_PANTALLA)
+    ? !/^(var\(--t-\d+\)|inherit)$/.test(valor) && !esConTope(valor) && !selector.endsWith(CRECE_CON_LA_PANTALLA)
     : propiedad === 'font' && !/var\(--t-\d+\)|^inherit$/.test(valor)));
   assert.deepEqual(seSalen(malos), []);
 });

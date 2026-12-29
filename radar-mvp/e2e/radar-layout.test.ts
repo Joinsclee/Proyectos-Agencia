@@ -51,10 +51,10 @@ async function abrirBuscador(page: import('playwright').Page) {
   await page.waitForFunction(
     () => document.querySelector('button[data-tab="portal"]')?.getAttribute('aria-current') === 'page',
   );
-  await page.waitForFunction(() => /\d[\d.,]*\s+resultados?/.test(document.getElementById('count')?.textContent || ''));
+  await page.waitForFunction(() => /\d[\d.,]*\s+inmuebles?/.test(document.getElementById('count')?.textContent || ''));
 }
 
-test('organiza los filtros en una columna lateral y los oculta donde no aplican', async () => {
+test('pone los filtros encima de los resultados y los oculta donde no aplican', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   // El tutorial de bienvenida tapa la portada en la primera visita; estas pruebas
   // miden la disposición de filtros y resultados, no el tutorial.
@@ -68,8 +68,10 @@ test('organiza los filtros en una columna lateral y los oculta donde no aplican'
   const filtersBox = await page.locator('.controls').boundingBox();
   const resultsBox = await page.locator('#results').boundingBox();
   assert.ok(filtersBox && resultsBox);
-  assert.ok(filtersBox.x < resultsBox.x, 'Los filtros deben quedar a la izquierda de los resultados');
-  assert.ok(filtersBox.width < resultsBox.width, 'El panel lateral no debe competir con la grilla');
+  assert.ok(filtersBox.y + filtersBox.height <= resultsBox.y, 'Los filtros van encima de los resultados');
+  assert.ok(filtersBox.height <= 80, `La barra de filtros mide ${filtersBox.height} px: se partió en dos líneas`);
+  const primera = await page.locator('#grid article.card').first().boundingBox();
+  assert.ok(primera && primera.y < 500, `Los inmuebles empiezan en ${primera?.y} px`);
 
   // Se comprueba con la PORTADA y no con Guardados: esa pestaña solo existe con
   // cuenta desde que la personalización y los favoritos pasaron a exigirla, y lo
@@ -82,7 +84,7 @@ test('organiza los filtros en una columna lateral y los oculta donde no aplican'
   await context.close();
 });
 
-test('mantiene los filtros como panel desplegable en móvil', async () => {
+test('en el celular los filtros se abren en una ventana, y se cierra con Escape', async () => {
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   // El tutorial de bienvenida tapa la portada en la primera visita; estas pruebas
   // miden la disposición de filtros y resultados, no el tutorial.
@@ -99,6 +101,10 @@ test('mantiene los filtros como panel desplegable en móvil', async () => {
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('#filters-panel').isVisible(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#filters-panel').isVisible(), false);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await toggle.evaluate((boton) => boton === document.activeElement), true, 'el teclado vuelve al botón');
 
   await context.close();
 });
@@ -336,27 +342,40 @@ test('una foto que no carga se cambia por un dibujo, y la tarjeta conserva lo qu
     });
     document.querySelector('#home')!.insertAdjacentHTML('beforeend', cercana);
   });
-  /** El porcentaje, la fuente, el aviso de la cuenta… de cada tarjeta, sin la foto. */
-  const encima = () => page.locator('#home .card-img-wrap, #home .rec-img').evaluateAll((marcos) => marcos.map((marco) =>
-    Array.from(marco.children).filter((uno) => !uno.matches('img, .card-ph, .bank-ph, .rec-ph')).map((uno) => uno.textContent!.trim())));
-  const antes = await encima();
-  assert.ok(antes.length > 10 && antes.every((textos) => textos.length > 1), 'las tarjetas ya venían sin nada encima');
+  /** Lo que dice cada tarjeta, sin lo que haya en el hueco de la foto. En las cercanas, lo que va encima de ella. */
+  const loQueDice = () => page.locator('#home article.card:has(img), #home .rec-img').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+    const copia = tarjeta.cloneNode(true) as Element;
+    copia.querySelectorAll('.card-img-wrap, img, .card-ph, .bank-ph, .rec-ph').forEach((uno) => uno.remove());
+    return copia.textContent!.trim();
+  }));
+  const conFoto = await page.locator('#home article.card:has(img), #home .rec-img').count();
+  assert.ok(conFoto > 10, `solo hay ${conFoto} tarjetas con foto`);
+  await page.locator('#home article.card:has(img)').evaluateAll((tarjetas) => tarjetas.forEach((t) => t.setAttribute('data-tenia-foto', '')));
+  const antes = await loQueDice();
+  assert.ok(antes.every((texto) => texto.length > 1), 'las tarjetas ya venían sin nada escrito');
 
   await page.locator('#home .card-img-wrap img, #home .rec-img img').evaluateAll((fotos) => {
     for (const foto of fotos as HTMLImageElement[]) Object.assign(foto, { loading: 'eager', src: '/no-existe.jpg' });
   });
-  await page.waitForFunction(() => !document.querySelector('#home .card-img-wrap img[data-card-source], #home .rec-img img'));
-  assert.deepEqual(await encima(), antes);
+  await page.waitForFunction(() => !document.querySelector('#home article.card img, #home .rec-img img'));
+  const despues = await page.locator('#home [data-tenia-foto], #home .rec-img').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+    const copia = tarjeta.cloneNode(true) as Element;
+    copia.querySelectorAll('.card-img-wrap, .card-ph, .bank-ph, .rec-ph').forEach((uno) => uno.remove());
+    return copia.textContent!.trim();
+  }));
+  assert.deepEqual(despues, antes);
+  const vacios = await page.locator('#home [data-tenia-foto] .card-img-wrap').evaluateAll((marcos) => marcos.filter((marco) => !marco.textContent!.trim() && !marco.querySelector('svg')).length);
+  assert.equal(vacios, 0, 'hay huecos de foto sin dibujo');
   await context.close();
 });
 
 test('una tarjeta sin ciudad no deja un separador suelto detrás del barrio', async () => {
   const { context, page } = await abrirEnComputador();
   const lugar = await page.evaluate(() => {
-    const pintar = window as unknown as { inmuebleCard(p: object, kind: string): string };
+    const { tarjeta } = (window as unknown as { RadarTarjetas: { tarjeta(p: object, kind: string, opciones: object): string } }).RadarTarjetas;
     const marco = document.createElement('div');
-    marco.innerHTML = pintar.inmuebleCard({ id: 'una', source: 'fincaraiz', type: 'casa', price: 300_000_000, zone: 'Laureles', city: null }, 'portal');
-    return marco.querySelector('.card-ubic')!.textContent!.trim();
+    marco.innerHTML = tarjeta({ id: 'una', source: 'fincaraiz', type: 'house', price: 300_000_000, zone: 'laureles', city: null }, 'portal', { href: '/' });
+    return marco.querySelector('.card-ubic > :first-child')!.textContent!.trim();
   });
   assert.equal(lugar, 'Laureles');
   await context.close();
@@ -368,8 +387,8 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
   /** Cuánto se sale por la derecha lo que más se sale, de cada cosa que hay que poder leer. */
   const sobra = (selector: string) => page.evaluate((s) => Math.max(...Array.from(document.querySelectorAll(s)).map((uno) => {
     const texto = document.createRange();
-    texto.selectNodeContents(uno.firstChild!.nodeType === Node.TEXT_NODE ? uno.firstChild! : uno);
-    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .priceblock, body')!.getBoundingClientRect().right);
+    texto.selectNodeContents(uno);
+    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .priceblock, .cookie-btn, body')!.getBoundingClientRect().right);
   })), selector);
   const agrandar = (cuanto: number) => page.evaluate((v) => document.documentElement.style.setProperty('font-size', `${v}%`, 'important'), cuanto);
   const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open .detail'))].map((e) => e.scrollWidth - e.clientWidth)));
@@ -381,7 +400,11 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);
   }
+  // Sin lo que solo oye un lector de pantalla, que no ocupa sitio.
+  await page.evaluate(() => document.querySelectorAll('#home .card-price .sr-only').forEach((uno) => uno.remove()));
   assert.ok(await sobra('#home .card-price') <= 0, 'un precio de Inicio se corta');
+  assert.ok(await sobra('#home .opp-badge') <= 0, 'el «% menos» se sale de su tarjeta');
+  assert.ok(await sobra('.cookie-btn') <= 0, 'un botón del aviso de cookies sale cortado');
 
   await agrandar(130);
   await page.evaluate(() => {
@@ -488,7 +511,7 @@ async function abrirComo(cuenta: Cuenta, width: number) {
   });
   await page.goto(baseUrl, { waitUntil: 'load' });
   await page.locator('#aprende-btn').waitFor();
-  await page.locator(cuenta === 'sin cuenta' ? '#authbar .auth-link.primary' : '#auth-menu-btn').waitFor();
+  await page.locator(cuenta === 'sin cuenta' ? '#authbar .auth-link' : '#authbar a[href="/cuenta"]').waitFor();
   if (cuenta === 'pro') await page.locator('.auth-plan').waitFor({ state: 'attached' });
   await page.evaluate(() => document.fonts.ready);
   return { context, page };
@@ -501,56 +524,50 @@ test('la cabecera cabe en el celular con cada tipo de cuenta', async () => {
       const donde = `${cuenta}, ${width} px`;
       const { ancho, piezas } = await page.evaluate(() => ({
         ancho: document.documentElement.scrollWidth,
-        piezas: Array.from(document.querySelectorAll('.cuenta-marca, .tab-fav, #comunidad-link, #authbar .auth-link, #auth-menu-btn, #aprende-btn'))
+        piezas: Array.from(document.querySelectorAll('.cuenta-marca, .tab-fav, #comunidad-link, #authbar a, #aprende-btn'))
           .filter((pieza) => pieza.getClientRects().length)
           .map((pieza) => {
             const caja = pieza.getBoundingClientRect();
-            // Lo que ocupa su contenido de verdad, quepa o no en la caja.
-            const contenido = document.createRange();
-            contenido.selectNodeContents(pieza);
-            const dentro = contenido.getBoundingClientRect();
             return {
               nombre: pieza.getAttribute('aria-label') || pieza.textContent!.trim(),
               x: caja.left, y: caja.top, x2: caja.right, y2: caja.bottom,
-              margen: Math.min(dentro.left - caja.left, caja.right - dentro.right),
+              // Lo que ocupa su contenido de verdad, quepa o no en la caja.
+              sobra: pieza.scrollWidth - pieza.clientWidth,
             };
           }),
       }));
       const pieza = (nombre: string) => piezas.find((p) => p.nombre.startsWith(nombre));
 
       assert.equal(ancho, width, `${donde}: la página mide ${ancho}`);
+      const [marca, aprende] = [pieza('Radar CRECE'), pieza('Aprende con')];
+      assert.ok(marca && aprende && pieza(cuenta === 'sin cuenta' ? 'Ingresar' : 'Tu cuenta'), `${donde}: faltan piezas`);
       for (const p of piezas) {
         assert.ok(p.x >= 0 && p.x2 <= width, `${donde}: «${p.nombre}» se sale (${p.x} a ${p.x2})`);
-        assert.ok(p.margen >= 0, `${donde}: «${p.nombre}» sale cortado`);
+        assert.ok(p.sobra <= 1, `${donde}: «${p.nombre}» sale cortado`);
+        assert.ok(p.y < marca.y2 && marca.y < p.y2, `${donde}: «${p.nombre}» se cayó de la línea de la marca`);
+        assert.ok(p.x2 - p.x >= 44 && p.y2 - p.y >= 44, `${donde}: «${p.nombre}» mide ${p.x2 - p.x}×${p.y2 - p.y}, menos que un dedo`);
         for (const otra of piezas) {
           if (otra === p) continue;
           const sePisan = p.x < otra.x2 && otra.x < p.x2 && p.y < otra.y2 && otra.y < p.y2;
           assert.ok(!sePisan, `${donde}: «${p.nombre}» pisa «${otra.nombre}»`);
         }
       }
-
-      const [aprende, marca] = [pieza('Aprende con'), pieza('Radar CRECE')];
-      assert.ok(aprende && marca);
-      for (const p of piezas.filter((x) => x !== aprende && x.nombre !== 'Comunidad')) {
-        assert.ok(aprende.y >= p.y2, `${donde}: «Aprende con Andrés Giraldo» comparte línea con «${p.nombre}»`);
-        assert.ok(p.y < marca.y2, `${donde}: «${p.nombre}» se cayó de la línea de la marca`);
-      }
-      if (cuenta === 'sin cuenta') {
-        assert.ok(pieza('Ingresar')!.margen >= 12, `${donde}: «Ingresar» va pegado a su borde`);
-      } else {
-        assert.equal(await page.locator('#c-guardados').innerText(), '12');
-        const corazon = await page.locator('.tab-fav .ic').boundingBox();
+      const logo = await page.locator('.marca-radar').boundingBox();
+      assert.ok(!logo || logo.width >= 26, `${donde}: el logo se encogió a ${logo?.width} px`);
+      if (cuenta !== 'sin cuenta') {
+        assert.equal(await page.locator('#c-guardados').textContent(), '12');
+        const corazon = await page.locator('.tab-fav .corazon').boundingBox();
         assert.ok(corazon && corazon.width >= 16, `${donde}: el corazón mide ${corazon?.width} px`);
       }
 
-      // Cada menú cuelga de su botón: con el botón en el lado equivocado, se sale.
-      for (const [boton, menu] of [['#auth-menu-btn', '#auth-menu'], ['#aprende-btn', '#aprende-menu']]) {
-        if (!(await page.locator(boton).count())) continue;
-        await page.locator(boton).click();
-        const caja = await page.locator(menu).boundingBox();
-        assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= width, `${donde}: ${menu} va de ${caja?.x} a ${caja && caja.x + caja.width}`);
-        await page.keyboard.press('Escape');
-      }
+      assert.equal(await page.locator('.pie [data-comunidad]').isVisible(), true, `${donde}: no hay por dónde ir a la comunidad`);
+
+      // El menú cuelga de su botón: con el botón en el lado equivocado, se sale.
+      await page.locator('#aprende-btn').click();
+      const caja = await page.locator('#aprende-menu').boundingBox();
+      assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= width, `${donde}: el menú va de ${caja?.x} a ${caja && caja.x + caja.width}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#aprende-menu').isVisible(), false);
       await context.close();
     }
   }

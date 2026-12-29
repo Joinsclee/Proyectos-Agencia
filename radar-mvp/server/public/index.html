@@ -116,7 +116,7 @@
         <div class="nav-right" id="nav-right">
           <span id="consumo-slot"></span>
           <!-- Nace oculto: lo enciende `/api/config` cuando hay a dónde ir. -->
-          <a class="cuenta-enlace" id="comunidad-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
+          <a class="cuenta-enlace solo-computador" id="comunidad-link" data-comunidad href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
           <button class="tab-btn tab-fav" data-tab="guardados" type="button" aria-label="Guardados" hidden>
             <svg class="corazon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.600 4.200 12.900a5.100 5.100 0 0 1 7.200-7.200l.6.6.6-.6a5.100 5.100 0 0 1 7.200 7.200L12 20.600Z"/></svg>
             <span>Guardados <span id="c-guardados">0</span></span>
@@ -313,6 +313,7 @@
           <p class="pie-enlaces"><a class="enlace" href="/planes">Planes</a>
             <a class="enlace" href="/terminos">Términos de uso y política de datos</a>
             <a class="enlace" href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a>
+            <a class="enlace" data-comunidad href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
             <a class="enlace" id="ayuda-pie" hidden>Ayuda</a></p>
         </div>
       </div>

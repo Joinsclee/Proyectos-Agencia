@@ -186,8 +186,9 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 
 .regla-grande { position: relative; }
 .regla-grande svg { display: block; width: 100%; max-width: none; overflow: visible; touch-action: pan-y; }
-.regla-grande text { fill: currentColor; font-size: var(--t-15); }
-.regla-grande .regla-nombre { font-size: var(--t-17); font-weight: 600; }
+/* Sus letras van colocadas al píxel dentro del dibujo: más grandes se pisarían. Lo que dice está escrito al lado. */
+.regla-grande text { fill: currentColor; font-size: min(var(--t-15), 17px); }
+.regla-grande .regla-nombre { font-size: min(var(--t-17), 19px); font-weight: 600; }
 .regla-grande .regla-dato { fill: var(--claro); }
 .regla-eje, .regla-corte { stroke: var(--raya-regla); stroke-width: 1; }
 .regla-media { stroke: var(--blanco); stroke-width: 2; }
@@ -199,8 +200,8 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 .regla-parecido.es-senalado { fill: var(--blanco); }
 .regla-barrido { stroke: var(--dorado); stroke-width: 1.5; opacity: 0; }
 .regla-cota path { fill: none; stroke: var(--dorado); stroke-width: 1.5; }
-.regla-grande .regla-cota text { fill: var(--dorado); font-size: var(--t-22); font-weight: 600; letter-spacing: -0.01em; }
-.regla-grande.es-angosta .regla-cota text { font-size: var(--t-17); }
+.regla-grande .regla-cota text { fill: var(--dorado); font-size: min(var(--t-22), 24px); font-weight: 600; letter-spacing: -0.01em; }
+.regla-grande.es-angosta .regla-cota text { font-size: min(var(--t-17), 19px); }
 .regla-aviso {
   position: absolute; z-index: 5; padding: 7px 11px; border-radius: var(--r-chico); background: var(--blanco); color: var(--tinta);
   font-size: var(--t-15); line-height: 1.3; white-space: nowrap; pointer-events: none; transform: translate(-50%, -100%); box-shadow: var(--sombra);
@@ -215,7 +216,7 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 .card-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
 .card.es-fuerte .card-img-wrap::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--dorado); border-radius: inherit; }
 .card-valor { margin-top: 15px; font-size: var(--t-15); }
-.card-cifras { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 3px 0 11px; }
+.card-cifras { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 3px 0 11px; }
 .card-price { font-size: var(--t-17); line-height: 1.2; white-space: nowrap; }
 .card-price b { font-size: var(--t-30); font-weight: 600; letter-spacing: -0.01em; }
 .opp-badge { font-size: var(--t-19); white-space: nowrap; }
@@ -408,19 +409,22 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
   .solo-celular { display: block; }
   .boton-chico { min-height: 44px; }
 
+  /* Las dos barras no crecen con la letra del teléfono: no hay a dónde. Lo que se lee, sí. */
   .cuenta-inner { gap: 12px; height: 56px; }
   .nav-right, .authbar { gap: 12px; }
-  .cuenta-marca { gap: 7px; min-height: 44px; }
-  .marca-radar { width: 27px; }
-  .marca-nombre { font-size: var(--t-17); }
-  .sello-beta { margin: 0 0 0 -3px; }
-  .cuenta-enlace, .tab-fav { font-size: var(--t-15); }
+  .cuenta-marca { display: grid; grid-template-columns: 27px auto; align-content: center; gap: 3px 7px; min-height: 44px; }
+  .marca-radar { grid-row: 1 / 3; width: 27px; }
+  .marca-nombre { font-size: min(var(--t-17), 18px); }
+  .sello-beta { margin: 0; font-size: min(var(--t-13), 14px); }
+  .cuenta-enlace, .tab-fav { font-size: min(var(--t-15), 16px); }
   .cuenta-enlace.es-icono, .tab-fav { justify-content: center; min-width: 44px; }
   .es-icono > span:not(.auth-plan), .tab-fav > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .cuenta-enlace.es-icono .icono, .tab-fav .icono { width: 23px; height: 23px; }
   .es-icono .auth-plan { display: none; }
-  .aprende-btn, .aprende-marca { padding-left: 12px; gap: 3px; }
+  .aprende-btn, .aprende-marca { padding-left: 12px; gap: 3px; font-size: min(var(--t-13), 14px); }
   .marca-ag { width: 98px; }
+  /* El corazón y la persona ya traen su aire: miden 44 y se ven 23. */
+  body:not(.sin-cuenta) :is(.nav-right, .authbar) { gap: 2px; }
 
   .tabs-bar {
     position: fixed; z-index: 100; inset: auto 0 0; padding-bottom: env(safe-area-inset-bottom); border-top-color: var(--linea);
@@ -429,7 +433,7 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
   .tabs-inner { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0; width: 100%; }
   .tabs-group { display: contents; }
   .tabs-inner button {
-    flex-direction: column; justify-content: flex-start; gap: 3px; height: 64px; padding: 7px 2px 0; color: var(--gris); font-size: var(--t-13);
+    flex-direction: column; justify-content: flex-start; gap: 3px; height: 64px; padding: 7px 2px 0; color: var(--gris); font-size: min(var(--t-13), 14px);
     line-height: 1.05; text-align: center; white-space: normal;
   }
   .tabs-inner button:hover { color: var(--gris); }
@@ -484,9 +488,17 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
 }
 @media (max-width: 374px) {
   .cuenta-inner { gap: 8px; }
-  .marca-nombre { font-size: var(--t-15); }
-  .sello-beta { display: none; }
+  .marca-nombre { font-size: min(var(--t-15), 16px); }
   .aprende-btn, .aprende-marca { padding-left: 8px; }
+  /* Con cuenta hay dos iconos más: el nombre ya dice de quién es la página. */
+  body:not(.sin-cuenta) .marca-radar { display: none; }
+  body:not(.sin-cuenta) .cuenta-marca { grid-template-columns: auto; }
+}
+@media (max-width: 340px) {
+  .marca-radar { display: none; }
+  .cuenta-marca { grid-template-columns: auto; }
+  .cuenta-inner { gap: 2px; }
+  .marca-ag { width: 80px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

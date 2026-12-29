@@ -80,7 +80,7 @@
 .mueve-zonas .es-activa { background: var(--verde); }
 .mueve-zonas .es-activa.es-caro { background: var(--ladrillo); }
 .mueve-zonas .estrellas { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); }
-.mueve-zonas span:not(.estrellas) { position: absolute; top: 46px; right: 0; color: var(--gris); font-size: var(--t-15); white-space: nowrap; transform: translateX(50%); }
+.mueve-zonas span:not(.estrellas) { position: absolute; top: 46px; right: 0; color: var(--gris); font-size: min(var(--t-15), 17px); white-space: nowrap; transform: translateX(50%); }
 .mueve input { position: relative; display: block; width: 100%; height: 44px; margin: 0; appearance: none; background: none; cursor: grab; }
 .mueve input:active { cursor: grabbing; }
 .mueve input::-webkit-slider-runnable-track { height: 32px; background: none; }

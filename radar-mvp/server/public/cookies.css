@@ -92,6 +92,8 @@
   .cookie-texto > strong, .cookie-largo {
     position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .cookie-botones { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
+  /* En una fila con la letra normal; con la letra grande pasan a la siguiente en vez de cortarse. */
+  .cookie-botones { flex-wrap: wrap; gap: 7px; }
+  .cookie-botones .cookie-btn:not(.es-texto) { flex: 1 1 6.5em; }
   .cookie-botones .cookie-btn { padding: 0 6px; line-height: 1.15; white-space: normal; }
 }
