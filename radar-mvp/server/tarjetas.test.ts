@@ -31,11 +31,11 @@ const dice = (html: string): string => textoDe(html).replace(/\s+/g, ' ').trim()
 test('la tarjeta dice la valoración, el precio, la diferencia y contra qué se compara', () => {
   const html = tarjeta(APTO, 'portal', opciones());
   const texto = dice(html);
-  for (const parte of ['Oportunidad Fuerte', '$470 millones', '53% menos', 'Precio medio en su sector: $1.004,3 millones', 'Apartamento, 62 m², 2 hab, 1 baño', 'Laureles, Medellín', 'FincaRaíz']) {
-    assert.ok(texto.includes(parte) || /Precio medio/.test(parte), `falta «${parte}» en: ${texto}`);
+  for (const parte of ['Oportunidad Fuerte', '$470 millones', '53% menos', 'Apartamento, 62 m², 2 hab, 1 baño', 'Laureles, Medellín', 'FincaRaíz']) {
+    assert.ok(texto.includes(parte), `falta «${parte}» en: ${texto}`);
   }
   assert.match(html, /<article class="card es-fuerte" data-ficha="portal:7"/);
-  assert.match(texto, /Precio medio en su sector: \$1\.\d{3} millones/);
+  assert.match(texto, /Precio medio de su sector: \$1\.\d{3} millones/);
 });
 
 test('un solo enlace para el teclado, a la dirección de la ficha', () => {
@@ -79,6 +79,21 @@ test('un remate dice cuánto falta, desde cuánto se ofrece y si se remata solo 
   const texto = dice(filaDeRemate({ ...REMATE, cuota_parte: 50 }, opciones()));
   for (const parte of ['36 días', '$560 millones', '70% del avalúo de $800 millones', '12.000 m²', '2 de febrero', 'Solo se remata el 50% del bien']) {
     assert.ok(texto.includes(parte), `falta «${parte}» en: ${texto}`);
+  }
+});
+
+test('la postura se destaca solo cuando ya bajó del 70% del avalúo', () => {
+  const con = (minimum_bid: number, minimum_bid_pct: number | null = null) => filaDeRemate({ ...REMATE, minimum_bid, minimum_bid_pct }, opciones());
+  assert.doesNotMatch(con(560_000_000), /es-baja/);
+  assert.doesNotMatch(con(560_000_000, 69.98), /es-baja/, 'el redondeo del juzgado no es una rebaja');
+  assert.match(con(320_000_000), /<b class="es-baja">40% del avalúo<\/b> de \$800 millones/);
+});
+
+test('la fila dice el precio medio con su nombre, y calla si no hay comparación', () => {
+  assert.match(dice(fila(APTO, 'portal', opciones())), /Precio medio de su sector: \$1\.\d{3}/);
+  assert.match(fila({ ...APTO, discount_pct: -12, crece_tier: null }, 'portal', opciones()), /fila-medio es-mas/);
+  for (const html of [fila({ ...APTO, crece_tier: null, discount_pct: null }, 'portal', opciones()), fila(REMATE, 'remate', opciones())]) {
+    assert.doesNotMatch(html, /fila-medio/);
   }
 });
 

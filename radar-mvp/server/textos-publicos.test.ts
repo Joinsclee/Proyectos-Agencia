@@ -260,7 +260,7 @@ test('una lista vacía por los filtros dice que son los filtros, y sin filtros n
   for (const remates of [12, undefined]) {
     const { titulo, detalle } = aviso({ seccion: 'remates', alReves: [], conFiltros: true, remates });
     assert.equal(titulo, 'Ningún inmueble cumple todo eso');
-    assert.match(detalle, /Los filtros que pusiste siguen puestos/);
+    assert.match(detalle, /Quita alguno de estos filtros/);
   }
   const sinFiltros = aviso({ seccion: 'portal', alReves: [], conFiltros: false, remates: 0 });
   assert.equal(sinFiltros.titulo, 'Sin resultados');

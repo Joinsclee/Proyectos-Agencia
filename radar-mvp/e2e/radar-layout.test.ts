@@ -393,9 +393,9 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
   const agrandar = (cuanto: number) => page.evaluate((v) => document.documentElement.style.setProperty('font-size', `${v}%`, 'important'), cuanto);
   const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open .detail'))].map((e) => e.scrollWidth - e.clientWidth)));
 
-  for (const ruta of ['/planes', '/']) {
+  for (const ruta of ['/planes', '/?tab=bancos', '/?tab=remates', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
-    await page.locator(ruta === '/' ? '#home article.card .card-open' : '.plan-card').first().waitFor();
+    await page.locator(ruta === '/' ? '#home article.card .card-open' : ruta === '/planes' ? '.plan-card' : '#grid article.card').first().waitFor();
     await page.evaluate(() => document.fonts.ready); // la letra de reserva es más ancha
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);

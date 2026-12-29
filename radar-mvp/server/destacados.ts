@@ -745,7 +745,7 @@ export function bloqueDeFuente(
     },
     banco: {
       id: 'bancos',
-      titulo: 'Lo mejor de la semana en cartera de bancos',
+      titulo: 'Lo mejor de la semana en inmuebles de banco',
       icono: 'bank',
       // Fuera «aquí manda la diferencia relativa, no la rebaja bruta»: explicaba
       // cómo ordenamos por dentro, no qué está mirando quien lee. Y de paso

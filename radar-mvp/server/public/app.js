@@ -1229,22 +1229,51 @@ const filtrosPuestos = () => Object.entries(readFilters()).filter(([key, value])
 function updateFilterCount() {
   const badge = $('filter-count');
   if (!badge) return;
-  const active = filtrosPuestos();
-  badge.textContent = String(active);
-  badge.hidden = active === 0;
-  $('clear').hidden = active === 0;
+  // El número dice cuántos hay dentro de la ventana: los de la barra ya se ven.
+  const precioEnLaBarra = Boolean(document.querySelector('#filtros-barra #precio-rapido'));
+  const dentro = [...document.querySelectorAll('#filtros-campos .f')].filter((f) => (
+    [...f.querySelectorAll('[id^="f-"]')].some((el) => el.value && !(precioEnLaBarra && /^f-(price|bid)/.test(el.id))))).length;
+  badge.textContent = String(dentro);
+  badge.hidden = dentro === 0;
+  $('clear').hidden = filtrosPuestos() === 0;
   document.querySelectorAll('#filters .f').forEach((f) => {
     f.classList.toggle('es-puesto', [...f.querySelectorAll('[id^="f-"]')].some((el) => el.value));
   });
   ponerPrecioRapido();
 }
+/** Un botón por cada filtro puesto. Con la lista vacía, quitar uno es lo que la llena. */
+function filtrosParaQuitar() {
+  const sinNota = (texto) => texto.replace(/ \(.*\)$/, '');
+  const leer = (el) => {
+    const valor = el.tagName === 'SELECT' ? sinNota(el.selectedOptions[0].textContent) : el.value;
+    const lado = el.id.endsWith('Max') ? 'hasta ' : el.tagName === 'INPUT' || el.id === 'f-stratumMin' ? 'desde ' : '';
+    return lado + (/^f-(price|bid)/.test(el.id) ? enMillones(valor) : valor);
+  };
+  const botones = [...document.querySelectorAll('#filters .f[data-turno]')].map((f) => {
+    const puestos = [...f.querySelectorAll('[id^="f-"]')].filter((el) => el.value);
+    if (!puestos.length) return '';
+    const texto = esc(`${sinNota(f.querySelector('label').textContent)}: ${puestos.map(leer).join(' ')}`);
+    return `<button class="boton boton-linea boton-chico" type="button" data-quita-filtro="${puestos.map((el) => el.id).join(' ')}" `
+      + `aria-label="Quitar ${texto}">${texto}${icono('cerrar')}</button>`;
+  }).filter(Boolean);
+  const todos = '<button class="enlace" type="button" data-quitar-filtros>Quitar todos</button>';
+  return botones.join('') + (botones.length > 1 ? todos : '');
+}
+document.addEventListener('click', (e) => {
+  const boton = e.target.closest?.('[data-quita-filtro]');
+  if (!boton) return;
+  ponerFiltros(new Map(boton.dataset.quitaFiltro.split(' ').map((id) => [id, ''])));
+  $('results').focus({ preventScroll: true });
+  load(1);
+});
+
 function setResultText(text) { $('count').textContent = text; }
 
 /** Qué dice arriba cada listado. */
 const CABECERAS = {
   portal: ['Portales', 'Avisos publicados por inmobiliarias y propietarios.'],
   bancos: ['Inmuebles de banco', 'Los bancos los recibieron de clientes que no pudieron pagar su crédito, y ahora los venden.'],
-  remates: ['Remates judiciales', 'Subastas ante un juez. La postura mínima la fija el juzgado, y participar exige consignar una caución antes de la audiencia.'],
+  remates: ['Remates judiciales', 'Subastas ante un juez. La postura mínima, lo menos que puedes ofrecer, la fija el juzgado. Para participar se consigna antes un depósito, la caución.'],
   todas: ['Resultados en todas las fuentes', 'Portales, inmuebles de banco y remates judiciales en una sola lista.'],
   guardados: ['Guardados', 'Los inmuebles que guardaste. Los tienes en cualquier dispositivo con tu cuenta.'],
 };
@@ -1363,7 +1392,7 @@ function repartirFiltros() {
     .sort((a, b) => a.dataset.turno - b.dataset.turno)
     .forEach((f) => (CABE_EN_LA_BARRA[f.dataset.barra]?.matches ? barra : ventana).append(f));
 }
-CABE_EN_LA_BARRA.forEach((q) => q.addEventListener('change', repartirFiltros));
+CABE_EN_LA_BARRA.forEach((q) => q.addEventListener('change', () => { repartirFiltros(); updateFilterCount(); }));
 
 /** Un campo. `barra`: desde qué ancho de `CABE_EN_LA_BARRA` sale en la barra; sin él, siempre en la ventana. */
 const campo = ({ id = '', barra = '', clase = '', oculto = false }, contenido) => (
@@ -1371,7 +1400,7 @@ const campo = ({ id = '', barra = '', clase = '', oculto = false }, contenido) =
 
 function htmlDeFiltros(tab) {
   const remates = tab === 'remates';
-  const deDinero = remates ? ['bid', 'Postura', 'Ej. 80', 'Ej. 300'] : ['price', 'Precio', 'Ej. 200', 'Ej. 500'];
+  const deDinero = remates ? ['bid', 'Postura'] : ['price', 'Precio'];
   const opcionesTier = TABLA_CRECE.map((t) => (
     `<option value="${t.tier}">${`${estrellasEnTexto(t)} ${esc(t.lectura)}`.trim()}</option>`)).join('');
   const campos = [
@@ -1384,8 +1413,8 @@ function htmlDeFiltros(tab) {
     tab === 'bancos' && fLista('bank', 'Banco', 'bancos', 'Todos los bancos', 2),
     remates && fLista('bank', 'Demandante (banco)', 'demandantes', 'Todos los demandantes', 2),
     tab === 'portal' && fLista('zone', 'Barrio', 'barrios', 'Todos los barrios'),
-    fRange(deDinero[0], `${deDinero[1]} (millones)`, deDinero[2], deDinero[3]),
-    !remates && fRange('area', 'Área (m²)', 'Desde', 'Hasta'),
+    fRange(deDinero[0], `${deDinero[1]} (millones)`),
+    !remates && fRange('area', 'Área (m²)'),
     !remates && campo({}, `<label for="f-bedroomsMin">Habitaciones</label><select id="f-bedroomsMin"><option value="">Cualquier número</option>`
       + `<option value="1">1 o más</option><option value="2">2 o más</option><option value="3">3 o más</option><option value="4">4 o más</option></select>`),
     tab === 'portal' && fStratum(),
@@ -1400,7 +1429,7 @@ function htmlDeFiltros(tab) {
  * ventana con su desde y su hasta, y enseña lo que ese tenga.
  */
 const TOPES_MILLONES = [150, 200, 300, 500, 800, 1200];
-const enMillones = (n) => `$${Number(n).toLocaleString('es-CO')} millones`;
+const enMillones = (n) => `$${Number(n).toLocaleString('es-CO')} ${Number(n) === 1 ? 'millón' : 'millones'}`;
 const fPrecioRapido = (que) => campo({ barra: 1, clase: 'f-rapido' }, `<label for="precio-rapido">${que}</label><select id="precio-rapido"></select>`);
 const campoDelTope = () => $('f-priceMax') ?? $('f-bidMax');
 function ponerPrecioRapido() {
@@ -1425,10 +1454,10 @@ $('filters').addEventListener('change', (e) => {
 function fLista(key, label, lista, todas, barra) {
   return campo({ barra }, `<label for="f-${key}">${label}</label><select id="f-${key}" data-lista="${lista}" data-todas="${todas}"></select>`);
 }
-function fRange(key, label, ph1, ph2) {
+function fRange(key, label) {
   return campo({}, `<label for="f-${key}Min">${label}</label><div class="f-range">
-    <input type="number" inputmode="numeric" id="f-${key}Min" min="0" placeholder="${ph1}" aria-label="${esc(label)}, desde">
-    <input type="number" inputmode="numeric" id="f-${key}Max" min="0" placeholder="${ph2}" aria-label="${esc(label)}, hasta"></div>`);
+    <input type="number" inputmode="numeric" id="f-${key}Min" min="0" placeholder="Desde" aria-label="${esc(label)}, desde">
+    <input type="number" inputmode="numeric" id="f-${key}Max" min="0" placeholder="Hasta" aria-label="${esc(label)}, hasta"></div>`);
 }
 function fStratum() {
   const opts = [1, 2, 3, 4, 5, 6].map((v) => `<option value="${v}">${v}</option>`).join('');
@@ -2169,8 +2198,8 @@ const enlaceDeSeccion = (tab) => `/?${busquedaComoQuery(tab, 1, {})}`;
 /** Lo que va en cada bloque de Inicio, además de sus fichas. `caben`: dos filas justas de tarjetas. */
 const BLOQUES_DE_INICIO = {
   portal: { vista: 'fotos', enlace: 'Ver todos en Portales', caben: 8 },
-  bancos: { vista: 'lista', enlace: 'Ver todos los de banco' },
-  remates: { vista: 'dias', enlace: 'Ver todos los remates' },
+  bancos: { vista: 'lista', enlace: 'Ver todos los de banco', caben: 6 },
+  remates: { vista: 'dias', enlace: 'Ver todos los remates', caben: 5 },
 };
 
 /** Pinta las primeras y deja un botón para las demás. Volver a plegar quita justo las que añadió. */
@@ -2376,7 +2405,7 @@ function avisoDeListaVacia({ seccion, alReves, conFiltros, remates }) {
   }
   return {
     titulo: conFiltros ? 'Ningún inmueble cumple todo eso' : 'Sin resultados',
-    detalle: conFiltros ? 'Prueba con otra ciudad o un precio más alto. Los filtros que pusiste siguen puestos.' : 'Ahora mismo no hay inmuebles en esta sección.',
+    detalle: conFiltros ? 'Quita alguno de estos filtros para ver más.' : 'Ahora mismo no hay inmuebles en esta sección.',
     accion: '',
   };
 }
@@ -2386,6 +2415,7 @@ function pintarVacio(vacio) {
   const caja = $('empty');
   if (!caja) return;
   caja.hidden = !vacio;
+  document.querySelector('.resultados').classList.toggle('es-vacio', Boolean(vacio));
   const enRemates = state.tab === 'remates';
   if (!vacio) { if (enRemates) $('listado-pie').innerHTML = RadarPiezas.NOTA_DE_REMATES; return; }
   const aviso = avisoDeListaVacia({
@@ -2394,7 +2424,7 @@ function pintarVacio(vacio) {
     conFiltros: filtrosPuestos() > 0,
     remates: STATS?.remates,
   });
-  caja.innerHTML = emptyState(aviso.titulo, aviso.detalle, aviso.accion);
+  caja.innerHTML = emptyState(aviso.titulo, aviso.detalle, aviso.accion || filtrosParaQuitar());
   const sinRemates = enRemates && aviso.accion !== '';
   // Sin un solo remate en el país, filtrar no lleva a ninguna parte.
   document.querySelector('.controls').hidden = sinRemates;
@@ -2477,12 +2507,12 @@ function renderAvisoBloqueo(plan, bloqueo, cupo, caja = $('aviso-bloqueo')) {
   if (enInicio && !sinCupo) return;
 
   const n = bloqueo.bloqueadas;
+  const quedan = cupo?.restantes ?? 0;
   const fichas = n === 1 ? '1 ficha de inmueble' : `${n} fichas de inmuebles`;
   const titulo = sinCupo ? `Se te acabó el cupo del mes con ${fichas} todavía ${n === 1 ? 'cerrada' : 'cerradas'}`
-    : `Te quedan ${cupo?.restantes ?? 0} de ${cupo?.limite ?? CUPO_FREE_MENSUAL} oportunidades este mes`;
+    : `Puedes abrir ${quedan === 1 ? '1 inmueble más' : `${quedan} inmuebles más`} este mes`;
   const texto = sinCupo ? 'Son las de mayor descuento de esta búsqueda. Con el plan completo no hay límite.'
-    : n === 1 ? `${fichas} de esta búsqueda sigue cerrada. Úsala en la que más te interese.`
-      : `${fichas} de esta búsqueda siguen cerradas. Úsalas en las que más te interesen.`;
+    : 'Cada uno te muestra la dirección, el contacto y el aviso original.';
   caja.innerHTML = enInicio ? RadarPiezas.pieza({ titulo: 'Se te acabó el cupo del mes', texto, boton: 'Ver el plan completo', href: '/planes' })
     : tiraDeAviso(titulo, texto, 'Ver el plan completo', '/planes', sinCupo ? '' : ' es-saldo');
 }

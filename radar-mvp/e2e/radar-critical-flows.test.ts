@@ -589,6 +589,28 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
+  test('una búsqueda sin resultados ofrece quitar cada filtro, y quitar uno vuelve a buscar', async () => {
+    const { context, page } = await openIsolatedPage();
+    try {
+      await page.setViewportSize({ width: 1440, height: 789 });
+      await page.goto(`${baseUrl}/?tab=portal&city=medellin&priceMax=1`, { waitUntil: 'domcontentloaded' });
+      const vacio = page.locator('#empty');
+      await vacio.getByText('Ningún inmueble cumple todo eso').waitFor({ timeout: 30_000 });
+      assert.deepEqual(await vacio.locator('[data-quita-filtro]').allTextContents(), ['Ciudad: Medellín', 'Precio: hasta $1 millón']);
+      assert.equal(await page.locator('#filter-count').isVisible(), false, 'los dos filtros ya se ven en la barra');
+
+      await vacio.locator('[data-quita-filtro="f-priceMax"]').click();
+      await waitForResults(page);
+      assert.equal(await vacio.isVisible(), false);
+      assert.match(page.url(), /city=medellin/);
+      assert.doesNotMatch(page.url(), /priceMax/);
+      assert.equal(await page.locator('#precio-rapido').inputValue(), '');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'results', 'el foco no se pierde con el botón que ya no está');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('Atrás devuelve la búsqueda de antes, sin la ciudad elegida en otra sección', async () => {
     const { context, page, assertClean } = await openIsolatedPage();
     try {

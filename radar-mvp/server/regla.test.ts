@@ -57,9 +57,9 @@ test('sin comparación se dice cuál de las tres cosas pasó, y no se dibuja una
 });
 
 test('el precio medio es el de este inmueble al precio por m² de sus parecidos', () => {
-  assert.equal(textoDe(R.lineaDelMedio(ficha())), 'Precio medio en su sector: $1.000 millones');
-  assert.equal(textoDe(R.lineaDelMedio(ficha({ cascada_nivel: 'ciudad', price: 90e6, discount_pct: 10 }))), 'Precio medio en su ciudad: $100 millones');
-  assert.match(textoDe(R.lineaDelMedio(ficha({ cascada_nivel: 'zona_ampliada' }))), /en su zona:/);
+  assert.equal(textoDe(R.lineaDelMedio(ficha())), 'Precio medio de su sector: $1.000 millones');
+  assert.equal(textoDe(R.lineaDelMedio(ficha({ cascada_nivel: 'ciudad', price: 90e6, discount_pct: 10 }))), 'Precio medio de su ciudad: $100 millones');
+  assert.match(textoDe(R.lineaDelMedio(ficha({ cascada_nivel: 'zona_ampliada' }))), /de su zona:/);
 });
 
 test('la regla pequeña pone el punto donde toca y saca una flecha cuando no cabe', () => {

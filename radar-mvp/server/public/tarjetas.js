@@ -12,13 +12,15 @@
  */
 (function (global) {
   const { ciudad, lugar, clave, tipo, fuente } = global.RadarNombres;
-  const { millones, millonesHTML, diferenciaHTML, valoracion, valoracionHTML, lineaDelMedio, chica } = global.RadarRegla;
+  const { millones, millonesHTML, diferenciaHTML, valoracion, valoracionHTML, nivelDe, precioMedio, lineaDelMedio, chica } = global.RadarRegla;
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const numero = (n, decimales) => Number(n).toLocaleString('es-CO', { maximumFractionDigits: decimales });
   const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
   const TOPE_AREA_CON_DECIMALES = 1000;
   const PLAZO_DIAS = 90;
+  /** Por debajo, la subasta ya va en segunda o tercera licitación, y se destaca. */
+  const POSTURA_HABITUAL_PCT = 69.5;
   const UN_DIA_MS = 86_400_000;
 
   /* ── Lo que se dice del inmueble ── */
@@ -98,7 +100,8 @@
     const avaluo = Number(p.appraisal_value) > 0 ? Number(p.appraisal_value) : 0;
     const pct = Number(p.minimum_bid_pct) || (avaluo && Number(p.minimum_bid) > 0 ? Math.round((p.minimum_bid / avaluo) * 100) : 0);
     if (!pct) return avaluo ? `Avalúo de ${millones(avaluo)}` : 'Postura mínima';
-    return `${numero(pct, 1)}% del avalúo${avaluo ? ` de ${millones(avaluo)}` : ''}`;
+    const cuanto = `${numero(pct, 1)}% del avalúo`;
+    return `${pct < POSTURA_HABITUAL_PCT ? `<b class="es-baja">${cuanto}</b>` : cuanto}${avaluo ? ` de ${millones(avaluo)}` : ''}`;
   }
   const esSoloUnaParte = (p) => p.cuota_parte != null && Number(p.cuota_parte) !== 100;
   const alerta = (p) => (esSoloUnaParte(p) ? `<p class="card-alerta">Solo se remata el ${esc(numero(p.cuota_parte, 2))}% del bien</p>` : '');
@@ -136,6 +139,13 @@
     return `${html.slice(0, corte)}<span class="fila-unidad">${html.slice(corte)}</span>`;
   }
 
+  /** El precio medio: al lado de la raya en computador, y con su nombre debajo de la regla en celular. */
+  function medioEnFila(p) {
+    const medio = precioMedio(p);
+    const nivel = nivelDe(p.cascada_nivel);
+    return medio ? `<p class="fila-medio${p.discount_pct < 0 ? ' es-mas' : ''}"><span class="fila-unidad">Precio medio de su ${nivel}: </span>${precioEnColumna(medio)}</p>` : '';
+  }
+
   function que(p, kind, opciones) {
     return `<div class="fila-que"><h3>${abrir(p, kind, opciones, esc(titulo(p)))}</h3>
       <p>${esc(medidas(p, opciones.modulos))}${iguales(p)}</p>${alerta(p)}${cupo(p, opciones.limite)}</div>`;
@@ -146,7 +156,7 @@
     return articulo(p, kind, ['es-fila', !remate && valoracion(p).fuerte && 'es-fuerte'], `${foto(p, kind, opciones.foto)}
       ${que(p, kind, opciones)}
       <p class="fila-precio">${precioEnColumna(precioDe(p, kind))}</p>
-      <div class="fila-regla">${remate ? `<p class="fila-nota">${contraElAvaluo(p)}</p>` : chica(p)}</div>
+      <div class="fila-regla">${remate ? `<p class="fila-nota">${contraElAvaluo(p)}</p>` : chica(p) + (kind === 'remate' ? '' : medioEnFila(p))}</div>
       <p class="opp-badge">${remate ? '' : diferenciaHTML(p.discount_pct)}</p>
       <p class="card-valor valor">${remate ? cuandoEs(diasHasta(p.auction_date, opciones.hoy)) : valoracionHTML(p)}</p>
       <p class="fila-fuente">${esc(fuenteDe(p, kind))}</p>${opciones.corazon ?? ''}`);
@@ -165,8 +175,10 @@
         + `<span class="plazo-fecha">${esc(fechaCorta(p.auction_date))}</span></div>`;
     const modo = p.auction_mode ? `audiencia ${String(p.auction_mode).toLowerCase()}` : '';
     const detalle = [medidas(p, opciones.modulos), p.department && lugar(p.department), modo].filter(Boolean).join(', ');
+    // En celular no hay línea de plazo: la fecha va escrita.
+    const fecha = plazo && `<p class="fila-fecha">Audiencia el ${esc(fechaCorta(p.auction_date))}</p>`;
     return articulo(p, 'remate', ['es-fila'], `<p class="fila-faltan">${faltan(dias)}</p>
-      <div class="fila-que"><h3>${abrir(p, 'remate', opciones, esc(titulo(p)))}</h3><p>${esc(detalle)}</p>${alerta(p)}${cupo(p, opciones.limite)}</div>
+      <div class="fila-que"><h3>${abrir(p, 'remate', opciones, esc(titulo(p)))}</h3><p>${esc(detalle)}</p>${fecha}${alerta(p)}${cupo(p, opciones.limite)}</div>
       <p class="fila-precio">${millonesHTML(p.minimum_bid)}<small>${contraElAvaluo(p)}</small></p>
       <div class="fila-regla">${plazo}</div>${opciones.corazon ?? ''}`);
   }

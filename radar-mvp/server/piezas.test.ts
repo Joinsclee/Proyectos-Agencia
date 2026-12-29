@@ -62,7 +62,7 @@ test('la regla de la portada recibe el tipo, el nivel y las dos cifras por metro
 test('la invitación dice cuántas al mes, con el cupo que manda el servidor, y qué se gana', () => {
   const texto = dice(invitacion(20));
   assert.match(texto, /Descubre 20 oportunidades de inmuebles al mes/);
-  assert.match(texto, /la dirección, el contacto y el aviso original/);
+  assert.match(texto, /La dirección y el mapa El contacto de quien vende El aviso original/);
   assert.match(dice(invitacion(35)), /Descubre 35 oportunidades/);
 });
 

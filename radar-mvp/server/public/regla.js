@@ -118,7 +118,7 @@
     if (!CATEGORIAS.has(p?.crece_tier)) return motivoDe(p).linea;
     const medio = precioMedio(p);
     const nivel = nivelDe(p.cascada_nivel);
-    return medio ? `Precio medio en su ${nivel}: <b>${millones(medio)}</b>` : `Precio medio de su ${nivel}`;
+    return medio ? `Precio medio de su ${nivel}: <b>${millones(medio)}</b>` : `Precio medio de su ${nivel}`;
   }
 
   /* ── La regla pequeña: de 70% por debajo a 30% por encima. La raya siempre cae en el mismo sitio. ── */

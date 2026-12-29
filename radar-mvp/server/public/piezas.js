@@ -14,13 +14,15 @@
   const CON_ESTRELLAS = TABLA_CRECE.filter((t) => t.estrellas || t.huecas);
 
   /** La celda oscura de la rejilla: invita a crear la cuenta, o dice que se acabó el mes. */
-  function pieza({ titulo: encabezado, texto, boton, href }) {
-    return `<div class="pieza aviso-bloqueo"><div><p class="pieza-titulo">${encabezado}</p><p class="pieza-texto">${texto}</p></div>
+  function pieza({ titulo: encabezado, texto, lista = [], boton, href }) {
+    const loQueTrae = lista.length ? `<ul class="pieza-lista">${lista.map((l) => `<li>${l}</li>`).join('')}</ul>` : '';
+    return `<div class="pieza aviso-bloqueo"><div><p class="pieza-titulo">${encabezado}</p><p class="pieza-texto">${texto}</p>${loQueTrae}</div>
       <a class="boton boton-dorado" href="${esc(href)}">${boton}</a></div>`;
   }
   const invitacion = (cupo) => pieza({
     titulo: `Descubre <b>${cupo} oportunidades</b> de inmuebles al mes`,
-    texto: 'Con tu cuenta gratis ves la dirección, el contacto y el aviso original.',
+    texto: 'Con tu cuenta gratis, de cada una ves:',
+    lista: ['La dirección y el mapa', 'El contacto de quien vende', 'El aviso original'],
     boton: 'Crear cuenta gratis',
     href: '/login',
   });
@@ -84,7 +86,7 @@
 
   /* ── Remates ── */
 
-  const NOTA_DE_REMATES = '<p class="nota">Antes de participar, revisa el expediente, la tradición y las condiciones de entrega.</p>';
+  const NOTA_DE_REMATES = '<p class="nota">Antes de participar, revisa el expediente, la historia de dueños (la tradición) y las condiciones de entrega.</p>';
 
   const MUESTRA = [
     ['$800 millones', 'El avalúo del inmueble en el expediente.'],
