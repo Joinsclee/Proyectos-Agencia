@@ -188,7 +188,8 @@ test('reporte: se abre sin conexión y no ejecuta nada', () => {
 });
 
 test('reporte: lleva la fecha de Colombia', () => {
-  assert.match(leer(deInmueble()), /Reporte del inmueble 28 de julio de 2026, 10:30/);
+  // Entre el día y la hora, cada versión de Node pone una coma o «a las».
+  assert.match(leer(deInmueble()), /Reporte del inmueble 28 de julio de 2026(?:,| a las) 10:30/);
 });
 
 test('reporte: cuando no hay parecidos lo dice, no calla', () => {
