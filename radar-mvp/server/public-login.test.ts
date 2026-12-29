@@ -80,7 +80,7 @@ test('quien viene de una ficha la ve al lado, y puede volver a ella', async () =
   assert.match(el('entrada-ficha').innerHTML, /src="https:\/\/fotos\.example\/1\.jpg"/);
   assert.equal(el('volver').href, '/?kind=portal&id=a-1');
   assert.equal(el('volver').hidden, false);
-  assert.ok(!peticiones.includes('/api/mapa'), 'el mapa no se pide si no se va a ver');
+  assert.ok(!peticiones.some((ruta) => ruta.startsWith('/api/mapa')), 'el mapa no se pide si no se va a ver');
 
   // Lo que sale del almacenamiento no puede escribir en la página.
   const rara = await abrir({ guardado: nota({ titulo: '<img src=x>', visto: { ...visto, foto: 'javascript:alert(1)', city: '"><script>' } }) });
@@ -102,16 +102,16 @@ test('sin ficha se ve el mapa con sus cifras, y si no se han contado no se dice 
 });
 
 test('el mapa de verdad se pone encima del dibujo, y si no se puede la página sigue igual', async () => {
-  const conLuces = { cuerpo: { ...MAPA, luces: [[-75.58, 6.24]], recorrido: [{ lat: 6.24, lng: -75.58, titulo: 'Casa en Medellín', precio: 1, rebaja: 30 }] } };
-  for (const falla of [false, true]) {
+  const luces = { cuerpo: { ok: true, luces: [[-75.58, 6.24]], recorrido: [{ lat: 6.24, lng: -75.58, titulo: 'Casa en Medellín', precio: 1, rebaja: 30 }] } };
+  for (const pasa of ['se monta', 'falla', 'ahorra datos']) {
     const pedidos: Array<Record<string, any>> = [];
-    const RadarMapaAcceso = { montar: async (que: Record<string, any>) => { pedidos.push(que); if (falla) throw new Error('sin WebGL'); } };
-    const { el } = await abrir({ globales: { RadarMapaAcceso } }, { '/api/mapa': conLuces });
+    const RadarMapaAcceso = { montar: async (que: Record<string, any>) => { pedidos.push(que); if (pasa === 'falla') throw new Error('sin WebGL'); return pasa === 'se monta'; } };
+    const { el } = await abrir({ globales: { RadarMapaAcceso } }, { '/api/mapa/luces': luces });
     assert.equal(pedidos.length, 1);
     assert.deepEqual([pedidos[0].caja.id, pedidos[0].luces.length, pedidos[0].paradas.length], ['entrada-calles', 1, 1]);
     assert.equal(el('entrada-titular').textContent, '137.000 avisos en 140 municipios');
     // Lo que se explica es lo que se ve: luces en el mapa, puntos en el dibujo.
-    assert.match(el('entrada-texto').textContent, falla ? /^Cada punto dorado/ : /^Cada luz/);
+    assert.match(el('entrada-texto').textContent, pasa === 'se monta' ? /^Cada luz/ : /^Cada punto dorado/, pasa);
   }
 });
 

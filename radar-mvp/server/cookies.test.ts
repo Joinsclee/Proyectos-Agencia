@@ -43,7 +43,7 @@ test('cookies: se acepta una vez y no se vuelve a preguntar en ninguna página',
   assert.equal(pagina.focos.length, 0, 'informa: no le quita el sitio a quien ya está leyendo');
   pagina.pulsar(boton(pagina));
   assert.equal(pagina.hay('cookie-banner'), false);
-  assert.match(pagina.contexto.document.cookie, /radar_cookies_v1=/);
+  assert.match(pagina.contexto.document.cookie, /radar_cookies_v2=/);
   assert.match(pagina.contexto.document.cookie, /path=\/; max-age=15552000/);
 });
 

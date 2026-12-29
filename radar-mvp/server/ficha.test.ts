@@ -32,7 +32,7 @@ const ABIERTA = {
 /** Como la manda el servidor a quien no tiene cuenta: sin dirección ni descripción, y con el kilómetro donde está. */
 const PROTEGIDA = {
   ...ABIERTA, address: null, features: { ...ABIERTA.features, description: undefined, lat: undefined, lng: undefined },
-  _bloqueada: true, _acceso: { completa: false, requiere: 'registro' }, _ubicacion: { lat: 6.245, lng: -75.595, nivel: 'sector' },
+  _bloqueada: true, _acceso: { completa: false, requiere: 'registro' }, _ubicacion: { lat: 6.245, lng: -75.595, nivel: 'kilometro' },
 };
 const MERCADO = {
   ok: true,
@@ -65,7 +65,8 @@ test('cada ficha dice qué marca su mapa, y sin municipio no hay mapa', () => {
   const con = (_ubicacion: object | null, mas: object = {}) => RadarFicha.inmueble({ ...ABIERTA, _ubicacion, ...mas }, contexto());
   assert.match(dice(con({ lat: 1, lng: -75, nivel: 'sector' })), /El aviso no publica el punto\. El círculo marca su sector/);
   assert.match(dice(con({ lat: 1, lng: -75, nivel: 'municipio' })), /Este es su municipio/);
-  assert.match(dice(con(null)), /El aviso no dice en qué municipio está/);
+  assert.match(dice(con({ lat: 1, lng: -75, nivel: 'municipio-probable' })), /no dice el departamento.*confírmalo/);
+  assert.match(dice(con(null)), /no se puede situar en el mapa/);
   assert.doesNotMatch(con(null), /data-mapa/);
   assert.doesNotMatch(con({ lat: 1, lng: -75, nivel: 'municipio' }, { address: null }), /maps\/search/, 'sin dirección no hay qué buscar');
 });
@@ -76,7 +77,7 @@ test('una ficha protegida dice qué se gana y no deja huecos donde falta el dato
   assert.match(html, /<a class="boton boton-dorado" href="\/login">Crear cuenta gratis<\/a>/);
   assert.match(texto, /Con ella ves la dirección, el contacto, las demás fotos y el aviso original/);
   assert.match(html, /class="fic-cerrado muro-sus"/);
-  assert.match(html, /data-nivel="sector"/);
+  assert.match(html, /data-nivel="kilometro"/);
   assert.match(texto, /El inmueble está dentro del círculo/);
   assert.doesNotMatch(html, /reporte-box|ai-btn|fic-salida|maps\/search|undefined|NaN/);
   assert.match(texto, /Lo que cuesta comprarlo.*Si lo arriendas/, 'las cuentas sí se pueden hacer');

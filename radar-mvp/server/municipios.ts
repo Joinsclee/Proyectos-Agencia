@@ -2,8 +2,8 @@
  * Dónde queda cada municipio de Colombia.
  *
  * Son los 1122 de la DIVIPOLA del Departamento Administrativo Nacional de Estadística - DANE (Colombia), con
- * su latitud y su longitud. Varios se llaman igual y los avisos no dicen el departamento: el primer punto de
- * cada nombre es el del municipio más conocido.
+ * su latitud y su longitud. Varios se llaman igual: el primer punto de cada nombre es el del municipio más
+ * conocido, para los avisos que no dicen el departamento.
  *
  * Licencia CC BY-SA 4.0, y esta adaptación se comparte con la misma.
  * https://creativecommons.org/licenses/by-sa/4.0/
@@ -203,6 +203,25 @@ yacopi 5.459,-74.338;yacuanquer 1.116,-77.400;yaguara 2.665,-75.518;yali 6.677,-
 yolombo 6.595,-75.013;yondo 7.004,-73.912;yopal 5.327,-72.396;yotoco 3.861,-76.383;yumbo 3.540,-76.500;zambrano 9.746,-74.818;zapatoca 6.814,-73.268;
 zapayan 10.168,-74.717;zaragoza 7.489,-74.867;zarzal 4.393,-76.071;zetaquira 5.283,-73.171;zipacon 4.760,-74.380;zipaquira 5.025,-73.994;
 zona bananera 10.763,-74.140;
+`;
+
+/** De qué departamento es cada punto de los nombres que se repiten, en el mismo orden. */
+export const DEPARTAMENTOS_DE_LOS_REPETIDOS = `
+alban:cundinamarca,narino;albania:caqueta,la guajira,santander;argelia:antioquia,cauca,valle del cauca;armenia:quindio,antioquia;
+balboa:cauca,risaralda;barbosa:antioquia,santander;belen:boyaca,narino;betulia:antioquia,santander;bolivar:valle del cauca,cauca,santander;
+briceno:antioquia,boyaca;buenavista:quindio,boyaca,cordoba,sucre;cabrera:cundinamarca,santander;calamar:bolivar,guaviare;caldas:antioquia,boyaca;
+candelaria:valle del cauca,atlantico;chima:cordoba,santander;colon:narino,putumayo;concepcion:antioquia,santander;concordia:antioquia,magdalena;
+cordoba:bolivar,narino,quindio;el penon:bolivar,cundinamarca,santander;el tambo:cauca,narino;florencia:caqueta,cauca;
+granada:meta,antioquia,cundinamarca;guadalupe:antioquia,huila,santander;guamal:magdalena,meta;jerico:antioquia,boyaca;la paz:cesar,santander;
+la union:antioquia,narino,sucre,valle del cauca;la vega:cundinamarca,cauca;la victoria:boyaca,valle del cauca,amazonas;miraflores:boyaca,guaviare;
+morales:bolivar,cauca;mosquera:cundinamarca,narino;narino:cundinamarca,antioquia,narino;paez:boyaca,cauca;palestina:caldas,huila;
+providencia:narino,san andres;puerto colombia:atlantico,guainia;puerto rico:caqueta,meta;puerto santander:norte de santander,amazonas;
+restrepo:meta,valle del cauca;ricaurte:cundinamarca,narino;rionegro:antioquia,santander;riosucio:caldas,choco;
+sabanalarga:atlantico,antioquia,casanare;salamina:caldas,magdalena;san andres:san andres,santander;san bernardo:cundinamarca,narino;
+san carlos:antioquia,cordoba;san cayetano:cundinamarca,norte de santander;san francisco:cundinamarca,antioquia,putumayo;san luis:tolima,antioquia;
+san martin:meta,cesar;san miguel:santander,putumayo;san pablo:bolivar,narino;san pedro:sucre,valle del cauca;santa barbara:antioquia,narino,santander;
+santa maria:boyaca,huila;santa rosa:bolivar,cauca;santiago:norte de santander,putumayo;suarez:cauca,tolima;sucre:cauca,santander,sucre;
+toledo:antioquia,norte de santander;valparaiso:antioquia,caqueta;venecia:cundinamarca,antioquia;villanueva:casanare,bolivar,la guajira,santander;
 `;
 
 /** Como los escriben los portales y los bancos, y el nombre oficial. */

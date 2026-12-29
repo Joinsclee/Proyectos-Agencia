@@ -66,9 +66,10 @@ test('sin cuenta, ninguna lista deja salir la hoja ni la fuente de una ficha cer
 });
 
 test('el mapa de «Crea tu cuenta» no enseña el punto exacto ni de qué ficha es', async () => {
-  const { estado, json, texto } = await pedir('/api/mapa');
+  const { estado, json, texto } = await pedir('/api/mapa/luces');
   assert.equal(estado, 200);
   assert.ok(json.luces.length > 5, 'sin luces no se prueba nada');
+  assert.equal((await pedir('/api/mapa')).json.luces, undefined, 'el dibujo no espera por las luces');
   const conPunto = inmuebles.filter((f) => f.features.lat !== null);
   const exactos = new Set(conPunto.map((f) => `${f.features.lng},${f.features.lat}`));
   assert.deepEqual([...json.luces, ...json.recorrido.map((p: any) => [p.lng, p.lat])].filter((l) => exactos.has(l.join(','))), []);
@@ -90,7 +91,7 @@ test('una ficha cerrada no trae el punto exacto: ni en las listas ni al abrirla'
   }
   const { json } = await pedir(`/api/property?kind=portal&id=${cerrada.id}`);
   const ficha = json.property ?? json.data ?? json;
-  assert.equal(ficha._ubicacion.nivel, 'sector');
+  assert.equal(ficha._ubicacion.nivel, 'kilometro');
   assert.notEqual(ficha._ubicacion.lat, cerrada.features.lat);
   assert.notEqual(ficha._ubicacion.lng, cerrada.features.lng);
   assert.ok(!JSON.stringify(json).includes(String(cerrada.features.lat)));

@@ -110,9 +110,9 @@
     poner(!formulario.contains(document.activeElement));
   }
 
-  /** Si algo falla, lanza: se queda el dibujo que haya debajo. */
+  /** Dice si lo puso: con el ahorro de datos no. Si algo falla, lanza. En los dos casos se queda el dibujo que haya debajo. */
   async function montar({ caja, boton, formulario, luces, paradas }) {
-    if (global.navigator.connection?.saveData) return;
+    if (global.navigator.connection?.saveData) return false;
     const maplibre = await traerLibreria();
     const quieto = sinMovimiento();
     const mapa = crear(maplibre, { container: caja, interactive: false, bounds: COLOMBIA, fitBoundsOptions: { padding: MARGEN_DEL_PAIS }, maxPitch: 60 }, 'noche');
@@ -125,11 +125,12 @@
     const alPais = (duration) => mapa.fitBounds(COLOMBIA, { padding: MARGEN_DEL_PAIS, pitch: 0, bearing: 0, duration, essential: true });
     // Si cambia el tamaño mientras se ve el país, se vuelve a encuadrar.
     mapa.on('resize', () => { if (mapa.getPitch() === 0 && !mapa.isMoving()) alPais(0); });
-    if (quieto || !paradas.length) return;
+    if (quieto || !paradas.length) return true;
     setTimeout(() => {
       // Sin calles, bajar a una ciudad sería enseñar un fondo vacío.
       if (hayCalles) conBoton(boton, recorrido(maplibre, mapa, paradas, alPais), formulario);
     }, MIRAR_EL_PAIS_MS);
+    return true;
   }
 
   global.RadarMapaAcceso = { montar };

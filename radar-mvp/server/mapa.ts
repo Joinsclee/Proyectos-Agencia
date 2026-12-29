@@ -45,7 +45,7 @@ export interface MapaDeAvisos {
 }
 
 export function mapaDeAvisos(ciudades: readonly string[], avisos: number | null): MapaDeAvisos {
-  const encendidos = new Set(ciudades.map(enMunicipio).filter((punto) => punto !== null).map(enElDibujo));
+  const encendidos = new Set(ciudades.map((ciudad) => enMunicipio(ciudad)).filter((punto) => punto !== null).map(enElDibujo));
   const apagados = new Set([...MUNICIPIOS_POR_NOMBRE.values()].flat().map(enElDibujo).filter((punto) => !encendidos.has(punto)));
   return {
     ancho: ANCHO, alto: ALTO, apagados: trazo(apagados), encendidos: trazo(encendidos),

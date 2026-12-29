@@ -11,7 +11,8 @@
 (function () {
   'use strict';
 
-  var CLAVE = 'radar_cookies_v1';
+  /** La primera (`_v1`) guardaba también a quien decía que no al mapa de Google: esa respuesta no vale para este aviso. */
+  var CLAVE = 'radar_cookies_v2';
   /** En una cookie y no en `localStorage`, para que caduque sola. */
   var MESES_VIGENCIA = 6;
 

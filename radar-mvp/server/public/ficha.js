@@ -264,21 +264,24 @@
   /* ── El mapa ── */
 
   /** Qué se está viendo en el mapa. `nivel` lo pone el servidor (`ubicacion.ts`). */
-  function loQueMarca(nivel, bloqueada) {
-    if (nivel === 'punto') return 'Es el punto que publica el aviso y puede no ser exacto. Confirma la dirección antes de ir.';
-    if (nivel === 'municipio') return 'El aviso no publica el punto. Este es su municipio.';
-    return bloqueada ? 'El inmueble está dentro del círculo.' : 'El aviso no publica el punto. El círculo marca su sector.';
-  }
+  const LO_QUE_MARCA = {
+    punto: 'Es el punto que publica el aviso y puede no ser exacto. Confirma la dirección antes de ir.',
+    kilometro: 'El inmueble está dentro del círculo.',
+    sector: 'El aviso no publica el punto. El círculo marca su sector.',
+    municipio: 'El aviso no publica el punto. Este es su municipio.',
+    'municipio-probable': 'El aviso no dice el departamento. Este es el municipio más conocido con ese nombre: confírmalo.',
+  };
+  const loQueMarca = (nivel) => LO_QUE_MARCA[nivel] ?? '';
   /** Aquí va el sitio y lo que se dice de él. Las calles las dibuja `mapa.js`. */
   function mapa(p) {
     const u = p._ubicacion;
-    if (!u) return '<p class="nota">El aviso no dice en qué municipio está. Pregúntalo antes de desplazarte.</p>';
+    if (!u) return '<p class="nota">Con lo que dice el aviso no se puede situar en el mapa. Pregunta la dirección antes de desplazarte.</p>';
     const direccion = [p.address, p.city, 'Colombia'].filter(Boolean).join(', ');
     const buscar = !p._bloqueada && p.address
       ? ` <a class="enlace" href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(direccion))}" target="_blank" rel="noopener noreferrer">Buscar la dirección en Google Maps</a>` : '';
     return `<div class="fic-mapa"><h3>Ubicación aproximada</h3>
       <div class="fic-mapa-caja" data-mapa data-lat="${Number(u.lat)}" data-lng="${Number(u.lng)}" data-nivel="${esc(u.nivel)}"><p class="fic-mapa-fallo">El mapa no cargó. Recarga la página para verlo.</p></div>
-      <p class="nota"><span data-mapa-dice>${loQueMarca(u.nivel, p._bloqueada)}</span>${buscar}</p></div>`;
+      <p class="nota"><span data-mapa-dice>${loQueMarca(u.nivel)}</span>${buscar}</p></div>`;
   }
 
   /* ── El reporte y la opinión de la IA ── */

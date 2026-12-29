@@ -70,6 +70,7 @@ const cifra = (n) => n.toLocaleString('es-CO');
 
 /** Primero un dibujo con un punto por municipio, que sale al instante. Encima, cuando carga, el mapa de verdad. Sin respuesta se queda la frase. */
 async function pintarMapa() {
+  const pidiendoLuces = fetch('/api/mapa/luces').then((r) => r.json()).catch(() => null);
   try {
     const mapa = await (await fetch('/api/mapa')).json();
     if (!mapa.ok) return;
@@ -79,11 +80,12 @@ async function pintarMapa() {
       $('entrada-titular').textContent = `${cifra(mapa.avisos)} avisos en ${cifra(mapa.municipios)} municipios`;
       $('entrada-texto').textContent = 'Cada punto dorado es un municipio con avisos de portales o de bancos.';
     }
-    if (!mapa.luces?.length) return;
-    await RadarMapaAcceso.montar({
-      caja: $('entrada-calles'), boton: $('entrada-pausa'), formulario: $('cuerpo'), luces: mapa.luces, paradas: mapa.recorrido,
+    const { luces, recorrido } = await pidiendoLuces ?? {};
+    if (!luces?.length) return;
+    const montado = await RadarMapaAcceso.montar({
+      caja: $('entrada-calles'), boton: $('entrada-pausa'), formulario: $('cuerpo'), luces, paradas: recorrido,
     });
-    $('entrada-texto').textContent = 'Cada luz es un inmueble que pide menos que los parecidos de su sector.';
+    if (montado) $('entrada-texto').textContent = 'Cada luz es un inmueble que pide menos que los parecidos de su sector.';
   } catch { /* El mapa acompaña: sin él se puede entrar igual. */ }
 }
 

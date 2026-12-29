@@ -119,8 +119,10 @@
   /** Lo que abarca el círculo y desde qué altura se mira, según lo que se sepa del sitio. */
   const VISTAS = {
     punto: { radio: 200, acercar: 15.2 },
+    kilometro: { radio: 800, acercar: 13.4 },
     sector: { radio: 800, acercar: 13.4 },
     municipio: { radio: 0, acercar: 11.4 },
+    'municipio-probable': { radio: 0, acercar: 11.4 },
   };
   const METROS_POR_GRADO = 111_320;
   function circulo({ lat, lng }, metros) {

@@ -81,13 +81,13 @@
     const respuesta = await pedir().then((r) => (r?.ok && r.market ? r : null), () => null);
     if (!pintada?.isConnected) return;
     pintarComparacion(caja, p, contexto(), respuesta);
-    situar(caja, p, respuesta?.ubicacion);
+    situar(caja, respuesta?.ubicacion);
     otras(caja, respuesta?.recommendations, tarjetaDe);
   }
   /** Los avisos vecinos dicen dónde queda el sector del que no publica su punto. */
-  function situar(caja, p, ubicacion) {
+  function situar(caja, ubicacion) {
     if (!ubicacion) return;
-    pintar(caja, '[data-mapa-dice]', global.RadarFicha.loQueMarca(ubicacion.nivel, p._bloqueada));
+    pintar(caja, '[data-mapa-dice]', global.RadarFicha.loQueMarca(ubicacion.nivel));
     global.RadarMapa.situar(caja, ubicacion);
   }
   function otras(caja, sugeridas, tarjetaDe) {

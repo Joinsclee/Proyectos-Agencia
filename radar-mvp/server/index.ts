@@ -1311,10 +1311,9 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         return sendJSON(res, 200, await facetsDeMemoria(source, url.searchParams.get('city') ?? undefined));
       }
       if (path === '/api/remate-banks') return sendJSON(res, 200, await remateBankFacets());
-      if (path === '/api/mapa') {
-        const [ciudades, oportunidades] = await Promise.all([ciudadesConAvisos(), oportunidadesDelMapa()]);
-        return sendJSON(res, 200, { ok: true, ...mapaDeAvisos(ciudades, avisosContados()), ...oportunidades });
-      }
+      // Dos peticiones: el dibujo sale al instante y no espera a que se lean todas las oportunidades.
+      if (path === '/api/mapa') return sendJSON(res, 200, { ok: true, ...mapaDeAvisos(await ciudadesConAvisos(), avisosContados()) });
+      if (path === '/api/mapa/luces') return sendJSON(res, 200, { ok: true, ...await oportunidadesDelMapa() });
       if (path === '/api/stats') {
         try {
           return sendJSON(res, 200, { available: true, ...await stats() });
@@ -1590,6 +1589,7 @@ server.listen(PORT, () => {
     .then(() => log.info('Estadísticas precargadas'))
     .then(() => warmDestacados())
     .then(() => log.info('Destacados de la portada precargados'))
+    .then(() => oportunidadesDelMapa())
     // El bloque de enlaces del pie va aquí, con la portada, porque forma parte de
     // ella. Sin precalentar, el primer visitante tras cada despliegue esperaba
     // treinta segundos: ahora la portada nunca espera —si no está listo se sirve
