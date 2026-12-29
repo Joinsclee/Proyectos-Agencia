@@ -14,12 +14,16 @@
  * Para el POC scrapeamos el listado, vemos qué URLs aparecen, y ajustamos el patrón.
  */
 
+import { z } from 'zod';
+import { fetchConLimite } from '../../../lib/fetch-con-limite.js';
 import { scrapeMarkdown, batchScrapeWithSchema } from '../../../lib/firecrawl.js';
 import {
+  supabase,
   upsertInmuebles,
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -193,6 +197,60 @@ function toInmueble(
   };
 }
 
+/** Lo que interesa de un producto en el catálogo público del banco. */
+const ProductosSchema = z.array(z.object({
+  items: z.array(z.object({
+    sellers: z.array(z.object({ commertialOffer: z.object({ Price: z.number(), AvailableQuantity: z.number() }) })),
+  })),
+}));
+const pedirAlCatalogo = fetchConLimite(15_000, 'El catálogo del banco');
+/** Las filas que la base entrega como mucho en una respuesta. Hoy hay 16 fichas activas. */
+const TOPE_POR_RESPUESTA = 1000;
+
+/**
+ * Los precios a los que el banco vende hoy un inmueble: un proyecto tiene uno por unidad, y
+ * la nuestra no siempre es la primera. Vacío si ya no lo vende. No gasta Firecrawl.
+ */
+async function preciosEnElCatalogo(slug: string): Promise<number[]> {
+  const res = await pedirAlCatalogo(`${BASE_URL}/api/catalog_system/pub/products/search/${slug}/p`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const [producto] = ProductosSchema.parse(await res.json());
+  return (producto?.items ?? [])
+    .flatMap((unidad) => unidad.sellers)
+    .filter(({ commertialOffer }) => commertialOffer.AvailableQuantity > 0)
+    .map(({ commertialOffer }) => commertialOffer.Price);
+}
+
+/**
+ * Renueva las fichas que hoy no salen en la portada y el banco sigue vendiendo.
+ *
+ * La portada es un escaparate: 8 o 16 inmuebles que van rotando entre los miles del
+ * catálogo. Darlos de baja por no salir ocultaba fichas vigentes: el 2026-12-27, 9 de las 11
+ * retiradas seguían a la venta. Con otro precio no se renueva, que el nuestro ya sería falso.
+ */
+async function renovarLasQueSiguenALaVenta(enPortada: ReadonlySet<string>): Promise<void> {
+  const { data, error } = await supabase
+    .from('inmuebles')
+    .select('id, source_id, price')
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .eq('is_active', true);
+  if (error) throw new Error(error.message);
+  if (data.length >= TOPE_POR_RESPUESTA) throw new Error('hay más fichas activas de las que la base entrega de una vez');
+
+  const siguen: string[] = [];
+  for (const ficha of data.filter((f) => !enPortada.has(f.source_id))) {
+    if ((await preciosEnElCatalogo(ficha.source_id)).includes(Number(ficha.price))) siguen.push(ficha.id);
+  }
+  log.info(`Fuera de la portada y todavía a la venta: ${siguen.length}`);
+  if (siguen.length === 0) return;
+  const renovacion = await supabase
+    .from('inmuebles')
+    .update({ last_seen_at: new Date().toISOString(), times_missed: 0 })
+    .in('id', siguen);
+  if (renovacion.error) throw new Error(renovacion.error.message);
+}
+
 export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingRunResult> {
   const logId = await startScrapingLog(SOURCE, COUNTRY);
   const result: ScrapingRunResult = {
@@ -207,7 +265,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       result.errors.push({
         message: 'No se encontraron URLs de detalle. Revisa DETAIL_URL_PATTERN tras inspeccionar el HTML del listado.',
       });
-      await finishScrapingLog(logId, 'partial', result);
+      await finishScrapingLog(logId, estadoDeCarga(result), result);
       return result;
     }
 
@@ -237,10 +295,18 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
     if (inmuebles.length > 0) {
       const up = await upsertInmuebles(inmuebles);
       result.records_inserted = up.inserted;
+      result.errors.push(...up.errors.map((e) => ({ message: `upsert: ${e.message}` })));
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    try {
+      await renovarLasQueSiguenALaVenta(new Set(candidates.map((c) => c.source_id)));
+    } catch (err) {
+      // Sin esa respuesta no se sabe qué ha dejado de venderse: que no se dé de baja nada.
+      result.incompleta = true;
+      result.errors.push({ message: `catálogo del banco: ${(err as Error).message}` });
+    }
+
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });

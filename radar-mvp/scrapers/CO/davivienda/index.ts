@@ -12,10 +12,12 @@
 
 import { scrapeMarkdown, batchScrapeWithSchema } from '../../../lib/firecrawl.js';
 import {
+  supabase,
   upsertInmuebles,
   startScrapingLog,
   finishScrapingLog,
 } from '../../../lib/supabase.js';
+import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
@@ -115,8 +117,34 @@ IMPORTANTE:
 // ────────────────────────────────────────────────────────────
 // PASO 1: Listado → URLs candidatas
 // ────────────────────────────────────────────────────────────
-async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: string; es_proyecto_nuevo: boolean }>> {
-  const detalles = new Map<string, { url: string; source_id: string; es_proyecto_nuevo: boolean }>();
+type Candidata = { url: string; source_id: string; es_proyecto_nuevo: boolean };
+
+/** Cuánto se le guarda la duda a una sección que encoge de golpe: tres cargas semanales. */
+const DUDA_MS = 21 * 24 * 60 * 60 * 1000;
+
+/**
+ * Cuántos inmuebles de esta sección se han visto hace poco, o `null` si la base no contesta.
+ * También los que ya faltaron una vez: son los que esta carga daría de baja.
+ *
+ * Que de una semana a otra falte más de la mitad suele ser un aviso de mantenimiento o media
+ * página sin cargar (el 2026-12-16 enseñó 15 de 30), no que se hayan vendido. Si sigue igual
+ * pasada la duda, se acepta y sus fichas se dan de baja.
+ */
+async function cuantosTenia(path: string): Promise<number | null> {
+  const { count, error } = await supabase
+    .from('inmuebles')
+    .select('id', { count: 'exact', head: true })
+    .eq('country_code', COUNTRY)
+    .eq('source', SOURCE)
+    .eq('is_active', true)
+    .gte('last_seen_at', new Date(Date.now() - DUDA_MS).toISOString())
+    .like('source_url', `${BASE_URL}${path}/%`);
+  return error ? null : count ?? 0;
+}
+
+async function obtenerURLsDetalle(): Promise<{ candidatas: Candidata[]; sinLeer: string[] }> {
+  const detalles = new Map<string, Candidata>();
+  const sinLeer: string[] = [];
 
   for (const cat of CATEGORIES) {
     const url = `${BASE_URL}${cat.path}`;
@@ -129,12 +157,19 @@ async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: str
 
     if (error) {
       log.warn(`Listado falló: ${cat.path}`, error);
+      sinLeer.push(`listado ${cat.path}: ${error}`);
       continue;
     }
 
     const content = html ?? markdown ?? '';
     const matches = [...content.matchAll(DETAIL_URL_PATTERN)];
     log.debug(`${cat.path}: ${matches.length} URLs candidatas`);
+    // Un destacado de otra sección no dice nada de esta.
+    const suyos = new Set(matches.filter(([ruta]) => ruta.toLowerCase().startsWith(`${cat.path}/`)).map((m) => m[2]));
+    const tenia = await cuantosTenia(cat.path);
+    if (tenia === null || suyos.size < tenia / 2) {
+      sinLeer.push(`listado ${cat.path}: enseña ${suyos.size} inmuebles y hace poco eran ${tenia ?? 'no se sabe cuántos'}`);
+    }
 
     for (const m of matches) {
       const [fullPath, , sourceId] = m;
@@ -149,7 +184,7 @@ async function obtenerURLsDetalle(): Promise<Array<{ url: string; source_id: str
   }
 
   log.info(`Total URLs únicas: ${detalles.size}`);
-  return [...detalles.values()];
+  return { candidatas: [...detalles.values()], sinLeer };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -216,15 +251,17 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
   };
 
   try {
-    const candidates = await obtenerURLsDetalle();
+    const { candidatas: candidates, sinLeer } = await obtenerURLsDetalle();
     result.records_found = candidates.length;
+    result.incompleta = sinLeer.length > 0;
+    result.errors.push(...sinLeer.map((message) => ({ message })));
 
     const limit = opts.maxDetails ?? candidates.length;
     const targets = candidates.slice(0, limit);
     log.info(`Batch scrape de ${targets.length}/${candidates.length} fichas`);
 
     if (targets.length === 0) {
-      await finishScrapingLog(logId, 'partial', result);
+      await finishScrapingLog(logId, estadoDeCarga(result), result);
       return result;
     }
 
@@ -257,8 +294,7 @@ export async function run(opts: { maxDetails?: number } = {}): Promise<ScrapingR
       }
     }
 
-    const status = result.errors.length === 0 ? 'success' : 'partial';
-    await finishScrapingLog(logId, status, result);
+    await finishScrapingLog(logId, estadoDeCarga(result), result);
     return result;
   } catch (err) {
     result.errors.push({ message: `fatal: ${(err as Error).message}` });

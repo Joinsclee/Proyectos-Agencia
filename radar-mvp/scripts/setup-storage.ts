@@ -18,8 +18,6 @@ async function main() {
 
   if (exists) {
     log.info(`✓ Bucket ya existe`);
-    const { data: details } = await supabase.storage.getBucket(BUCKET);
-    log.info(`  public: ${details?.public}`);
   } else {
     log.info(`Creando bucket público…`);
     const { error: createErr } = await supabase.storage.createBucket(BUCKET, {
@@ -28,8 +26,12 @@ async function main() {
       allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
     });
     if (createErr) throw new Error(`createBucket: ${createErr.message}`);
-    log.info(`✓ Bucket creado`);
   }
+
+  // Se comprueba lo que quedó, no lo que contestó la creación.
+  const { data: details, error: getErr } = await supabase.storage.getBucket(BUCKET);
+  if (getErr) throw new Error(`El bucket "${BUCKET}" no quedó creado: ${getErr.message}`);
+  if (!details?.public) throw new Error(`El bucket "${BUCKET}" es privado: márcalo como público en Supabase → Storage.`);
 
   log.info(`✅ Storage listo`);
   log.info(`URL pública base: ${process.env.SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`);

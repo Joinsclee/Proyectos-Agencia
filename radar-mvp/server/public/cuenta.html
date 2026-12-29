@@ -3,118 +3,118 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mi cuenta · Radar de Oportunidades</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <title>Tu cuenta · Radar CRECE</title>
+  <meta name="robots" content="noindex">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal.css">
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
 </head>
-<body>
-  <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><img class="brand-mark" src="/radar/radar-crece.png" alt="" width="512" height="512">Radar CRECE</a>
-    <div class="portal-links">
-      <a class="portal-link" href="/">Explorar</a>
-      <a class="portal-link" href="/planes">Planes</a>
-      <button class="portal-button secondary" id="logout" type="button">Salir</button>
-    </div>
-  </nav>
-  <main class="portal-main">
-    <header class="portal-hero">
-      <span class="eyebrow">Centro de cuenta</span>
-      <h1>Tu Radar, en un solo lugar</h1>
-      <p>Administra el plan, las alertas y la información que sincronizaste desde tus dispositivos.</p>
-    </header>
-    <section id="signed-out" class="account-card" hidden>
+<body class="sistema">
+  <a class="skip-link" href="#cuerpo">Saltar al contenido</a>
+  <!--CABECERA-->
+  <main class="tu-cuenta ancho" id="cuerpo" tabindex="-1">
+    <h1 class="titular titular-pagina">Tu cuenta</h1>
+
+    <section class="aparte" id="signed-out" hidden>
       <h2>Inicia sesión para continuar</h2>
-      <p>Las alertas y preferencias de esta sección están asociadas a tu cuenta.</p>
-      <a class="portal-button" href="/login">Ingresar</a>
+      <p>Aquí ves tu alerta, tu plan y lo que te queda del mes.</p>
+      <a class="boton" href="/login?next=/cuenta#ingresar">Ingresar</a>
     </section>
-    <section id="account-content" class="account-layout" hidden>
-      <div>
-        <article class="account-card">
-          <div class="profile-row">
-            <div><span class="eyebrow">Perfil</span><h2 id="account-name">Cuenta</h2><p id="account-email"></p></div>
-            <span class="plan-chip" id="account-plan">Free</span>
-          </div>
-        </article>
-        <article class="account-card">
-          <span class="eyebrow">Seguimiento</span>
-          <h2>Alertas semanales</h2>
-          <p>Recibe un resumen cuando haya oportunidades que coincidan con tu ciudad, presupuesto y tipo de inmueble.</p>
-          <div class="status-note" id="delivery-note" hidden></div>
-          <form class="form-grid" id="alert-form">
-            <div class="field"><label for="alert-city">Ciudad</label><input id="alert-city" name="city" required minlength="2" maxlength="80"></div>
-            <div class="field"><label for="alert-budget">Presupuesto máximo (millones)</label><input id="alert-budget" name="budget" inputmode="numeric" placeholder="500"></div>
-            <div class="field"><label for="alert-type">Tipo</label>
-              <select id="alert-type" name="type">
-                <option value="">Cualquier tipo</option><option value="apartment">Apartamento</option>
-                <option value="house">Casa</option><option value="lot">Lote</option>
-                <option value="commercial">Local</option><option value="office">Oficina</option>
-              </select>
+    <section class="aparte" id="load-failed" role="alert" hidden>
+      <h2>No pudimos cargar tu cuenta</h2>
+      <p>Tu sesión sigue abierta y tus datos están guardados. Inténtalo otra vez en unos segundos.</p>
+      <button class="boton" id="retry" type="button">Reintentar</button>
+    </section>
+
+    <div id="account-content" hidden>
+      <p class="cuenta-quien"><b id="account-name"></b> <span id="account-email"></span></p>
+
+      <section class="grupo" id="queda" aria-labelledby="queda-titulo" hidden>
+        <div>
+          <h2 id="queda-titulo">Lo que te queda este mes</h2>
+          <p id="queda-vuelve"></p>
+          <p><a class="enlace" href="/planes">Quitar el límite con Radar Pro</a></p>
+        </div>
+        <ul class="medidas" id="queda-lista"></ul>
+      </section>
+
+      <section class="grupo" aria-labelledby="alerta-titulo">
+        <div>
+          <h2 id="alerta-titulo">Tu alerta</h2>
+          <p id="delivery-note" hidden></p>
+        </div>
+        <div>
+          <form class="frase" id="alert-form">
+            <p>Avísame cada semana de
+              <select id="alert-type" name="type" aria-label="Tipo de inmueble"></select> en
+              <select id="alert-city" name="city" aria-label="Ciudad" required><option value="">Cargando ciudades…</option></select> que pidan hasta
+              <select id="alert-budget" name="budget" aria-label="Precio máximo"></select>.</p>
+            <div class="frase-acciones">
+              <button class="boton" id="alert-save" type="submit">Guardar alerta</button>
+              <button class="enlace-boton" id="alert-new" type="button" hidden>Dejarla como estaba</button>
             </div>
-            <div class="field"><label for="alert-frequency">Frecuencia</label><select id="alert-frequency" disabled><option>Semanal</option></select></div>
-            <div class="form-actions"><button class="portal-button" type="submit">Crear alerta</button></div>
           </form>
-          <div class="alerts-list" id="alerts-list"></div>
-          <p class="message" id="alert-message" role="status"></p>
-        </article>
-        <article class="account-card">
-          <span class="eyebrow">Operación verificable</span>
-          <h2>Historial de revisiones</h2>
-          <p>Consulta si el ciclo encontró coincidencias, envió el resumen o dejó un reintento pendiente.</p>
-          <div class="delivery-history" id="delivery-history"></div>
-        </article>
-      </div>
-      <aside>
-        <article class="account-card">
-          <span class="eyebrow">Plan</span>
-          <h2 id="plan-title">Explorador</h2>
-          <span class="status-chip" id="subscription-status">Sin suscripción</span>
+          <p class="mensaje" id="alert-message" role="status"></p>
+          <ul class="acciones" id="alerts-list"></ul>
+          <p class="nota" id="alert-limit"></p>
+        </div>
+      </section>
+
+      <section class="grupo" id="correos" aria-labelledby="correos-titulo">
+        <div>
+          <h2 id="correos-titulo">Tus correos</h2>
+          <p>Los últimos envíos de tu alerta.</p>
+        </div>
+        <div>
+          <ul class="envios" id="delivery-history"></ul>
+          <label class="casilla" id="casilla-remates" hidden><input id="aviso-remates" type="checkbox"><span>Avísame cuando entren remates nuevos, una vez por semana como mucho.</span></label>
+          <label class="casilla"><input id="acepta-correos" type="checkbox"><span>Quiero recibir las mejores oportunidades inmobiliarias en mi correo.</span></label>
+          <p class="nota">Tu alerta va aparte: sigue llegando aunque quites esta casilla.</p>
+          <p class="mensaje" id="correos-message" role="status"></p>
+        </div>
+      </section>
+
+      <section class="grupo" aria-labelledby="plan-title">
+        <div>
+          <h2>Tu plan</h2>
+        </div>
+        <div>
+          <h3 id="plan-title">Explorador</h3>
+          <p id="subscription-status" hidden></p>
           <p id="plan-copy"></p>
-          <p class="operational-copy" id="plan-validity" hidden></p>
-          <div class="subscription-history" id="subscription-history"></div>
-          <a class="portal-button" href="/planes">Ver planes</a>
-        </article>
-        <article class="account-card">
-          <span class="eyebrow">Decisión</span>
-          <h2>Comparador de guardados</h2>
-          <p>Revisa hasta tres oportunidades lado a lado con los mismos criterios.</p>
-          <a class="portal-button secondary" href="/comparador">Abrir comparador</a>
-        </article>
-        <article class="account-card">
-          <span class="eyebrow">Portabilidad</span>
-          <h2>Descarga tus datos</h2>
-          <p>Guarda un resumen para imprimir o abre el seguimiento en una hoja de cálculo.</p>
-          <div class="button-stack">
-            <a class="portal-button secondary" id="export-csv-link" href="/api/account/export.csv">Descargar CSV</a>
-            <!-- Decía «Descargar PDF» y lo que baja es un HTML pensado para
-                 imprimir. Un botón que promete un formato y entrega otro se vive
-                 como un fallo aunque el archivo esté perfecto: se dice lo que es.
-                 Generar PDF binario de verdad exigiría meter un navegador entero
-                 en la imagen de despliegue para una función secundaria. -->
-            <a class="portal-link" id="export-link" href="/api/account/resumen">Ver resumen imprimible</a>
-          </div>
-        </article>
-        <article class="account-card" id="admin-link-card" hidden>
-          <span class="eyebrow">Administración</span>
-          <h2>Estado comercial</h2>
-          <p>Consulta usuarios, solicitudes Pro y alertas activas.</p>
-          <a class="portal-button secondary" href="/admin">Abrir panel</a>
-        </article>
-      </aside>
-    </section>
+          <p id="plan-validity" hidden></p>
+          <a class="boton boton-linea" id="plan-link" href="/planes">Ver planes</a>
+        </div>
+      </section>
+
+      <section class="grupo" aria-labelledby="datos-titulo">
+        <div><h2 id="datos-titulo">Tus datos</h2></div>
+        <div>
+          <ul class="acciones">
+            <li><div><h3>Tus guardados en una hoja de cálculo</h3><p>Un archivo CSV que se abre en Excel o en Google Sheets.</p></div>
+              <a class="boton boton-linea boton-chico" id="export-csv-link" href="/api/account/export.csv">Descargar</a></li>
+            <!-- Baja una página lista para imprimir, no un PDF: se dice lo que es. -->
+            <li><div><h3>Resumen para imprimir</h3><p>Tu perfil, tus alertas y tus guardados en una página.</p></div>
+              <a class="boton boton-linea boton-chico" id="export-link" href="/api/account/resumen">Descargar</a></li>
+            <li id="admin-link-card" hidden><div><h3>Administración</h3><p>Usuarios, solicitudes de Radar Pro y alertas.</p></div>
+              <a class="boton boton-linea boton-chico" href="/admin">Abrir panel</a></li>
+            <li><div><h3>Cerrar sesión</h3><p>En este dispositivo.</p></div>
+              <button class="boton boton-linea boton-chico" id="logout" type="button">Salir</button></li>
+          </ul>
+          <p class="mensaje" id="export-message" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
   </main>
+  <!--PIE-->
+  <script src="/nombres.js"></script>
   <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
   <script src="/cuenta.js"></script>
 </body>
 </html>

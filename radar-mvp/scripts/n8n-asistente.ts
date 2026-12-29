@@ -14,12 +14,18 @@
  *    levantarlo en otra instancia, esto lo hace en un comando.
  *
  * Uso:
- *   npm run n8n:asistente -- --crear             crea el workflow (falla si ya existe)
- *   npm run n8n:asistente -- --actualizar        sube el prompt y la configuración
- *   npm run n8n:asistente -- --json              lo imprime sin tocar n8n
+ *   npx tsx scripts/n8n-asistente.ts --crear       crea el workflow (falla si ya existe)
+ *   npx tsx scripts/n8n-asistente.ts --actualizar  sube el prompt y la configuración
+ *   npx tsx scripts/n8n-asistente.ts --json        lo imprime sin tocar n8n
+ *
+ * De cada instalación: RADAR_PUBLIC_URL (o APP_BASE_URL), N8N_CREDENCIAL_OPENAI_ID y, si
+ * hay tutores, RADAR_TUTOR_LEGAL_WEBHOOK y RADAR_TUTOR_TRIBUTARIO_WEBHOOK.
  *
  * Credenciales: N8N_API_URL y N8N_API_KEY. Son las mismas que ya usa el MCP de
- * n8n; en local se leen del `.env`.
+ * n8n; en local se leen del `.env`. La primera vez hace falta también
+ * RADAR_ASISTENTE_SECRETO, el mismo valor que tiene la web: con él se crea la
+ * credencial que cierra el webhook. El orden para publicarlo está en
+ * `docs/PRODUCTION_RUNBOOK.md`.
  */
 import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
@@ -27,28 +33,61 @@ import { pathToFileURL } from 'node:url';
 
 const NOMBRE = 'Asistente Radar CRECE';
 
-/**
- * Los tutores que ya existen y que este asistente usa como herramientas.
- *
- * Se llaman por su webhook en vez de copiar sus instrucciones aquí. Copiarlas
- * habría duplicado 22.000 caracteres de prompt que se desincronizarían en cuanto
- * Andrés mejorase uno de los dos —el mismo problema que ya tuvimos con la tabla
- * CRECE, y allí al menos hay una prueba que lo detecta; aquí no habría ninguna—.
- * Llamándolos, cualquier mejora en el tutor legal la hereda el Radar el mismo día.
- *
- * También significa que NO tocamos esos workflows: siguen sirviendo a sus páginas
- * exactamente igual, y si este asistente se cae, ellos no se enteran.
- */
-const TUTORES = {
-  legal: 'https://joinsclee-n8n.juno8i.easypanel.host/webhook/00948f10-1132-4463-82da-b3ae51ab4d73',
-  tributario: 'https://joinsclee-n8n.juno8i.easypanel.host/webhook/274e04e8-7f9d-4167-9357-0db74df4fd15',
-};
+/** Los dos tutores de n8n que el asistente usa como herramientas. Van los dos o ninguno. */
+interface Tutores {
+  legal: string;
+  tributario: string;
+}
 
-/** Credencial de OpenAI que ya usan los dos tutores. */
-const CREDENCIAL_OPENAI = { id: '6MSSmO7uE3I7y0Ke', name: 'OpenAi account' };
+/** Lo que cambia de una instalación a otra. */
+interface Instalacion {
+  urlRadar: string;
+  credencialOpenAi: Credencial;
+  tutores: Tutores | null;
+}
+
+/**
+ * Los tutores se llaman por su webhook en vez de copiar sus instrucciones aquí: copiadas,
+ * se desincronizarían en cuanto se mejorase una de las dos.
+ */
+function tutoresDelEntorno(): Tutores | null {
+  const legal = process.env.RADAR_TUTOR_LEGAL_WEBHOOK?.trim();
+  const tributario = process.env.RADAR_TUTOR_TRIBUTARIO_WEBHOOK?.trim();
+  if (!legal && !tributario) return null;
+  if (!legal || !tributario) {
+    throw new Error('Faltan RADAR_TUTOR_LEGAL_WEBHOOK o RADAR_TUTOR_TRIBUTARIO_WEBHOOK: van los dos o ninguno.');
+  }
+  return { legal, tributario };
+}
+
+/** La dirección a la que n8n llama para buscar. Desde fuera, `localhost` no es el Radar. */
+function direccionPublica(url: string): string {
+  if (!url || ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(new URL(url).hostname)) {
+    throw new Error('Falta RADAR_PUBLIC_URL (o APP_BASE_URL) con la dirección pública del Radar; localhost no vale.');
+  }
+  return url.replace(/\/$/, '');
+}
+
+function instalacion(urlRadar: string): Instalacion {
+  const id = process.env.N8N_CREDENCIAL_OPENAI_ID?.trim();
+  if (!id) throw new Error('Falta N8N_CREDENCIAL_OPENAI_ID, el identificador de la credencial de OpenAI en n8n.');
+  return {
+    urlRadar: direccionPublica(urlRadar),
+    credencialOpenAi: { id, name: 'OpenAI' },
+    tutores: tutoresDelEntorno(),
+  };
+}
 
 /** Ruta del webhook. Fija: el Radar la lleva en su configuración. */
 const WEBHOOK_PATH = 'radar-asistente';
+
+/** Cabecera con la que se identifican el uno ante el otro: el Radar al llamar aquí y este flujo al buscar. */
+const CABECERA_SECRETO = 'x-radar-asistente';
+
+interface Credencial {
+  id: string;
+  name: string;
+}
 
 interface Nodo {
   id: string;
@@ -56,25 +95,33 @@ interface Nodo {
   type: string;
   typeVersion: number;
   position: [number, number];
+  webhookId?: string;
   parameters: Record<string, unknown>;
-  credentials?: Record<string, unknown>;
+  credentials?: Record<string, Credencial>;
   onError?: string;
 }
 
-function nodos(prompt: string, urlRadar: string): Nodo[] {
+function nodos(prompt: string, { urlRadar, credencialOpenAi, tutores }: Instalacion, credencialWebhook?: Credencial): Nodo[] {
   return [
+    // Solo entra el Radar. Cada respuesta gasta OpenAI y el tope de consultas vive en
+    // el Radar, no aquí: abierto, cualquiera que conociera la dirección preguntaba sin
+    // límite. Sin credencial n8n contesta 500, así que un descuido no lo deja abierto.
     {
       id: 'webhook',
       name: 'Webhook',
       type: 'n8n-nodes-base.webhook',
       typeVersion: 2,
       position: [-460, 0],
+      // Fijo: si falta, hay versiones de n8n que publican el webhook en otra dirección.
+      webhookId: WEBHOOK_PATH,
       parameters: {
         httpMethod: 'POST',
         path: WEBHOOK_PATH,
+        authentication: 'headerAuth',
         responseMode: 'responseNode',
         options: {},
       },
+      ...(credencialWebhook && { credentials: { httpHeaderAuth: credencialWebhook } }),
     },
     // El Radar manda el adjunto en base64 dentro del JSON. n8n necesita bytes de
     // verdad para poder extraer el texto de un PDF o enseñarle una imagen al
@@ -197,6 +244,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
       type: '@n8n/n8n-nodes-langchain.agent',
       typeVersion: 2,
       position: [460, 0],
+      onError: 'continueErrorOutput',
       parameters: {
         promptType: 'define',
         // La pregunta SIEMPRE, y el texto del documento cuando lo haya.
@@ -228,7 +276,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
       typeVersion: 1.2,
       position: [300, 220],
       parameters: { model: { __rl: true, value: 'gpt-4o', mode: 'list' }, options: { temperature: 0.2 } },
-      credentials: { openAiApi: CREDENCIAL_OPENAI },
+      credentials: { openAiApi: credencialOpenAi },
     },
     // La memoria se indexa por el USUARIO del Radar, no por la pestaña del
     // navegador. Los tutores usan un id de `sessionStorage`, que se pierde al
@@ -284,7 +332,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
             // responde 401. El síntoma que veía el usuario era «hubo un problema al
             // buscar propiedades», sin más pista.
             {
-              name: 'x-radar-asistente',
+              name: CABECERA_SECRETO,
               valueProvider: 'fieldValue',
               value: '={{ $(\'Webhook\').first().json.body.secreto }}',
             },
@@ -297,53 +345,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
         },
       },
     },
-    {
-      id: 'tool-legal',
-      name: 'consultar_tutor_legal',
-      type: '@n8n/n8n-nodes-langchain.toolHttpRequest',
-      typeVersion: 1.1,
-      position: [720, 220],
-      parameters: {
-        toolDescription:
-          'Consulta al Tutor Legal CRECE, especialista en derecho inmobiliario colombiano: '
-          + 'contratos, promesas de compraventa, certificados de tradición y libertad (CTL), '
-          + 'propiedad horizontal, arrendamientos, estudio de títulos y procesos de remate. '
-          + 'Pásale la pregunta completa y, si hay documento, su texto. Su respuesta ES la '
-          + 'respuesta buena: entrégala completa, no la resumas.',
-        method: 'POST',
-        url: TUTORES.legal,
-        sendBody: true,
-        specifyBody: 'json',
-        jsonBody:
-          '={{ JSON.stringify({ pregunta: $fromAI(\'pregunta\', \'La consulta legal completa, con todo el contexto\', \'string\'), '
-          + 'documentos_adicionales: $fromAI(\'documento\', \'Texto del documento adjunto, vacío si no hay\', \'string\'), '
-          + 'sessionId: \'radar-\' + $(\'Webhook\').first().json.body.sessionId }) }}',
-        options: {},
-      },
-    },
-    {
-      id: 'tool-tributario',
-      name: 'consultar_tutor_tributario',
-      type: '@n8n/n8n-nodes-langchain.toolHttpRequest',
-      typeVersion: 1.1,
-      position: [860, 220],
-      parameters: {
-        toolDescription:
-          'Consulta al Tutor Tributario y Financiero CRECE: impuestos (predial, renta, ganancia '
-          + 'ocasional, valorización), declaración de renta del inversionista, crédito hipotecario, '
-          + 'abonos a capital, apalancamiento y finanzas personales. Su respuesta ES la respuesta '
-          + 'buena: entrégala completa, no la resumas.',
-        method: 'POST',
-        url: TUTORES.tributario,
-        sendBody: true,
-        specifyBody: 'json',
-        jsonBody:
-          '={{ JSON.stringify({ pregunta: $fromAI(\'pregunta\', \'La consulta tributaria o financiera completa\', \'string\'), '
-          + 'documentos_adicionales: $fromAI(\'documento\', \'Texto del documento adjunto, vacío si no hay\', \'string\'), '
-          + 'sessionId: \'radar-\' + $(\'Webhook\').first().json.body.sessionId }) }}',
-        options: {},
-      },
-    },
+    ...(tutores ? herramientasDeTutores(tutores) : []),
     {
       id: 'responder',
       name: 'Respond to Webhook',
@@ -368,6 +370,59 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
         respondWith: 'json',
         responseBody:
           '={{ { output: \'Tuve un problema técnico procesando tu consulta. Vuelve a intentarlo en un momento.\' } }}',
+        // Con un 200 el Radar la cobraría como una consulta contestada.
+        options: { responseCode: 500 },
+      },
+    },
+  ];
+}
+
+function herramientasDeTutores(tutores: Tutores): Nodo[] {
+  return [
+    {
+      id: 'tool-legal',
+      name: 'consultar_tutor_legal',
+      type: '@n8n/n8n-nodes-langchain.toolHttpRequest',
+      typeVersion: 1.1,
+      position: [720, 220],
+      parameters: {
+        toolDescription:
+          'Consulta al Tutor Legal CRECE, especialista en derecho inmobiliario colombiano: '
+          + 'contratos, promesas de compraventa, certificados de tradición y libertad (CTL), '
+          + 'propiedad horizontal, arrendamientos, estudio de títulos y procesos de remate. '
+          + 'Pásale la pregunta completa y, si hay documento, su texto. Su respuesta ES la '
+          + 'respuesta buena: entrégala completa, no la resumas.',
+        method: 'POST',
+        url: tutores.legal,
+        sendBody: true,
+        specifyBody: 'json',
+        jsonBody:
+          '={{ JSON.stringify({ pregunta: $fromAI(\'pregunta\', \'La consulta legal completa, con todo el contexto\', \'string\'), '
+          + 'documentos_adicionales: $fromAI(\'documento\', \'Texto del documento adjunto, vacío si no hay\', \'string\'), '
+          + 'sessionId: \'radar-\' + $(\'Webhook\').first().json.body.sessionId }) }}',
+        options: {},
+      },
+    },
+    {
+      id: 'tool-tributario',
+      name: 'consultar_tutor_tributario',
+      type: '@n8n/n8n-nodes-langchain.toolHttpRequest',
+      typeVersion: 1.1,
+      position: [860, 220],
+      parameters: {
+        toolDescription:
+          'Consulta al Tutor Tributario y Financiero CRECE: impuestos (predial, renta, ganancia '
+          + 'ocasional, valorización), declaración de renta del inversionista, crédito hipotecario, '
+          + 'abonos a capital, apalancamiento y finanzas personales. Su respuesta ES la respuesta '
+          + 'buena: entrégala completa, no la resumas.',
+        method: 'POST',
+        url: tutores.tributario,
+        sendBody: true,
+        specifyBody: 'json',
+        jsonBody:
+          '={{ JSON.stringify({ pregunta: $fromAI(\'pregunta\', \'La consulta tributaria o financiera completa\', \'string\'), '
+          + 'documentos_adicionales: $fromAI(\'documento\', \'Texto del documento adjunto, vacío si no hay\', \'string\'), '
+          + 'sessionId: \'radar-\' + $(\'Webhook\').first().json.body.sessionId }) }}',
         options: {},
       },
     },
@@ -379,7 +434,7 @@ function nodos(prompt: string, urlRadar: string): Nodo[] {
  * sub-nodo HACIA el agente, que es al revés de lo que uno esperaría, y todas las
  * herramientas entran por el mismo índice 0: se apilan, no se reparten.
  */
-function conexiones(): Record<string, unknown> {
+function conexiones(conTutores: boolean): Record<string, unknown> {
   const alAgente = (tipo: string) => ({ [tipo]: [[{ node: 'AI Agent', type: tipo, index: 0 }]] });
   return {
     Webhook: { main: [[{ node: '¿Trae adjunto?', type: 'main', index: 0 }]] },
@@ -405,8 +460,10 @@ function conexiones(): Record<string, unknown> {
     'OpenAI Chat Model': alAgente('ai_languageModel'),
     'Memoria por usuario': alAgente('ai_memory'),
     buscar_propiedades: alAgente('ai_tool'),
-    consultar_tutor_legal: alAgente('ai_tool'),
-    consultar_tutor_tributario: alAgente('ai_tool'),
+    ...(conTutores && {
+      consultar_tutor_legal: alAgente('ai_tool'),
+      consultar_tutor_tributario: alAgente('ai_tool'),
+    }),
     'AI Agent': {
       main: [
         [{ node: 'Respond to Webhook', type: 'main', index: 0 }],
@@ -416,13 +473,23 @@ function conexiones(): Record<string, unknown> {
   };
 }
 
-export async function construirWorkflow(urlRadar: string) {
+/** Deja del prompt lo que va con esta instalación: los bloques de `con-tutores` o los de `sin-tutores`. */
+function ajustarPrompt(prompt: string, conTutores: boolean): string {
+  const [queda, sobra] = conTutores ? ['con-tutores', 'sin-tutores'] : ['sin-tutores', 'con-tutores'];
+  return prompt
+    .replace(new RegExp(`<!-- ${sobra} -->\\n[\\s\\S]*?<!-- /${sobra} -->\\n`, 'g'), '')
+    .replace(new RegExp(`<!-- /?${queda} -->\\n`, 'g'), '');
+}
+
+export async function construirWorkflow(urlRadar: string, credencialWebhook?: Credencial) {
+  const destino = instalacion(urlRadar);
   const prompt = await readFile(new URL('../docs/n8n/asistente-radar.prompt.md', import.meta.url), 'utf8');
   return {
     name: NOMBRE,
-    nodes: nodos(prompt, urlRadar.replace(/\/$/, '')),
-    connections: conexiones(),
-    settings: { executionOrder: 'v1' as const },
+    nodes: nodos(ajustarPrompt(prompt, destino.tutores !== null), destino, credencialWebhook),
+    connections: conexiones(destino.tutores !== null),
+    // Las consultas traen lo que escribe cada persona y sus documentos: n8n no guarda las que salen bien.
+    settings: { executionOrder: 'v1' as const, saveDataSuccessExecution: 'none' as const },
   };
 }
 
@@ -451,27 +518,49 @@ async function buscarExistente(): Promise<string | null> {
   return lista.data?.find((w: { name: string; id: string }) => w.name === NOMBRE)?.id ?? null;
 }
 
+/**
+ * La credencial con la que el webhook reconoce al Radar: la que ya tenga el flujo
+ * publicado o, si no tiene, una nueva con el secreto del entorno. Sin ninguna de las
+ * dos falla antes de subir nada.
+ */
+async function credencialDelWebhook(existente: string | null): Promise<Credencial> {
+  const publicado: { nodes?: Nodo[] } | null = existente ? await api(`/workflows/${existente}`) : null;
+  const actual = publicado?.nodes?.find((n) => n.name === 'Webhook')?.credentials?.httpHeaderAuth;
+  if (actual) return { id: actual.id, name: actual.name };
+
+  // Recortado porque HTTP quita los espacios de los extremos: con ellos nunca coincidiría.
+  const secreto = process.env.RADAR_ASISTENTE_SECRETO?.trim();
+  if (!secreto) {
+    throw new Error('Falta RADAR_ASISTENTE_SECRETO, el mismo valor que tiene la web: sin él el webhook quedaría abierto.');
+  }
+  const creada = await api('/credentials', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `${NOMBRE} · webhook`,
+      type: 'httpHeaderAuth',
+      data: { name: CABECERA_SECRETO, value: secreto },
+    }),
+  });
+  console.log(`Creada la credencial «${creada.name}» · id ${creada.id}`);
+  return { id: creada.id, name: creada.name };
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  // La misma variable que ya usa el servidor para construir enlaces en los
-  // correos (`lib/env.ts`), para que no haya dos sitios donde escribir la
-  // dirección del Radar y uno se quede viejo. El respaldo es la de EasyPanel, que
-  // es donde vive hoy: `radarcrece.com` está reservado pero todavía no apunta a
-  // ningún sitio, y una herramienta que apunta a un dominio que no resuelve falla
-  // sin decir por qué.
-  const urlRadar = process.env.RADAR_PUBLIC_URL
-    ?? process.env.APP_BASE_URL
-    ?? 'https://joinsclee-radar.juno8i.easypanel.host';
-  const workflow = await construirWorkflow(urlRadar);
+  // La misma variable con la que el servidor construye los enlaces de los correos.
+  const urlRadar = process.env.RADAR_PUBLIC_URL?.trim() || process.env.APP_BASE_URL?.trim() || '';
 
   if (args.includes('--json')) {
-    console.log(JSON.stringify(workflow, null, 2));
+    console.log(JSON.stringify(await construirWorkflow(urlRadar), null, 2));
     return;
   }
 
+  // Antes de tocar n8n: que no quede creada una credencial de un flujo que no se va a subir.
+  instalacion(urlRadar);
   const existente = await buscarExistente();
   if (args.includes('--crear')) {
     if (existente) throw new Error(`Ya existe «${NOMBRE}» (id ${existente}). Usa --actualizar.`);
+    const workflow = await construirWorkflow(urlRadar, await credencialDelWebhook(null));
     const creado = await api('/workflows', { method: 'POST', body: JSON.stringify(workflow) });
     console.log(`Creado «${NOMBRE}» · id ${creado.id}`);
     console.log(`Webhook: ${credenciales().url}/webhook/${WEBHOOK_PATH}`);
@@ -480,6 +569,7 @@ async function main() {
   }
   if (args.includes('--actualizar') || args.includes('--actualizar-prompt')) {
     if (!existente) throw new Error(`No existe «${NOMBRE}». Usa --crear.`);
+    const workflow = await construirWorkflow(urlRadar, await credencialDelWebhook(existente));
     await api(`/workflows/${existente}`, { method: 'PUT', body: JSON.stringify(workflow) });
     console.log(`Actualizado «${NOMBRE}» · id ${existente}`);
     return;

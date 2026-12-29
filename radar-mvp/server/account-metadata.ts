@@ -23,6 +23,7 @@
  * Las cuentas anteriores a la migración se pasan con
  * `scripts/migrar-privilegios-app-metadata.ts`.
  */
+import { isDeepStrictEqual } from 'node:util';
 
 /**
  * Campos que solo el servidor puede decidir. Cubren el permiso (`plan`, `role`),
@@ -88,25 +89,23 @@ export function metadatosDeCuenta(user: CuentaSupabase | null | undefined): Reco
 }
 
 /**
- * Reparte una bolsa ya modificada en las dos que hay que escribir.
+ * Lo que cambió entre dos vistas de la cuenta, cada cosa en la bolsa que le toca.
  *
- * `app_metadata` conserva las claves que pone Supabase (`provider`, `providers`):
- * se pasan tal cual desde la cuenta original para no borrarlas al actualizar.
+ * Solo lo que cambió, porque Supabase conserva las claves que no recibe y borra las
+ * que llegan en `null`. Mandar la cuenta entera deshacía lo que otra petición hubiera
+ * guardado desde que se leyó: un favorito, o el plan recién pagado.
  */
 export function separarMetadatos(
-  bolsa: Record<string, unknown>,
-  appMetadataActual: Record<string, unknown> | null | undefined,
+  antes: Record<string, unknown>,
+  despues: Record<string, unknown>,
 ): { userMetadata: Record<string, unknown>; appMetadata: Record<string, unknown> } {
   const userMetadata: Record<string, unknown> = {};
-  const appMetadata: Record<string, unknown> = { ...(appMetadataActual ?? {}) };
+  const appMetadata: Record<string, unknown> = {};
 
-  for (const [clave, valor] of Object.entries(bolsa)) {
-    if (ES_AUTORIZACION.has(clave)) appMetadata[clave] = valor;
-    else userMetadata[clave] = valor;
-  }
-  // Un campo que el updater borró tiene que desaparecer también de app_metadata.
-  for (const campo of CAMPOS_AUTORIZACION) {
-    if (!(campo in bolsa)) delete appMetadata[campo];
+  for (const clave of new Set([...Object.keys(antes), ...Object.keys(despues)])) {
+    if (isDeepStrictEqual(antes[clave], despues[clave])) continue;
+    const bolsa = ES_AUTORIZACION.has(clave) ? appMetadata : userMetadata;
+    bolsa[clave] = despues[clave] ?? null;
   }
   return { userMetadata, appMetadata };
 }
@@ -122,6 +121,32 @@ export function privilegiosEnBolsaDelUsuario(
 ): CampoAutorizacion[] {
   const bolsa = userMetadata ?? {};
   return CAMPOS_AUTORIZACION.filter((campo) => bolsa[campo] !== undefined);
+}
+
+/**
+ * Lo que pueden ocupar juntos los guardados y las simulaciones de una persona: unos 200 guardados.
+ *
+ * Supabase mete los metadatos enteros en el token, y el token va en cada petición. Cuando pasa de unos
+ * 56 KB Supabase ya no contesta, y esa persona se queda fuera de todo: ni siquiera puede quitar lo que
+ * le sobra. Con este tope, una cuenta llena da un token de unos 41, y aún caben años de pagos.
+ */
+const BYTES_PARA_LO_GUARDADO = 20_000;
+
+/** No es un fallo: hay que quitar algo antes de guardar más. */
+export class CuentaLlena extends Error {
+  constructor() {
+    super('Tu cuenta está llena. Quita algún guardado o alguna simulación para añadir más.');
+  }
+}
+
+const loQueOcupa = ({ favorites, radar_simulations }: Record<string, unknown>): number => (
+  Buffer.byteLength(JSON.stringify([favorites, radar_simulations]))
+);
+
+/** Lanza `CuentaLlena` si se añade algo que ya no cabe. Quitar, o dejarlo como estaba, se puede siempre. */
+export function exigirQueQuepa(antes: Record<string, unknown>, despues: Record<string, unknown>): void {
+  const ocupa = loQueOcupa(despues);
+  if (ocupa > BYTES_PARA_LO_GUARDADO && ocupa > loQueOcupa(antes)) throw new CuentaLlena();
 }
 
 const PLANES_PAGOS = new Set(['pro', 'suscrito', 'premium']);

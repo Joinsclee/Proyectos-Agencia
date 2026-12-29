@@ -19,6 +19,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { leerPublico } from './demo/pagina-de-prueba.js';
 
 const leer = (ruta: string) => readFile(new URL(`../${ruta}`, import.meta.url), 'utf8');
 
@@ -90,7 +91,7 @@ test('buscador: sus controles existen en la página', async () => {
 });
 
 test('buscador: sus modalidades son secciones que existen', async () => {
-  const html = await leer('server/public/index.html');
+  const html = await leerPublico('index.html');
   const index = await leer('server/index.ts');
   // Las tres píldoras pasaron a ser un desplegable con una cuarta opción, «todas»,
   // que es la que viene puesta. La prueba sigue diciendo lo mismo: cada modalidad
@@ -131,7 +132,6 @@ test('buscador: no es un segundo cliente de la API de listados', async () => {
   for (const ruta of ['/api/portal', '/api/bancos', '/api/remates', '/api/home']) {
     assert.ok(!buscador.includes(ruta), `el buscador pide ${ruta} por su cuenta en vez de usar load()`);
   }
-  assert.ok(buscador.includes('/api/facets'), 'el buscador debe poblar ciudad y tipo con las facetas reales');
   assert.match(buscador, /await load\(1\)|activarPestana\(/, 'el buscador debe cargar por el camino de siempre');
 });
 

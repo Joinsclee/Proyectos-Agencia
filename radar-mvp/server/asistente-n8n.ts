@@ -47,8 +47,10 @@ export type RespuestaAsistente =
  * llamarse `output` o alguno de sus alias. Se aceptan todos porque n8n cambia la
  * forma según por qué rama del workflow salió, y una respuesta buena que no
  * sabemos leer se ve igual que un fallo.
+ *
+ * `abandono` corta la espera si ya no hay nadie al otro lado.
  */
-export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise<RespuestaAsistente> {
+export async function preguntarAlAsistente(peticion: PeticionAsistente, abandono?: AbortSignal): Promise<RespuestaAsistente> {
   if (!env.RADAR_ASISTENTE_WEBHOOK || !env.RADAR_ASISTENTE_SECRETO) {
     return { ok: false, error: 'El asistente no está disponible en este momento.' };
   }
@@ -57,8 +59,12 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise
   try {
     const res = await fetch(env.RADAR_ASISTENTE_WEBHOOK, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: control.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        // Con esto n8n sabe que llama el Radar, y rechaza al resto sin ejecutar nada.
+        'x-radar-asistente': env.RADAR_ASISTENTE_SECRETO,
+      },
+      signal: abandono ? AbortSignal.any([control.signal, abandono]) : control.signal,
       body: JSON.stringify({
         pregunta: peticion.pregunta,
         sessionId: peticion.sessionId,
@@ -81,6 +87,10 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise
       log.error('n8n respondió sin texto reconocible');
       return { ok: false, error: 'El asistente no pudo responder. Vuelve a intentarlo en un momento.' };
     }
+    if (AVISO_DE_AVERIA.test(texto)) {
+      log.error('n8n contestó con su aviso de avería');
+      return { ok: false, error: 'El asistente no pudo responder. Vuelve a intentarlo en un momento.' };
+    }
     return { ok: true, respuesta: texto };
   } catch (e) {
     // Un aborto por tiempo se distingue de un fallo de red: la respuesta que ve
@@ -98,6 +108,12 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente): Promise
     clearTimeout(reloj);
   }
 }
+
+/**
+ * Lo que contesta el flujo cuando falla por dentro, y con un 200 (`Respuesta Error` en
+ * `scripts/n8n-asistente.ts`). Tomado por respuesta, le gastaba a la persona una consulta.
+ */
+const AVISO_DE_AVERIA = /^Tuve un problema técnico procesando tu consulta/;
 
 /** Los nombres que puede tener el texto de la respuesta, en orden de preferencia. */
 const ALIAS = ['output', 'respuesta', 'respuesta_final', 'response', 'message', 'text'] as const;

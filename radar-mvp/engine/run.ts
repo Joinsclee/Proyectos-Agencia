@@ -212,27 +212,37 @@ function poolDesde(rows: Row[]): Comp[] {
   return pool;
 }
 
+type Veredicto = { row: Row; v: Verdict };
+
+/** Cada orden toca una decena de índices por fila, y la base corta a los 30 s. */
+const VEREDICTOS_POR_GRUPO = 200;
+
 /**
- * Persiste el veredicto. Como ya NO cargamos features (proyección ligera), hay
- * que cuidar no pisarlo al escribir:
- *  - FincaRaíz (87K filas): solo columnas is_opportunity/discount_pct. NO se
- *    toca features (conserva las fotos). market.* no aplica a su autoanálisis.
- *  - Bancos (~430): merge de features.market re-leyendo SU fila (barato).
+ * Guarda de una vez el veredicto de un grupo de avisos del portal. Solo escribe las columnas
+ * del veredicto: `features` no se toca, que ahí están las fotos. `market.*` no aplica a su
+ * autoanálisis.
  */
-async function persist(row: Row, v: Verdict): Promise<boolean> {
-  if (row.source === 'fincaraiz') {
-    const { error } = await supabase
-      .from('inmuebles')
-      .update({ is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct,
-                crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel })
-      .eq('id', row.id);
-    if (error) { log.error(`persist ${row.id}: ${error.message}`); return false; }
-    return true;
-  }
-  // Banco: re-leer features actuales para no perder fotos/descripción al mergear.
-  const { data } = await supabase.from('inmuebles').select('features').eq('id', row.id).single();
+async function guardarGrupo(grupo: Veredicto[]): Promise<boolean> {
+  const { data, error } = await supabase.rpc('guardar_veredictos', {
+    p_veredictos: grupo.map(({ row, v }) => ({
+      id: row.id, is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct,
+      crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel,
+    })),
+  });
+  if (error) { log.error(`grupo de ${grupo.length} veredictos: ${error.message}`); return false; }
+  if (data !== grupo.length) log.warn(`${data} de ${grupo.length} veredictos: los demás avisos ya no están en la base`);
+  return true;
+}
+
+/** Guarda el veredicto de una ficha de banco, con su detalle de mercado dentro de `features`. */
+async function guardarBanco({ row, v }: Veredicto): Promise<boolean> {
+  // Re-leer features actuales para no perder fotos/descripción al mergear.
+  // Si no se pueden leer, no se escribe: guardar solo `market` borraría todo lo
+  // demás. La corrida de mañana lo vuelve a intentar.
+  const { data, error: errorAlLeer } = await supabase.from('inmuebles').select('features, last_seen_at').eq('id', row.id).single();
+  if (errorAlLeer) { log.error(`persist ${row.id}: no se pudieron leer sus atributos (${errorAlLeer.message}); se deja como está`); return false; }
   const features = {
-    ...((data?.features as Record<string, unknown>) ?? {}),
+    ...((data.features as Record<string, unknown>) ?? {}),
     market: {
       market_ppm2: v.market_ppm2,
       candidate_ppm2: v.candidate_ppm2,
@@ -244,25 +254,37 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
       evaluated_at: new Date().toISOString(),
     },
   };
-  const { error } = await supabase
+  // Solo si nadie la ha renovado desde que se leyó: si una carga acaba de traer fotos
+  // nuevas, escribir aquí devolvería las viejas. La segunda vuelta la lee otra vez.
+  const { data: guardada, error } = await supabase
     .from('inmuebles')
     .update({ is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct, features,
               crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel })
-    .eq('id', row.id);
+    .eq('id', row.id)
+    .eq('last_seen_at', data.last_seen_at)
+    .select('id');
   if (error) { log.error(`persist ${row.id}: ${error.message}`); return false; }
-  return true;
+  return guardada.length > 0;
 }
 
-/** Corre updates en lotes con concurrencia limitada. */
-async function persistAll(items: Array<{ row: Row; v: Verdict }>): Promise<number> {
-  let ok = 0;
-  const CONC = 20;
-  for (let i = 0; i < items.length; i += CONC) {
-    const slice = items.slice(i, i + CONC);
-    const res = await Promise.all(slice.map(({ row, v }) => persist(row, v)));
-    ok += res.filter(Boolean).length;
-  }
-  return ok;
+/** Guarda por tandas de `tamano`, y dentro de cada una lo que diga `guardar`. Devuelve los que no entraron. */
+async function porTandas(items: Veredicto[], tamano: number, guardar: (tanda: Veredicto[]) => Promise<Veredicto[]>): Promise<Veredicto[]> {
+  const fallidos: Veredicto[] = [];
+  for (let i = 0; i < items.length; i += tamano) fallidos.push(...await guardar(items.slice(i, i + tamano)));
+  return fallidos;
+}
+
+/** Devuelve los que no se guardaron. */
+async function persistAll(items: Veredicto[]): Promise<Veredicto[]> {
+  const delPortal = items.filter(({ row }) => row.source === 'fincaraiz');
+  const deBancos = items.filter(({ row }) => row.source !== 'fincaraiz');
+  return [
+    ...await porTandas(delPortal, VEREDICTOS_POR_GRUPO, async (grupo) => (await guardarGrupo(grupo) ? [] : grupo)),
+    ...await porTandas(deBancos, 20, async (tanda) => {
+      const guardadas = await Promise.all(tanda.map(guardarBanco));
+      return tanda.filter((_, i) => !guardadas[i]);
+    }),
+  ];
 }
 
 export async function run(opts: Opts = parseArgs()) {
@@ -306,7 +328,7 @@ export async function run(opts: Opts = parseArgs()) {
     : await loadAll(opts.source);
   log.info(`Candidatos: ${candidates.length}`);
 
-  const toWrite: Array<{ row: Row; v: Verdict }> = [];
+  const toWrite: Veredicto[] = [];
   const tally = { opp: 0, high: 0, insuff: 0, evaluable: 0 };
   const bySource: Record<string, { opp: number; total: number }> = {};
 
@@ -353,21 +375,27 @@ export async function run(opts: Opts = parseArgs()) {
     const same = (row.is_opportunity ?? false) === v.is_opportunity
       && (row.is_high ?? false) === v.is_high
       && (row.crece_tier ?? null) === (v.crece_tier ?? null)
+      && (row.cascada_nivel ?? null) === (v.cascada_nivel ?? null)
       && Math.round((row.crece_index ?? -1) * 100) === Math.round((v.crece_index ?? -1) * 100)
       && Math.round((row.discount_pct ?? -999) * 10) === Math.round((v.discount_pct ?? -999) * 10);
     return !same;
   });
   log.info(`Persistiendo veredictos… ${changed.length} con cambios (${toWrite.length - changed.length} sin cambio, se omiten)`);
-  const written = await persistAll(changed);
+  // Las que tropiezan tienen una segunda vuelta, que lo normal es que la base estuviera
+  // ocupada. Si aun así queda alguna se dice: los avisos dan por valorado todo lo anterior
+  // a una corrida buena, y una oportunidad sin guardar se quedaría fuera del correo.
+  const pending = (await persistAll(await persistAll(changed))).length;
+  const written = changed.length - pending;
+  if (pending) log.error(`${pending} veredictos sin guardar`);
   log.info(`✅ ${written}/${changed.length} filas actualizadas`);
-  return { evaluated: candidates.length, opportunities: tally.opp, written };
+  return { evaluated: candidates.length, opportunities: tally.opp, written, pending };
 }
 
 if (isEntrypoint(import.meta.url)) {
   run()
     .then((r) => {
       log.info('Done', r);
-      process.exit(0);
+      process.exit(r.pending ? 1 : 0);
     })
     .catch((e) => {
       log.error('Failed', e);

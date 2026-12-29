@@ -23,7 +23,7 @@
     "engine": "tsx engine/run.ts",
     "test:portals": "tsx scripts/test-all-portals.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test engine/*.test.ts lib/*.test.ts server/*.test.ts cron/*.test.ts scrapers/CO/rematandobienes/*.test.ts",
+    "test": "DOTENV_CONFIG_PATH=/dev/null SUPABASE_URL=https://ci-placeholder.supabase.co SUPABASE_SERVICE_ROLE_KEY=ci-placeholder-service-role-key-000000 node --import tsx --test engine/*.test.ts lib/*.test.ts server/*.test.ts server/demo/*.test.ts cron/*.test.ts scrapers/CO/aval/*.test.ts scrapers/CO/fincaraiz/*.test.ts scrapers/CO/rematandobienes/*.test.ts",
     "test:e2e": "node --import tsx --test --test-concurrency=1 e2e/*.test.ts",
     "test:all": "npm test && npm run test:e2e",
     "scrape:fincaraiz": "tsx scrapers/CO/fincaraiz/index.ts",
@@ -38,16 +38,20 @@
     "remates:publicar-sesion": "tsx scripts/publicar-sesion-remates.ts"
   },
   "dependencies": {
-    "@mendable/firecrawl-js": "^4.0.0",
+    "@mendable/firecrawl-js": "^4.61.0",
     "@supabase/supabase-js": "^2.45.0",
     "dotenv": "^16.4.5",
-    "mammoth": "^1.12.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
+    "pg": "^8.23.1",
     "playwright": "^1.60.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.19.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
     "typescript": "^5.6.0"
   }
 }

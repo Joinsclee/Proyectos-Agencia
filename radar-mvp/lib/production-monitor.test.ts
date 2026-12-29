@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
 import {
+  DATA_PROBES,
   DEFAULT_MONITOR_PROBES,
   monitorMarkdown,
   normalizeMonitorBaseUrl,
@@ -66,6 +69,21 @@ describe('monitor de producción', () => {
     assert.match(monitorMarkdown(report), /FALLO/);
   });
 
+  // Una web que abre pero no puede leer ni una ficha contestaba «lista» igual.
+  test('un catálogo que no se puede leer abre incidente aunque el proceso esté listo', async () => {
+    const lista = { ok: true, status: 'ready', uptime_s: 20 };
+    const revisar = async (cuerpo: object) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test',
+      probes: [DEFAULT_MONITOR_PROBES[1]],
+      fetchImpl: async () => json(cuerpo),
+    })).results[0].error;
+
+    assert.match(await revisar({ ...lista, catalogo: 'no responde' }) ?? '', /catálogo.*no responde/i);
+    assert.match(await revisar({ ...lista, catalogo: 'vacío' }) ?? '', /catálogo.*vacío/i);
+    assert.equal(await revisar({ ...lista, catalogo: 'accesible' }), null);
+    assert.equal(await revisar(lista), null, 'la versión que aún no lo informa sigue pasando');
+  });
+
   // H-29: la página de planes devolvió 502 durante la auditoría y ninguna sonda
   // lo vio, porque las tres que había miraban la salud del proceso. Un proceso
   // sano puede servir una página rota, así que esta sonda mira la página.
@@ -124,6 +142,61 @@ describe('monitor de producción', () => {
       baseUrl: 'https://radar.test', probes: [api], fetchImpl: async () => json(PLANES_API_OK),
     });
     assert.equal(sana.ok, true);
+  });
+
+  // El 27/12/2026 la web iba bien, Remates llevaba semanas vacía y el calendario la daba
+  // por buena. Nadie se enteró, porque la revisión diaria solo miraba si la web abría.
+  test('una sección vacía o una carga parada se ven aunque la web vaya bien', async () => {
+    const carga = (nombre: string, cambios = {}) => ({ nombre, dias: 4.8, estado: 'ok', vencida: false, ...cambios });
+    const alDia = {
+      available: true, portal_total: 137_555, bancos: 375, remates: 80,
+      frescura: { fuentes: [carga('bancos'), carga('remates')] },
+    };
+    const revisar = async (cuerpo: object) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test', probes: DATA_PROBES, fetchImpl: async () => json(cuerpo),
+    })).results[0].error;
+    const conCarga = (cambios: object) => revisar({ ...alDia, frescura: { fuentes: [carga('bancos', cambios)] } });
+
+    assert.equal(await revisar(alDia), null);
+    assert.match(await revisar({ ...alDia, remates: 0 }) ?? '', /Remates está vacía/);
+    assert.match(await conCarga({ vencida: true, dias: 19.6 }) ?? '', /bancos.*hace 19 días/);
+    assert.match(await conCarga({ vencida: true, estado: 'error' }) ?? '', /bancos.*falló o llegó incompleta/);
+    assert.match(await conCarga({ vencida: true, dias: null }) ?? '', /bancos.*nunca/);
+    assert.match(await revisar({ ...alDia, frescura: null }) ?? '', /no se sabe de cuándo/);
+    assert.match(await revisar({ available: false }) ?? '', /no se pudieron leer/);
+  });
+
+  // La web enseña la última copia aunque no consiga recalcularla. Con el recuento
+  // fallando un mes, la copia seguía diciendo «hace 0 días» y cerraba el aviso.
+  test('unas cifras que la web no consigue recalcular no acreditan que todo esté al día', async () => {
+    const DIA_MIN = 24 * 60;
+    const alDia = {
+      available: true, portal_total: 137_555, bancos: 375, remates: 80,
+      frescura: { fuentes: [{ nombre: 'bancos', dias: 0, estado: 'ok', vencida: false }] },
+    };
+    const revisar = async (calculadas_hace_min?: number) => (await runProductionMonitor({
+      baseUrl: 'https://radar.test', probes: DATA_PROBES, fetchImpl: async () => json({ ...alDia, calculadas_hace_min }),
+    })).results[0].error;
+
+    assert.match(await revisar(31 * DIA_MIN) ?? '', /cifras.*hace 31 días/);
+    assert.equal(await revisar(DIA_MIN + 180), null, 'sin visitas, la copia es la de la revisión de ayer');
+    assert.equal(await revisar(undefined), null, 'la versión que aún no lo informa sigue pasando');
+  });
+
+  test('las cifras tienen el minuto que necesitan recién arrancada la web', async () => {
+    const lenta = createServer((_, res) => {
+      setTimeout(() => {
+        res.setHeader('content-type', 'application/json');
+        res.end('{"available":false}');
+      }, 5_500);
+    });
+    await new Promise<void>((listo) => { lenta.listen(0, '127.0.0.1', listo); });
+    const { port } = lenta.address() as AddressInfo;
+
+    const { results: [cifras] } = await runProductionMonitor({ baseUrl: `http://127.0.0.1:${port}`, probes: DATA_PROBES });
+    lenta.close();
+
+    assert.equal(cifras.status, 200, cifras.error ?? '');
   });
 
   test('falla si el contrato JSON cambia', async () => {

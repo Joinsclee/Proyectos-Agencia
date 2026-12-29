@@ -144,6 +144,8 @@ Estado: **en curso**
       `engine/zone-comps.ts`), así que el proxy
       manda tráfico a un proceso que todavía está cargando. Es la explicación más
       plausible de los smokes rojos del 26 y 27 de julio.
+      Desde diciembre de 2026 `/ready` cuenta además si el catálogo se puede leer
+      (`catalogo`) y el monitor abre incidente si no; falta que espere a la precarga.
 - [x] Imagen Docker web multi-stage, dependencias de producción y ejecución como
   usuario no-root.
 - [x] Degradación explícita de estadísticas: una caída temporal de Supabase no

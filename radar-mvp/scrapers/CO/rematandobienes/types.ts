@@ -69,7 +69,7 @@ export const RemateSchema = z.object({
   image_url: z.string().url().nullable().optional(),
 
   // extra
-  features: z.record(z.unknown()).default({}),
+  features: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type Remate = z.infer<typeof RemateSchema>;

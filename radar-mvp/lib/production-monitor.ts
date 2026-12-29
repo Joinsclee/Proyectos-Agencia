@@ -47,7 +47,11 @@ const readinessValidator = (body: unknown): string | null => {
   if (!value || value.ok !== true || value.status !== 'ready') {
     return 'Respuesta de readiness inválida';
   }
-  return typeof value.uptime_s === 'number' ? null : 'Readiness sin uptime';
+  if (typeof value.uptime_s !== 'number') return 'Readiness sin uptime';
+  // Sin el campo pasa: lo mide también contra versiones desplegadas que aún no lo traen.
+  return value.catalogo === undefined || value.catalogo === 'accesible'
+    ? null
+    : `La web abre pero el catálogo está «${String(value.catalogo)}»`;
 };
 
 const configValidator = (body: unknown): string | null => {
@@ -108,12 +112,65 @@ const planesApiValidator = (body: unknown): string | null => {
 
 export const DEFAULT_MONITOR_PROBES: MonitorProbe[] = [
   { name: 'liveness', path: '/health', maxLatencyMs: 2_000, validate: healthValidator },
-  { name: 'readiness', path: '/ready', maxLatencyMs: 2_500, validate: readinessValidator },
+  // Lee una ficha con hasta 3,5 s de paciencia: el margen es para oír la causa si falla.
+  { name: 'readiness', path: '/ready', maxLatencyMs: 4_500, validate: readinessValidator },
   { name: 'config', path: '/api/config', maxLatencyMs: 3_000, validate: configValidator },
   {
     name: 'planes', path: '/planes', maxLatencyMs: 4_000, accept: 'html', validate: planesValidator,
   },
   { name: 'planes-api', path: '/api/plans', maxLatencyMs: 3_000, validate: planesApiValidator },
+];
+
+const SECCIONES = [['portal_total', 'Portales'], ['bancos', 'Bancos'], ['remates', 'Remates']];
+
+function describirCarga(carga: Record<string, unknown>): string {
+  const { nombre, dias, estado } = carga;
+  if (typeof dias !== 'number') return `${nombre}: nunca ha traído nada`;
+  const fallo = estado === 'error' ? 'la última carga falló o llegó incompleta; ' : '';
+  return `${nombre}: ${fallo}lo último que entró fue hace ${Math.floor(dias)} días`;
+}
+
+/**
+ * La web recalcula sus cifras cuando alguien las pide y, mientras no lo consigue, enseña
+ * las últimas. Sin visitas, lo que ve esta revisión es la copia que dejó la de ayer; de
+ * día y medio para arriba es que no puede, y con cifras viejas no se acredita nada.
+ */
+const CIFRAS_VIEJAS_MIN = 36 * 60;
+const DIA_MIN = 24 * 60;
+
+function cifrasViejas(minutos: unknown): string[] {
+  // Sin el campo pasa: lo mide también contra versiones desplegadas que aún no lo traen.
+  if (typeof minutos !== 'number' || minutos < CIFRAS_VIEJAS_MIN) return [];
+  return [`las cifras son de hace ${Math.floor(minutos / DIA_MIN)} días: la web no consigue recalcularlas`];
+}
+
+/** Qué secciones no tienen nada que enseñar y qué cargas van con retraso. */
+const datosValidator = (body: unknown): string | null => {
+  const value = object(body);
+  if (!value || value.available !== true) return 'Las cifras no se pudieron leer';
+  const vacias = SECCIONES
+    .filter(([campo]) => !(Number(value[campo]) > 0))
+    .map(([, nombre]) => `la sección ${nombre} está vacía`);
+  const cargas = object(value.frescura)?.fuentes;
+  const retrasadas = Array.isArray(cargas)
+    ? cargas.map(object).filter((c) => c !== null).filter((c) => c.vencida === true).map(describirCarga)
+    : ['no se sabe de cuándo son los datos'];
+  return [...cifrasViejas(value.calculadas_hace_min), ...vacias, ...retrasadas].join(' · ') || null;
+};
+
+/**
+ * ¿Hay datos que enseñar, y son recientes?
+ *
+ * Aparte de las sondas de arriba porque es otra avería: la web puede ir perfecta con
+ * una sección vacía, y arreglarlo no es desplegar sino volver a cargar. El minuto es
+ * por si la web acaba de arrancar: solo contar Portales ha tardado 19 s.
+ *
+ * Mira también si la web está viva para saber de quién es el fallo: si lo está y las
+ * cifras no contestan, el aviso es de aquí, porque ninguna otra revisión las pide.
+ */
+export const DATA_PROBES: MonitorProbe[] = [
+  { name: 'datos', path: '/api/stats', maxLatencyMs: 60_000, validate: datosValidator },
+  { name: 'liveness', path: '/health', maxLatencyMs: 5_000, validate: healthValidator },
 ];
 
 export function normalizeMonitorBaseUrl(input: string): string {
@@ -149,7 +206,6 @@ export async function runProductionMonitor(options: {
   const baseUrl = normalizeMonitorBaseUrl(options.baseUrl);
   const probes = options.probes ?? DEFAULT_MONITOR_PROBES;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 5_000;
   const now = options.now ?? (() => performance.now());
   const checkedAt = (options.checkedAt ?? (() => new Date()))().toISOString();
   const started = now();
@@ -163,7 +219,7 @@ export async function runProductionMonitor(options: {
       const response = await fetchImpl(`${baseUrl}${probe.path}`, {
         headers: { Accept: esHtml ? 'text/html' : 'application/json' },
         redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(options.timeoutMs ?? Math.max(5_000, probe.maxLatencyMs)),
       });
       status = response.status;
       if (!response.ok) {

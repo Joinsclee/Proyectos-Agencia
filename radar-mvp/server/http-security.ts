@@ -5,16 +5,18 @@ import { extname } from 'node:path';
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "base-uri 'self'",
-  "connect-src 'self'",
+  // El mapa: sus calles las sirve OpenFreeMap, que no pone cookies.
+  "connect-src 'self' https://tiles.openfreemap.org",
   "font-src 'self' https://fonts.gstatic.com",
   "form-action 'self' https://checkout.wompi.co",
   'frame-ancestors \'none\'',
-  'frame-src https://www.google.com',
+  "frame-src 'none'",
   "img-src 'self' data: https:",
   "media-src 'self'",
   "object-src 'none'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "worker-src 'self'",
 ].join('; ');
 
 /**
@@ -42,6 +44,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   '.jpeg': 'image/jpeg',
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.mp4': 'video/mp4',
   '.png': 'image/png',

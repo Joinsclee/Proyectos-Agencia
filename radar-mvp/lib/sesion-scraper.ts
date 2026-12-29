@@ -17,7 +17,7 @@
  * a hacer el login. Lo que sí hace es que ese login valga para el servidor y no
  * solo para el portátil de quien lo hizo.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { supabase } from './supabase.js';
 import { createLogger } from './logger.js';
@@ -63,7 +63,11 @@ export async function consultarSesion(nombre: string): Promise<SesionGuardada | 
 }
 
 /**
- * Deja la sesión en disco si no está ya, descargándola del almacén compartido.
+ * Deja en disco la sesión más reciente: la que ya estaba o la publicada en la base.
+ *
+ * Ganaba siempre la del disco, y el contenedor la guarda ahí la primera vez que la
+ * baja: tras renovar el login seguía entrando con la caducada hasta el siguiente
+ * despliegue.
  *
  * Devuelve de dónde salió, para que el log del scrape diga con qué sesión corrió
  * — es el primer dato que se busca cuando un scrape autenticado devuelve cero
@@ -73,18 +77,19 @@ export async function asegurarSesionLocal(
   nombre: string,
   rutaArchivo: string,
 ): Promise<'disco' | 'base' | 'ninguna'> {
-  if (existsSync(rutaArchivo)) return 'disco';
-
+  const enDisco = existsSync(rutaArchivo);
   const { data, error } = await supabase
     .from(TABLA)
     .select('storage_state, actualizado_en')
     .eq('nombre', nombre)
     .maybeSingle();
 
-  if (error) { log.warn(`No se pudo leer la sesión publicada: ${error.message}`); return 'ninguna'; }
-  if (!data) return 'ninguna';
+  if (error) log.warn(`No se pudo leer la sesión publicada: ${error.message}`);
+  if (error || !data) return enDisco ? 'disco' : 'ninguna';
 
   const fila = data as { storage_state: unknown; actualizado_en: string };
+  if (enDisco && statSync(rutaArchivo).mtimeMs >= Date.parse(fila.actualizado_en)) return 'disco';
+
   mkdirSync(dirname(rutaArchivo), { recursive: true });
   writeFileSync(rutaArchivo, JSON.stringify(fila.storage_state), 'utf8');
   const dias = Math.floor((Date.now() - Date.parse(fila.actualizado_en)) / 86_400_000);

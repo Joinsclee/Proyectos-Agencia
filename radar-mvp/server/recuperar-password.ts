@@ -21,6 +21,9 @@ import { z } from 'zod';
 import { supabase, authClient } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
+import { IdentidadNoDisponible, esFalloDeServicio, loginUser } from './auth.js';
+import { alPie, boton, COLOR, correo, correoListo, enLaWeb, franja, mandarCorreo, parrafo } from './correo.js';
+import { escaparHtml } from './papel.js';
 
 const log = createLogger('recuperar');
 
@@ -42,10 +45,6 @@ const RESPUESTA_NEUTRA = {
 
 export type ResultadoSolicitud = typeof RESPUESTA_NEUTRA | { ok: false; error: string };
 
-export function correoDeRecuperacionDisponible(): boolean {
-  return Boolean(env.RESEND_API_KEY && env.ALERTS_FROM_EMAIL);
-}
-
 /**
  * Pide el enlace para poner una contraseña nueva.
  *
@@ -60,9 +59,10 @@ export async function solicitarRecuperacion(input: unknown): Promise<ResultadoSo
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Correo inválido' };
   const { email } = parsed.data;
 
-  if (!correoDeRecuperacionDisponible()) {
+  if (!correoListo()) {
     log.error(`no hay correo configurado: la recuperación de ${email.slice(0, 3)}*** no salió`);
-    return RESPUESTA_NEUTRA;
+    // Es igual para todos y no se ha mirado ninguna cuenta: decirlo no delata a nadie.
+    return { ok: false, error: 'Ahora mismo no podemos enviar correos. Inténtalo más tarde o escríbenos.' };
   }
 
   try {
@@ -73,6 +73,7 @@ export async function solicitarRecuperacion(input: unknown): Promise<ResultadoSo
     });
     // Aquí es donde Supabase delata si la cuenta existe. Se traga a propósito.
     if (error || !data?.properties?.action_link) {
+      if (error && (error.status ?? 500) >= 500) log.error(`Supabase no generó el enlace de recuperación: ${error.message}`);
       log.info(`recuperación pedida para una dirección sin cuenta o no generable`);
       return RESPUESTA_NEUTRA;
     }
@@ -122,54 +123,37 @@ export function proveedorExterno(user: { identities?: Array<{ provider?: string 
   return null;
 }
 
-async function enviarCorreoDeCuentaExterna(destino: string, proveedor: string): Promise<void> {
-  const url = `${env.APP_BASE_URL.replace(/\/$/, '')}/login`;
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env.ALERTS_FROM_EMAIL,
-      to: [destino],
-      subject: `Tu cuenta del Radar entra con ${proveedor}`,
-      html: `<!doctype html><html lang="es"><body style="margin:0;background:#f7f4fa;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#2a2130">
-        <div style="max-width:520px;margin:0 auto;padding:32px 24px">
-          <p style="font-size:0.78rem;letter-spacing:0.12em;text-transform:uppercase;color:#8a7f93;margin:0 0 18px">Radar de Oportunidades</p>
-          <h1 style="font-size:1.5rem;line-height:1.25;margin:0 0 14px;color:#2a1338">No tienes contraseña que recuperar</h1>
-          <p style="font-size:0.98rem;line-height:1.6;margin:0 0 20px">Tu cuenta entra con <strong>${proveedor}</strong>, así que nunca creaste una contraseña para el Radar. Pulsa el botón de ${proveedor} en la pantalla de acceso y entrarás directo.</p>
-          <p style="margin:0 0 26px"><a href="${url}" style="display:inline-block;background:#5b2c6f;color:#fff;text-decoration:none;font-weight:700;font-size:0.95rem;padding:14px 26px;border-radius:999px">Ir a la pantalla de acceso</a></p>
-          <p style="font-size:0.85rem;line-height:1.55;color:#6f6579;margin:0">Si no pediste esto, no tienes que hacer nada: nadie ha tocado tu cuenta.</p>
-        </div>
-      </body></html>`,
-      text: [
-        `Tu cuenta del Radar entra con ${proveedor}.`,
-        '',
-        `Nunca creaste una contraseña, así que no hay ninguna que recuperar: pulsa el botón de ${proveedor} en la pantalla de acceso y entrarás directo.`,
-        url,
-        '',
-        'Si no pediste esto, no tienes que hacer nada: nadie ha tocado tu cuenta.',
-      ].join('\n'),
+interface Carta { asunto: string; parrafos: string[]; boton: { href: string; texto: string }; despues: string[] }
+
+/** Manda uno de estos dos correos. Los textos son nuestros; de fuera solo viene el enlace, que se escapa. */
+async function enviar(destino: string, { asunto, parrafos, boton: { href, texto }, despues }: Carta): Promise<void> {
+  const [titulo] = parrafos;
+  await mandarCorreo({
+    para: destino,
+    asunto,
+    html: correo({
+      titulo: titulo!,
+      avance: parrafos[1]!,
+      cuerpo: franja([
+        ...parrafos.slice(1).map((dice) => parrafo(escaparHtml(dice), { arriba: 12 })),
+        boton(href, texto),
+        ...despues.map((dice) => parrafo(escaparHtml(dice), { px: 15, color: COLOR.gris, arriba: 20 })),
+      ].join('')),
+      pie: alPie(`Si el botón no abre, copia esta dirección en tu navegador:<br><span style="word-break:break-all">${escaparHtml(href)}</span>`),
     }),
+    texto: [...parrafos, `${texto}:\n${href}`, ...despues].join('\n\n'),
   });
-  if (!response.ok) throw new Error(`Resend respondió HTTP ${response.status}`);
 }
 
-async function enviarCorreoDeRecuperacion(destino: string, enlace: string): Promise<void> {
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: env.ALERTS_FROM_EMAIL,
-      to: [destino],
-      subject: 'Restablece tu contraseña del Radar',
-      html: cuerpoHtml(enlace),
-      text: cuerpoTexto(enlace),
-    }),
-  });
-  if (!response.ok) throw new Error(`Resend respondió HTTP ${response.status}`);
-}
+const enviarCorreoDeCuentaExterna = (destino: string, proveedor: string): Promise<void> => enviar(destino, {
+  asunto: `Tu cuenta de Radar entra con ${proveedor}`,
+  parrafos: [
+    'No tienes contraseña que recuperar',
+    `Tu cuenta entra con ${proveedor}, así que nunca creaste una contraseña para Radar. Para entrar, usa el botón de ${proveedor} en la página de ingreso.`,
+  ],
+  boton: { href: enLaWeb('/login'), texto: 'Ir a la página de ingreso' },
+  despues: ['Si no pediste esto, no tienes que hacer nada: nadie ha tocado tu cuenta.'],
+});
 
 /**
  * El correo dice la verdad sobre lo que pasa si no fuiste tú.
@@ -179,30 +163,39 @@ async function enviarCorreoDeRecuperacion(destino: string, enlace: string): Prom
  * lo normal es asustarse y pulsar el enlace «para ver», que es justo lo único que
  * no conviene.
  */
-function cuerpoHtml(enlace: string): string {
-  return `<!doctype html><html lang="es"><body style="margin:0;background:#f7f4fa;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#2a2130">
-    <div style="max-width:520px;margin:0 auto;padding:32px 24px">
-      <p style="font-size:0.78rem;letter-spacing:0.12em;text-transform:uppercase;color:#8a7f93;margin:0 0 18px">Radar de Oportunidades</p>
-      <h1 style="font-size:1.5rem;line-height:1.25;margin:0 0 14px;color:#2a1338">Restablece tu contraseña</h1>
-      <p style="font-size:0.98rem;line-height:1.6;margin:0 0 22px">Pulsa el botón y elige una contraseña nueva. El enlace vale una sola vez y caduca en una hora.</p>
-      <p style="margin:0 0 26px">
-        <a href="${enlace}" style="display:inline-block;background:#5b2c6f;color:#fff;text-decoration:none;font-weight:700;font-size:0.95rem;padding:14px 26px;border-radius:999px">Elegir contraseña nueva</a>
-      </p>
-      <p style="font-size:0.85rem;line-height:1.55;color:#6f6579;margin:0 0 8px">Si no pediste esto, no tienes que hacer nada: tu contraseña sigue siendo la de siempre y este enlace caduca solo.</p>
-      <p style="font-size:0.78rem;line-height:1.5;color:#8a7f93;margin:22px 0 0;word-break:break-all">Si el botón no abre, copia esta dirección en tu navegador:<br>${enlace}</p>
-    </div>
-  </body></html>`;
-}
+const enviarCorreoDeRecuperacion = (destino: string, enlace: string): Promise<void> => enviar(destino, {
+  asunto: 'Cambia tu contraseña de Radar',
+  parrafos: ['Cambia tu contraseña', 'Pulsa el botón y elige una contraseña nueva. El enlace sirve una sola vez y caduca en una hora.'],
+  boton: { href: enlace, texto: 'Elegir una contraseña nueva' },
+  despues: ['Si no pediste esto, no tienes que hacer nada: tu contraseña sigue siendo la misma y el enlace caduca solo.'],
+});
 
-function cuerpoTexto(enlace: string): string {
-  return [
-    'Restablece tu contraseña del Radar',
-    '',
-    'Abre este enlace para elegir una contraseña nueva. Vale una sola vez y caduca en una hora:',
-    enlace,
-    '',
-    'Si no pediste esto, no tienes que hacer nada: tu contraseña sigue siendo la de siempre.',
-  ].join('\n');
+/** Cómo apunta Supabase una sesión que nació de un enlace de correo. Es la misma lista que usa él. */
+const ABIERTA_CON_EL_CORREO = new Set(['otp', 'magiclink', 'recovery']);
+
+/** Lo que promete el correo que dura el enlace. */
+const VIGENCIA_DEL_ENLACE_SEG = 60 * 60;
+
+/**
+ * ¿Esta sesión nació del enlace del correo hace menos de una hora?
+ *
+ * Sin preguntarlo valía la de cualquiera que ya estuviera dentro: robada, o dejada
+ * abierta en un computador ajeno, servía para poner otra contraseña sin saber la
+ * anterior, y quedarse con la cuenta. La hora importa por lo mismo: quien abre el
+ * enlace y no cambia nada se queda dentro, y al renovarse la sesión sigue diciendo
+ * que nació del correo.
+ *
+ * Aquí solo se lee. Que el token es auténtico ya lo comprobó `getUser`.
+ */
+function vieneDelCorreo(token: string): boolean {
+  const desde = Date.now() / 1000 - VIGENCIA_DEL_ENLACE_SEG;
+  try {
+    const { amr } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    return Array.isArray(amr)
+      && amr.some((paso) => ABIERTA_CON_EL_CORREO.has(paso?.method) && paso.timestamp > desde);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -213,16 +206,25 @@ function cuerpoTexto(enlace: string): string {
  * sesión del usuario al cliente de datos. Hacerlo de un tirón con el cliente
  * compartido es exactamente el fallo que una vez dejó a TODOS los usuarios del
  * Radar viendo cero filas.
+ *
+ * Devuelve una sesión nueva, porque cambiar la contraseña cierra todas las de esa
+ * persona, también la del enlace: sin ella leía «Entrando…» y se quedaba fuera. Si no
+ * se puede abrir, la contraseña ya está cambiada igual y se entra a mano.
  */
 export async function restablecerPassword(
   input: unknown,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; token?: string; refreshToken?: string } | { ok: false; error: string }> {
   const parsed = CambioSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
   const { token, password } = parsed.data;
 
   const { data, error } = await authClient.auth.getUser(token);
-  if (error || !data?.user) {
+  if (esFalloDeServicio(error)) throw new IdentidadNoDisponible(error);
+  const delCorreo = vieneDelCorreo(token);
+  if (data?.user && !delCorreo) {
+    log.warn(`cambio de contraseña rechazado: la sesión de ${data.user.id.slice(0, 8)} no viene de un enlace reciente del correo`);
+  }
+  if (error || !data?.user || !delCorreo) {
     return {
       ok: false,
       error: 'Este enlace ya no sirve: caducó o ya se usó. Pide uno nuevo desde «¿Olvidaste tu contraseña?».',
@@ -235,5 +237,6 @@ export async function restablecerPassword(
     return { ok: false, error: 'No se pudo cambiar la contraseña. Inténtalo de nuevo.' };
   }
   log.info(`contraseña restablecida: ${data.user.id.slice(0, 8)}`);
-  return { ok: true };
+  const entrada = await loginUser({ email: data.user.email, password });
+  return entrada.ok ? { ok: true, token: entrada.token, refreshToken: entrada.refreshToken } : { ok: true };
 }

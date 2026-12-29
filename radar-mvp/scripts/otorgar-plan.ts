@@ -30,6 +30,7 @@ import { createLogger } from '../lib/logger.js';
 import { isEntrypoint } from '../lib/is-main.js';
 import { subscriptionStatusFromMetadata, type SubscriptionAuditEvent } from '../server/commercial.js';
 import { metadatosDeCuenta } from '../server/account-metadata.js';
+import { todasLasCuentas } from '../server/cuentas.js';
 
 const log = createLogger('otorgar-plan');
 
@@ -46,12 +47,8 @@ export interface OpcionesOtorgar {
 
 async function buscarPorEmail(email: string) {
   const objetivo = email.trim().toLowerCase();
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error(error.message);
-    const encontrado = data.users.find((u) => (u.email ?? '').toLowerCase() === objetivo);
-    if (encontrado) return encontrado;
-    if (data.users.length < 1000) break;
+  for await (const cuenta of todasLasCuentas()) {
+    if ((cuenta.email ?? '').toLowerCase() === objetivo) return cuenta;
   }
   return null;
 }
@@ -104,19 +101,11 @@ export async function otorgarPlan(opciones: OpcionesOtorgar) {
   }
 
   // Las dos bolsas: `app_metadata` es la fuente de verdad nueva y `user_metadata`
-  // mantiene el permiso vivo en la producción todavía sin desplegar.
-  const appMetadata = { ...(user.app_metadata ?? {}) } as Record<string, unknown>;
-  const userMetadata = { ...(user.user_metadata ?? {}) } as Record<string, unknown>;
-  for (const [clave, valor] of Object.entries(privilegios)) {
-    if (valor === undefined) { delete appMetadata[clave]; delete userMetadata[clave]; continue; }
-    appMetadata[clave] = valor;
-    userMetadata[clave] = valor;
-  }
-
-  const { error } = await supabase.auth.admin.updateUserById(user.id, {
-    app_metadata: appMetadata,
-    user_metadata: userMetadata,
-  });
+  // mantiene el permiso vivo en la producción todavía sin desplegar. Solo las claves que
+  // cambian: Supabase deja las demás como estén y `null` borra. Mandarlas todas desharía
+  // el favorito o la ficha que la persona guardara entre tanto.
+  const cambios = Object.fromEntries(Object.entries(privilegios).map(([clave, valor]) => [clave, valor ?? null]));
+  const { error } = await supabase.auth.admin.updateUserById(user.id, { app_metadata: cambios, user_metadata: cambios });
   if (error) throw new Error(error.message);
 
   log.info('Aplicado en app_metadata y user_metadata.');

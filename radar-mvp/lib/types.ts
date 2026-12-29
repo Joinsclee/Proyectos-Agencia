@@ -1,20 +1,31 @@
 import { z } from 'zod';
 
+/** Las que llegan mal escritas del portal o de un banco: sin esto, cada forma sería otra ciudad. */
+const CIUDADES_MAL_ESCRITAS = new Map([
+  ['florida blanca', 'floridablanca'],
+  ['carmen de viboral', 'el carmen de viboral'],
+  ['currumani', 'curumani'],
+  ['palermo vereda oriente', 'palermo'],
+  ['vereda vanguardia', 'villavicencio'],
+]);
+
 /**
- * Normaliza el nombre de ciudad: lowercase + sin tildes + espacios colapsados.
- * Ej: "Cúcuta" → "cucuta", "  Bogotá D.C. " → "bogota d.c."
+ * Normaliza el nombre de ciudad: lowercase + sin tildes + espacios colapsados, y con las
+ * formas mal escritas conocidas llevadas a su nombre.
+ * Ej: "Cúcuta" → "cucuta", "  Bogotá D.C. " → "bogota d.c.", "Florida Blanca" → "floridablanca"
  *
  * Aplicar en cada scraper antes de devolver el Inmueble. Garantiza que los
  * filtros del frontend (city='cucuta') matcheen sin depender del LLM.
  */
 export function normalizeCity(raw: string | null | undefined): string {
   if (!raw) return '';
-  return raw
+  const nombre = raw
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
     .trim()
     .replace(/\s+/g, ' ');
+  return CIUDADES_MAL_ESCRITAS.get(nombre) ?? nombre;
 }
 
 // ── Topes del sistema (ajustables) ──
@@ -82,7 +93,7 @@ export const InmuebleSchema = z.object({
   price: z.number().positive().nullable().optional(),
   currency: z.string().length(3).default('COP'),
   area_m2: z.number().positive().nullable().optional(),
-  features: z.record(z.unknown()).default({}),      // bedrooms, bathrooms, garages, stratum...
+  features: z.record(z.string(), z.unknown()).default({}),      // bedrooms, bathrooms, garages, stratum...
 
   source: z.string().min(1),                        // 'davivienda', etc.
   source_id: z.string().min(1),                     // código único en el portal
@@ -105,7 +116,7 @@ export const RentalListingSchema = z.object({
   monthly_rent: z.number().positive(),
   currency: z.string().length(3).default('COP'),
   area_m2: z.number().positive().nullable().optional(),
-  features: z.record(z.unknown()).default({}),
+  features: z.record(z.string(), z.unknown()).default({}),
   source: z.string().min(1),
   source_id: z.string().min(1),
   source_url: z.string().url(),
@@ -124,5 +135,7 @@ export interface ScrapingRunResult {
   records_inserted: number;
   records_updated: number;
   errors: Array<{ message: string; context?: unknown }>;
+  /** Faltó por leer una parte del portal: lo que no apareció puede seguir publicado. */
+  incompleta?: boolean;
   meta?: Record<string, unknown>;
 }

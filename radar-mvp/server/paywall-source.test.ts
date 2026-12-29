@@ -12,12 +12,13 @@
  *    dirección sin credencial ninguna.
  *
  * Las dos son de una línea y las dos se ven igual de bien en una revisión: por eso
- * la prueba mira el texto. Una petición a la que se le olvida la cabecera compila,
+ * la prueba mira el texto. Una petición a la que se le olvida la sesión compila,
  * responde 200 y solo se nota cuando un cliente que paga se queja.
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import vm from 'node:vm';
 
 const leer = (ruta: string) => readFile(new URL(`../${ruta}`, import.meta.url), 'utf8');
 
@@ -29,32 +30,51 @@ async function lineaDePeticion(fragmento: string): Promise<string> {
   return linea;
 }
 
+/** Las dos formas de pedir algo con la sesión puesta. Con `fetch` a secas, a quien pagó se le contesta como a cualquiera. */
+const CON_SESION = /(fetchConSesion|pedirJSON)\(/;
+
 test('muro: los listados se piden identificándose', async () => {
-  const linea = await lineaDePeticion('`/api/${state.tab}?${qs}`');
-  // Dos formas válidas de identificarse: poner la cabecera a mano, o usar
-  // `fetchConSesion`, que además renueva el token si caducó. Lo que no vale es
-  // ninguna de las dos: sin cabecera, un suscriptor se identifica como anónimo y
-  // recibe todo bloqueado por más que haya pagado.
   assert.match(
-    linea,
-    /headers:\s*authHeaders\(\)|fetchConSesion\(/,
-    'el listado se pide sin cabecera: un suscriptor se identificaría como anónimo',
+    await lineaDePeticion('`/api/${state.tab}?${qs}`'),
+    CON_SESION,
+    'el listado se pide sin sesión: un suscriptor se identificaría como anónimo',
   );
 });
 
-test('muro: `fetchConSesion` sí pone la cabecera', async () => {
-  // La prueba de arriba acepta `fetchConSesion` como forma de identificarse, así
-  // que hay que comprobar que de verdad la pone: si alguien la vaciara, aquella
-  // seguiría pasando y el muro se caería en silencio.
-  const app = await leer('server/public/app.js');
-  const cuerpo = app.slice(app.indexOf('async function fetchConSesion'));
-  const hasta = cuerpo.slice(0, cuerpo.indexOf('\n}'));
-  assert.match(hasta, /\.\.\.authHeaders\(\)/, '`fetchConSesion` dejó de mandar la cabecera de sesión');
+test('muro: las dos formas de pedir con sesión la mandan de verdad', async () => {
+  // El resto de este archivo las da por buenas con ver el nombre. Lo que pasa cuando la sesión
+  // caduca se prueba en `navegador-compartido.test.ts`.
+  const [app, sesion] = await Promise.all([leer('server/public/app.js'), leer('server/public/sesion.js')]);
+  const mandadas: unknown[] = [];
+  const contexto = vm.createContext({
+    atob, AbortController, setTimeout() {}, addEventListener() {},
+    localStorage: { getItem: (clave: string) => (clave === 'radar_token' ? 'la-sesion' : null), setItem() {}, removeItem() {} },
+    fetch: async (_: string, { headers }: { headers: Record<string, string> }) => {
+      mandadas.push(headers.Authorization);
+      return Response.json({ plan: 'suscrito' });
+    },
+  });
+  const formas = app.slice(app.indexOf('const fetchConSesion'), app.indexOf('async function initAuth'));
+  vm.runInContext(`window = globalThis;\n${sesion}\n${formas}`, contexto);
+
+  await vm.runInContext("Promise.all([fetchConSesion('/api/portal'), pedirJSON('/api/portal')])", contexto);
+
+  assert.deepEqual(mandadas, ['Bearer la-sesion', 'Bearer la-sesion']);
 });
 
 test('muro: la ficha individual se pide identificándose', async () => {
-  const linea = await lineaDePeticion('`/api/property?kind=');
-  assert.match(linea, /headers:\s*authHeaders\(\)/);
+  assert.match(
+    await lineaDePeticion('`/api/property?kind='),
+    CON_SESION,
+    'la ficha se pide sin identificarse: a un suscriptor se le abriría bloqueada',
+  );
+});
+
+test('muro: el análisis con IA se pide identificándose', async () => {
+  // El servidor solo lo entrega a quien tiene la ficha abierta. Pedido sin sesión,
+  // a quien ya pagó le contestaría que le falta crear una cuenta.
+  const linea = await lineaDePeticion("'/api/analyze'");
+  assert.match(linea, /fetchConSesion\(/, 'el análisis se pide sin identificarse');
 });
 
 test('muro: /api/property aplica el plan antes de responder', async () => {
@@ -70,11 +90,10 @@ test('muro: /api/property aplica el plan antes de responder', async () => {
 });
 
 test('muro: la portada se pide identificándose', async () => {
-  const linea = await lineaDePeticion("fetch('/api/home'");
   assert.match(
-    linea,
-    /headers:\s*authHeaders\(\)/,
-    'la portada se pide sin cabecera: un suscriptor vería sus propios destacados bloqueados',
+    await lineaDePeticion("'/api/home'"),
+    CON_SESION,
+    'la portada se pide sin identificarse: un suscriptor vería sus propios destacados bloqueados',
   );
 });
 

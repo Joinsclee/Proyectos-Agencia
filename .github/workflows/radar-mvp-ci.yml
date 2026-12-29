@@ -57,6 +57,33 @@ jobs:
       - name: Auditar dependencias de producción
         run: npm audit --omit=dev --audit-level=high
 
+  imagenes:
+    name: Imágenes de Docker
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: radar-mvp
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+
+      # Sin base de verdad: lo que se comprueba es que la imagen se construye, arranca y trae lo que usa.
+      - name: La web arranca y recorta fotos
+        run: |
+          docker build -t radar-web .
+          docker run -d --name radar -p 8787:8787 -e APP_BASE_URL=https://radar.example \
+            -e SUPABASE_URL=https://ci-placeholder.supabase.co -e SUPABASE_SERVICE_ROLE_KEY=ci-placeholder-service-role-key-000000 radar-web
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8787/health
+          docker exec radar node --input-type=module -e "import sharp from 'sharp'; const f = { width: 9, height: 9, channels: 3, background: 'red' }; await sharp({ create: f }).webp().toBuffer();"
+
+      - name: El planificador lee PDF y abre el navegador
+        run: |
+          docker build -f Dockerfile.cron -t radar-cron .
+          docker run --rm radar-cron sh -c 'pdfinfo -v && pdftotext -v && pdftoppm -v'
+          docker run --rm --init radar-cron node --input-type=module -e "import { chromium } from 'playwright'; await (await chromium.launch()).close();"
+
   production-smoke:
     name: Smoke de producción
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
@@ -182,3 +209,43 @@ jobs:
                 state: 'closed',
               });
             }
+
+  # Otra avería y otro aviso: que falte una carga no es que la web vaya mal, y no se
+  # arregla desplegando. No pone la revisión en rojo —en rojo a diario acabarían
+  # ignorándose las dos—: deja un aviso abierto hasta que los datos vuelven.
+  datos-al-dia:
+    name: Datos al día
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: radar-mvp
+    env:
+      E2E_BASE_URL: https://joinsclee-radar.juno8i.easypanel.host
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: radar-mvp/package-lock.json
+
+      - name: Instalar dependencias reproducibles
+        run: npm ci
+
+      - name: Buscar secciones vacías y cargas con retraso
+        continue-on-error: true
+        run: npm run monitor:production -- --datos
+
+      - name: Abrir, poner al día o cerrar el aviso
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/aviso-datos.sh

@@ -12,6 +12,15 @@ const EnvSchema = z.object({
   // Supabase
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+  // Cuánto se espera a la base antes de darla por no disponible. Va por encima de
+  // los 30 s a los que Postgres corta sus propias consultas (`statement_timeout`
+  // de service_role): por debajo se taparía ese aviso, y con él los reintentos más
+  // baratos que dependen de reconocerlo.
+  RADAR_SUPABASE_LIMITE_MS: z.coerce.number().int().positive().default(40_000),
+
+  // Cuántos proxies hay entre el visitante y el Radar: 1 es el de EasyPanel; con
+  // Cloudflare delante son 2. De él sale por qué dirección se cuentan los intentos.
+  RADAR_PROXIES_DELANTE: z.coerce.number().int().min(1).max(5).default(1),
 
   // Defaults
   DEFAULT_COUNTRY_CODE: z.string().length(2).default('CO'),
@@ -25,16 +34,11 @@ const EnvSchema = z.object({
   ALERTS_CRON_SECRET: z.string().min(16).optional(),
   APP_BASE_URL: z.string().url().default('http://localhost:8787'),
 
-  // Fase 2 comercial: checkout demo exclusivamente en Wompi Sandbox.
-  // La llave privada se reserva para futuras consultas servidor-servidor; el
-  // checkout Web solo necesita pública, integridad y eventos.
-  WOMPI_PUBLIC_KEY: z.string().regex(/^pub_test_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_INTEGRITY_SECRET: z.string().regex(/^test_integrity_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_EVENTS_SECRET: z.string().regex(/^test_events_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_PRIVATE_KEY: z.string().regex(/^prv_test_[A-Za-z0-9_-]+$/).optional(),
-
-  // Fase 3
-  FINCARAIZ_API_KEY: z.string().optional(),
+  // Cobro con Wompi. Hacen falta las tres, y las tres del mismo entorno: con las de
+  // prueba no se mueve dinero y con las de producción se cobra de verdad.
+  WOMPI_PUBLIC_KEY: z.string().regex(/^pub_(test|prod)_[A-Za-z0-9_-]+$/).optional(),
+  WOMPI_INTEGRITY_SECRET: z.string().regex(/^(test|prod)_integrity_[A-Za-z0-9_-]+$/).optional(),
+  WOMPI_EVENTS_SECRET: z.string().regex(/^(test|prod)_events_[A-Za-z0-9_-]+$/).optional(),
 
   // Activación de demostración del plan de pago.
   //
@@ -44,6 +48,27 @@ const EnvSchema = z.object({
   // '0' es el único cambio necesario para cerrarlo, sin desplegar código nuevo.
   RADAR_DEMO_PLAN: z.enum(['0', '1']).default('0'),
 
+  /**
+   * Modo demo: el Radar lee de un volcado local y NO toca Supabase.
+   *
+   * Nació el 10/10/2026, con el proyecto de Supabase restringido por cuota
+   * (402 en todo, datos y login) y una demo a un cliente encima. Sirve también
+   * para enseñar el producto sin depender de que la base esté sana.
+   *
+   * Es solo para el contenedor WEB. Si se activa en el del cron, los scrapers
+   * escribirían al vacío en silencio: `cron/scheduler.ts` lo rechaza al
+   * arrancar en vez de fingir que corrió.
+   */
+  RADAR_DEMO_DATOS: z.enum(['0', '1']).default('0'),
+  /**
+   * Quién mira en el modo demo. Sin `RADAR_DEMO_DATOS=1` no hace nada.
+   *
+   * 'pro' es la demo de siempre: se entra sin cuenta y todo está abierto.
+   * 'elegir' sirve para COMPROBAR el Radar desde cada sitio —sin cuenta, gratis,
+   * sin fichas, Pro— con cuentas y datos inventados. Nunca lee la base.
+   */
+  RADAR_DEMO_QUIEN: z.enum(['pro', 'elegir']).default('pro'),
+
   // ── Comunidad ──
   //
   // El botón de la barra superior existe solo si esto existe. Un icono que lleva
@@ -52,6 +77,15 @@ const EnvSchema = z.object({
   // Microsoft. Cambiar de plataforma —o abrir la comunidad más adelante— es
   // poner esta variable, sin desplegar código.
   RADAR_COMUNIDAD_URL: z.string().url().optional(),
+
+  // ── Ayuda ──
+  //
+  // A quién escribirle si algo falla: `https://wa.me/57…` o `mailto:…`. Sale en el pie de
+  // todas las páginas y en la confirmación de pago; sin ella no se enseña nada en su lugar.
+  // Solo esas dos formas, porque acaba en el `href` de un enlace.
+  RADAR_AYUDA_URL: z.string().url()
+    .refine((url) => /^(https|mailto):/i.test(url), 'Tiene que empezar por https:// o por mailto:')
+    .optional(),
 
   // ── Formación: «Aprende con Andrés Giraldo» ──
   //
@@ -68,6 +102,10 @@ const EnvSchema = z.object({
   RADAR_FORMACION_KIT_URL: z.string().url().optional(),
   RADAR_FORMACION_1A1_URL: z.string().url().optional(),
   RADAR_FORMACION_3A1_URL: z.string().url().optional(),
+
+  // El aviso semanal de remates lo manda `radar-cron`. En 1, la web lo ofrece: solo cuando ese servicio
+  // ya está publicado con `server/aviso-remates.ts`, o prometería un correo que nadie manda.
+  RADAR_AVISO_REMATES: z.enum(['0', '1']).default('0'),
 
   // ── Asistente (workflow «Asistente Radar CRECE» en n8n) ──
   //
@@ -91,13 +129,43 @@ const EnvSchema = z.object({
   // consultando comparables, va a tener impacto de procesamiento») y por eso está
   // detrás de un interruptor en vez de siempre disponible.
   RADAR_AUDITORIA_COMPARABLES: z.enum(['0', '1']).default('0'),
-});
+}).refine(({ WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET }) => {
+  const entornos = [WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET]
+    .flatMap((llave) => llave?.match(/test|prod/)?.[0] ?? []);
+  return new Set(entornos).size <= 1;
+}, { path: ['WOMPI_PUBLIC_KEY'], message: 'Las llaves de Wompi mezclan pruebas y producción: con eso se cobra y no se activa el plan' });
+
+/**
+ * Una variable que existe pero está vacía cuenta como ausente.
+ *
+ * `.optional()` de Zod solo acepta `undefined`, nunca `''`. Y en un panel de
+ * despliegue lo normal es crear la variable y dejarla en blanco hasta tener el
+ * valor: en EasyPanel, `RESEND_API_KEY=` (vacía) hacía que el servidor ENTERO
+ * no arrancara —«Configuración .env incompleta»— cuando lo único que pasaba era
+ * que el correo todavía no estaba configurado, que es un caso contemplado y que
+ * el código ya sabe degradar (`emailDeliveryReady()` devuelve false).
+ *
+ * Se limpia antes de validar y no en cada campo para que no haya que acordarse
+ * de ponerlo en el siguiente campo opcional que alguien añada.
+ */
+function sinVacias(fuente: NodeJS.ProcessEnv): Record<string, string> {
+  const limpio: Record<string, string> = {};
+  for (const [clave, valor] of Object.entries(fuente)) {
+    if (typeof valor === 'string' && valor.trim() !== '') limpio[clave] = valor;
+  }
+  return limpio;
+}
 
 export const env = (() => {
-  const parsed = EnvSchema.safeParse(process.env);
+  const parsed = EnvSchema.safeParse(sinVacias(process.env));
   if (!parsed.success) {
     console.error('Variables de entorno inválidas:', parsed.error.format());
     throw new Error('Configuración .env incompleta. Revisa .env.example.');
   }
   return parsed.data;
 })();
+
+/** ¿Está publicado sin saber su dirección? No impide arrancar: la web funciona, los enlaces que manda no. */
+export function sinDireccionPublica(produccion = process.env.NODE_ENV === 'production', direccion = env.APP_BASE_URL): boolean {
+  return produccion && ['localhost', '127.0.0.1'].includes(new URL(direccion).hostname);
+}

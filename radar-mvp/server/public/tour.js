@@ -67,7 +67,7 @@ const PASOS = [
     // Los nombres son los de las pestañas que la persona tiene delante. Si aquí se
     // llamaran «Portal Abierto» o «Activos de Bancos», el recorrido dejaría de
     // señalar la pantalla para describir otra.
-    texto: 'Portales son avisos publicados que puedes llamar y visitar hoy. Inmuebles de banco son los que una '
+    texto: 'Portales son avisos publicados por inmobiliarias y propietarios. Inmuebles de banco son los que una '
       + 'entidad recibió por créditos sin pagar. Remates judiciales son subastas ante un juez. Cada uno tiene su pestaña.',
   },
   {
@@ -153,7 +153,7 @@ const PASOS = [
     texto: `Con una cuenta gratuita puedes consultar ${window.CUPO_FREE_MENSUAL ?? 20} fichas completas al mes: `
       + 'dirección exacta, todas las fotos, el análisis y los comparables (los inmuebles parecidos de la '
       + 'zona con los que calculamos el precio). Las que consultes quedan disponibles en tu cuenta. '
-      + 'Con el plan completo no hay límite.',
+      + 'Con Radar Pro no hay límite.',
   },
 ];
 
@@ -191,7 +191,7 @@ function crearCapas() {
   foco.className = 'tour-foco';
   const globo = document.createElement('div');
   globo.id = 'tour-globo';
-  globo.className = 'tour-globo';
+  globo.className = 'tour-globo sistema';
   globo.setAttribute('role', 'dialog');
   globo.setAttribute('aria-modal', 'true');
   globo.setAttribute('aria-label', 'Recorrido de bienvenida');
@@ -256,7 +256,7 @@ function pintarGlobo(p, indice) {
   globo.innerHTML = `
     <div class="tour-cab">
       <span class="tour-etiqueta">${p.etiqueta}</span>
-      <button class="tour-cerrar" type="button" data-tour="cerrar" aria-label="Cerrar el recorrido">&times;</button>
+      <button class="tour-cerrar" type="button" data-tour="cerrar" aria-label="Cerrar el recorrido"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
     </div>
     <h2>${p.titulo}</h2>
     <p>${p.texto}</p>
@@ -264,8 +264,8 @@ function pintarGlobo(p, indice) {
       <ol class="tour-puntos" aria-hidden="true">${pasos.map((_, n) =>
         `<li class="${n === indice ? 'is-activo' : n < indice ? 'is-visto' : ''}"></li>`).join('')}</ol>
       <div class="tour-botones">
-        ${indice > 0 ? '<button class="tour-atras" type="button" data-tour="atras">Atrás</button>' : ''}
-        <button class="tour-cta" type="button" data-tour="${ultimo ? 'cerrar' : 'siguiente'}">
+        ${indice > 0 ? '<button class="boton boton-linea boton-chico tour-atras" type="button" data-tour="atras">Atrás</button>' : ''}
+        <button class="boton boton-chico tour-cta" type="button" data-tour="${ultimo ? 'cerrar' : 'siguiente'}">
           ${ultimo ? 'Empezar a explorar' : 'Siguiente'}
         </button>
       </div>

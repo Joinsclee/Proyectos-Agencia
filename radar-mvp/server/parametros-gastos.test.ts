@@ -71,14 +71,23 @@ test('parámetros: el techo del total se puede alcanzar exactamente', () => {
 });
 
 test('parámetros: NaN y texto no se cuelan como porcentaje', () => {
-  // `Number('')` es 0 y `Number('abc')` es NaN: sin el `finite` del esquema, un
-  // NaN se guardaría y convertiría en NaN el total de gastos de todas las fichas.
+  // `Number('')` es 0 y `Number('abc')` es NaN: si el esquema dejara pasar un NaN,
+  // se guardaría y convertiría en NaN el total de gastos de todas las fichas.
   for (const basura of [Number.NaN, Number('abc'), Infinity, '0.01', null, undefined]) {
     assert.equal(
       validarParametrosGastos({ ...validos, derechosRegistro: basura }).ok,
       false,
       `${String(basura)} no puede pasar`,
     );
+  }
+});
+
+test('parámetros: lo que no es un número se explica en español', () => {
+  // Es lo que manda el panel cuando alguien deja una casilla vacía, y el mensaje
+  // sale tal cual en su pantalla.
+  for (const basura of [null, undefined, '', 'abc', Number.NaN, Infinity]) {
+    const r = validarParametrosGastos({ ...validos, notaria: basura });
+    assert.deepEqual(r, { ok: false, error: 'El porcentaje debe ser un número' }, `con ${String(basura)}`);
   }
 });
 

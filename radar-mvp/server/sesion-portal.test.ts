@@ -17,12 +17,12 @@ import { test } from 'node:test';
 
 const leer = (ruta: string) => readFile(new URL(`../${ruta}`, import.meta.url), 'utf8');
 
-/** Las páginas que viven fuera de `app.js` y hablan con la API con sesión. */
-const PAGINAS = ['planes', 'cuenta', 'comparador', 'admin', 'pago'];
+/** Los guiones que viven fuera de `app.js` y hablan con la API con sesión, y la página que carga cada uno. */
+const GUIONES = { planes: 'planes', cuenta: 'cuenta', comparador: 'comparador', admin: 'admin', pago: 'pago', asistente: 'index' };
 
 test('ninguna página del portal llama a la API sin poder renovar la sesión', async () => {
-  for (const pagina of PAGINAS) {
-    const js = await leer(`server/public/${pagina}.js`);
+  for (const [guion, pagina] of Object.entries(GUIONES)) {
+    const js = await leer(`server/public/${guion}.js`);
     const html = await leer(`server/public/${pagina}.html`);
 
     assert.ok(
@@ -33,8 +33,8 @@ test('ninguna página del portal llama a la API sin poder renovar la sesión', a
     // clásicos, no módulos. Cargado después, el de la página se ejecuta primero y
     // revienta en la primera llamada.
     assert.ok(
-      html.indexOf('/sesion.js') < html.indexOf(`/${pagina}.js`),
-      `${pagina}.html carga sesion.js DESPUÉS de ${pagina}.js`,
+      html.indexOf('/sesion.js') < html.indexOf(`/${guion}.js`),
+      `${pagina}.html carga sesion.js DESPUÉS de ${guion}.js`,
     );
 
     // Un `fetch(` suelto es una petición que no reintenta: si vuelve 401 con la
@@ -44,7 +44,7 @@ test('ninguna página del portal llama a la API sin poder renovar la sesión', a
       .split('\n')
       .map((linea, i) => [i + 1, linea] as const)
       .filter(([, linea]) => /(?<![.\w])fetch\(/.test(linea))
-      .map(([n, linea]) => `${pagina}.js:${n} ${linea.trim().slice(0, 80)}`);
+      .map(([n, linea]) => `${guion}.js:${n} ${linea.trim().slice(0, 80)}`);
     assert.deepEqual(
       sueltas,
       [],

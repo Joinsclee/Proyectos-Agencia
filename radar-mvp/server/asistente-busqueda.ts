@@ -97,7 +97,10 @@ function aConsulta(p: ParametrosBusqueda): ListQuery {
 export async function buscarParaAsistente(
   userId: string,
   p: ParametrosBusqueda,
-): Promise<{ ok: true; resultados: FichaParaAgente[]; total: number } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; resultados: FichaParaAgente[]; total: number; totalAproximado: boolean }
+  | { ok: false; error: string }
+> {
   const contexto = await contextoDelUsuario(userId);
   if (!contexto) return { ok: false, error: 'No se pudo identificar la cuenta.' };
 
@@ -116,10 +119,11 @@ export async function buscarParaAsistente(
 
   const fuente: FuenteBusqueda = esRemate ? 'remate' : p.fuente === 'banco' ? 'banco' : 'portal';
   const total = r.total ?? filas.length;
-  registrarBusqueda(userId, { ...p, ciudad: q.city, fuente }, total);
+  registrarBusqueda(userId, { ...p, ciudad: q.city, tipo: q.type, fuente }, total);
   return {
     ok: true,
     total,
+    totalAproximado: r.totalAproximado === true,
     resultados: filas.slice(0, MAX_RESULTADOS).map((f) => aFicha(f, fuente)),
   };
 }

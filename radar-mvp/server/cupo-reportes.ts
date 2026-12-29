@@ -71,6 +71,11 @@ export function yaReportado(cupo: CupoReportes, id: string): boolean {
   return cupo.generados.includes(id);
 }
 
+/** ¿Descargar este no gasta? Las fichas abiertas para todos no cuentan, y repetir una tampoco. */
+export function reporteSinGastar(cupo: CupoReportes, id: string, esDePago: boolean): boolean {
+  return !esDePago || yaReportado(cupo, id);
+}
+
 export function estadoCupoReportes(
   cupo: CupoReportes,
   plan: 'anonimo' | 'free' | 'suscrito',

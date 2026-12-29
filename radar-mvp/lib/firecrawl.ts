@@ -1,5 +1,6 @@
 import { Firecrawl, type Document } from '@mendable/firecrawl-js';
 import { env } from './env.js';
+import { turnoDeFirecrawl } from './limite.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('firecrawl');
@@ -22,6 +23,18 @@ export function requireFirecrawlKey(): string {
     throw new Error('Falta FIRECRAWL_API_KEY: este scraper la necesita (el servidor web no).');
   }
   return env.FIRECRAWL_API_KEY;
+}
+
+/**
+ * El error que dio la página, si dio alguno.
+ *
+ * Firecrawl contesta bien aunque la página no: lo cuenta aparte, en `metadata.statusCode`.
+ * Davivienda devuelve a ratos un 403 con su aviso antifraude, y sin mirar esto era una
+ * sección sin inmuebles: el 2026-12-16 la carga trajo 15 de 30 y quedó como buena.
+ */
+function falloDeLaPagina({ metadata }: Document): string | null {
+  const estado = metadata?.statusCode ?? 200;
+  return estado >= 400 ? `la página contestó HTTP ${estado}` : null;
 }
 
 /**
@@ -48,12 +61,12 @@ export async function scrapeWithSchema<T = unknown>(opts: {
       },
     ];
 
-    const result = await fc.scrape(opts.url, {
+    const result = await turnoDeFirecrawl(() => fc.scrape(opts.url, {
       formats: formats as never,
       onlyMainContent: true,
       ...(opts.waitFor ? { waitFor: opts.waitFor } : {}),
       ...(opts.actions ? { actions: opts.actions as never } : {}),
-    });
+    }));
 
     return {
       data: (result.json as T) ?? null,
@@ -76,17 +89,17 @@ export async function scrapeMarkdown(opts: {
   onlyMainContent?: boolean;
 }): Promise<{ markdown: string | null; html: string | null; links: string[]; error: string | null }> {
   try {
-    const result = await fc.scrape(opts.url, {
+    const result = await turnoDeFirecrawl(() => fc.scrape(opts.url, {
       formats: ['markdown', 'html', 'links'] as never,
       onlyMainContent: opts.onlyMainContent ?? false,
       ...(opts.waitFor ? { waitFor: opts.waitFor } : {}),
       ...(opts.actions ? { actions: opts.actions as never } : {}),
-    });
+    }));
     return {
       markdown: result.markdown ?? null,
       html: result.html ?? null,
       links: result.links ?? [],
-      error: null,
+      error: falloDeLaPagina(result),
     };
   } catch (err) {
     return { markdown: null, html: null, links: [], error: (err as Error).message };
@@ -106,7 +119,7 @@ export async function batchScrapeWithSchema<T = unknown>(opts: {
 
   try {
     // En SDK v4 los formats van anidados en options
-    const job = await fc.batchScrape(opts.urls, {
+    const job = await turnoDeFirecrawl(() => fc.batchScrape(opts.urls, {
       options: {
         formats: [
           {
@@ -117,7 +130,7 @@ export async function batchScrapeWithSchema<T = unknown>(opts: {
         ] as never,
         onlyMainContent: true,
       },
-    });
+    }));
 
     if (job.status !== 'completed') {
       log.warn(`Batch job status: ${job.status} (${job.completed}/${job.total})`);
@@ -135,6 +148,9 @@ export async function batchScrapeWithSchema<T = unknown>(opts: {
     return opts.urls.map((url) => {
       const d = byUrl.get(url);
       if (!d) return { url, data: null, error: 'no result for url' };
+      // De una página de error, el lector saca igualmente una ficha: inventada.
+      const fallo = falloDeLaPagina(d);
+      if (fallo) return { url, data: null, error: fallo };
       const data = (d.json as T) ?? null;
       return {
         url,

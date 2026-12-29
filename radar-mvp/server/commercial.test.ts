@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from '../lib/env.js';
 import {
   AccountSyncSchema,
   RadarAlertInputSchema,
   RadarPreferencesSchema,
+  cambiarSimulaciones,
   commercialPlanFromMetadata,
   entitledPlanFromMetadata,
   isAlertDue,
+  alertasQueCubre,
+  huellaDeAlerta,
   maxAlertsForPlan,
   readAlerts,
   readDeliveryHistory,
@@ -14,7 +18,7 @@ import {
   subscriptionStatusFromMetadata,
   type RadarAlert,
 } from './commercial.js';
-import { huellaDeAlerta, principalesDeAlertas } from './notifications.js';
+import { principalesDeAlertas } from './notifications.js';
 
 test('normaliza planes históricos al catálogo comercial', () => {
   assert.equal(commercialPlanFromMetadata(undefined), 'free');
@@ -69,14 +73,24 @@ test('valida una alerta semanal y rechaza presupuestos inseguros', () => {
   }).success, false);
 });
 
-test('limita el contexto sincronizable desde un dispositivo', () => {
-  const simulations = Array.from({ length: 51 }, (_, index) => ({
-    key: `portal:${index}`,
-    kind: 'portal',
-    id: String(index),
-    base: 100_000_000,
-  }));
-  assert.equal(AccountSyncSchema.safeParse({ simulations }).success, false);
+test('cambiar unas simulaciones no quita ninguna de las demás, por muchas que haya', () => {
+  const simulacion = (id: number, base = 100) => ({ key: `portal:${id}`, kind: 'portal' as const, id: String(id), base });
+  const guardadas = Array.from({ length: 60 }, (_, id) => simulacion(id));
+
+  const quedan = cambiarSimulaciones(guardadas, { 'portal:99': simulacion(99), 'portal:7': simulacion(7, 200), 'portal:0': null });
+
+  assert.deepEqual(quedan, [
+    simulacion(99), simulacion(7, 200), ...guardadas.filter(({ key }) => key !== 'portal:7' && key !== 'portal:0'),
+  ]);
+});
+
+test('un navegador no puede subir a la cuenta su lista entera, ni una simulación sin sus datos', () => {
+  const simulacion = { key: 'portal:1', kind: 'portal', id: '1', base: 100 };
+  assert.equal(AccountSyncSchema.safeParse({ simulationChanges: { 'portal:1': simulacion, 'portal:2': null } }).success, true);
+  assert.equal(AccountSyncSchema.safeParse({ simulations: [simulacion] }).success, false);
+  assert.equal(AccountSyncSchema.safeParse({ simulationChanges: { 'portal:1': { ...simulacion, base: 0 } } }).success, false);
+  // Entraría como «portal:1» y se llevaría por delante la que hubiera en «portal:2».
+  assert.equal(AccountSyncSchema.safeParse({ simulationChanges: { 'portal:2': simulacion } }).success, false);
 });
 
 test('detecta alertas semanales vencidas sin enviar duplicados', () => {
@@ -259,4 +273,39 @@ test('dos alertas gemelas mandan un solo correo, y gana la de ventana más antig
   const apagada = alerta({ id: 'apagada', active: false });
   const m2 = principalesDeAlertas([apagada, gemelas[0]]);
   assert.equal(m2.get('nueva'), 'nueva');
+});
+
+test('el plan cubre las primeras búsquedas activas; las iguales cuentan una vez y las pausadas no cuentan', () => {
+  const alerta = (extra: Partial<RadarAlert> & { id: string }): RadarAlert => ({
+    city: 'armenia', budget: '200', type: [], active: true, frequency: 'weekly',
+    createdAt: '2026-07-29T22:47:22.265Z', updatedAt: '2026-07-29T22:47:22.265Z', ...extra,
+  });
+  const alertas = [
+    alerta({ id: 'pausada', city: 'cali', active: false }),
+    alerta({ id: 'primera', city: 'pasto' }),
+    alerta({ id: 'gemela', city: 'pasto' }),
+    alerta({ id: 'segunda', city: 'neiva' }),
+  ];
+
+  assert.deepEqual([...alertasQueCubre('free', alertas)], ['primera', 'gemela']);
+  assert.deepEqual([...alertasQueCubre('pro', alertas)], ['primera', 'gemela', 'segunda']);
+});
+
+test('lo que concede un administrador y las cortesías vencen en su fecha', () => {
+  const ahora = new Date('2027-01-10T12:00:00Z');
+  const con = (origen: string, hasta?: string) => entitledPlanFromMetadata({
+    subscription_status: 'active', plan: 'pro', subscription_source: origen, subscription_valid_until: hasta,
+  }, ahora);
+  const [ayer, manana] = ['2027-01-09T12:00:00Z', '2027-01-11T12:00:00Z'];
+
+  assert.deepEqual([con('admin', manana), con('admin', ayer)], ['pro', 'free']);
+  assert.equal(con('admin'), 'pro', 'sin fecha no vence');
+
+  const antes = env.RADAR_DEMO_PLAN;
+  try {
+    env.RADAR_DEMO_PLAN = '1';
+    assert.equal(con('demo', ayer), 'pro', 'mientras se regala, cualquiera puede volver a pedirla');
+    env.RADAR_DEMO_PLAN = '0';
+    assert.deepEqual([con('demo', manana), con('demo', ayer)], ['pro', 'free']);
+  } finally { env.RADAR_DEMO_PLAN = antes; }
 });

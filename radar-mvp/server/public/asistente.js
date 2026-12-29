@@ -40,17 +40,19 @@
   let turnos = [];
 
   let abierto = false;
+  /** Lo que tenía el foco al abrirlo. */
+  let loAbrio = null;
   let enviando = false;
   let adjunto = null;
   let disponible = false;
   /** ¿Este plan puede adjuntar? Lo dice el servidor con la cuenta en mano. */
   let puedeAdjuntar = false;
   let limites = null;
-  /** Con qué sesión se abrió lo que se ve. Si cambia, la conversación no es de quien está ahora. */
-  let tokenDeLaConversacion = localStorage.getItem('radar_token');
+  /** De quién es lo que se ve. No se mira el token, que cambia cada hora aunque siga la misma persona. */
+  let personaDeLaConversacion = RadarSesion.persona();
 
   const $ = (id) => document.getElementById(id);
-  const conCuenta = () => !!localStorage.getItem('radar_token');
+  const conCuenta = () => !!RadarSesion.token();
 
   // ───────────────────────── historial local ─────────────────────────
 
@@ -170,7 +172,7 @@
     hilo.innerHTML = turnos.map((t) => {
       if (t.de === 'usuario') {
         return `<div class="asis-msg asis-yo"><p>${esc(t.texto)}</p>${
-          t.archivo ? `<span class="asis-adj">📎 ${esc(t.archivo)}</span>` : ''}</div>`;
+          t.archivo ? `<span class="asis-adj">Adjunto: ${esc(t.archivo)}</span>` : ''}</div>`;
       }
       if (t.de === 'accion') {
         // El número puede faltar si la carga del listado falló: se dice lo que se
@@ -184,7 +186,7 @@
           : `Listo en ${donde}.`;
         return `<div class="asis-accion">
           <p>${cuantas}</p>
-          <button type="button" class="asis-ver">Ver las propiedades</button>
+          <button type="button" class="boton boton-chico asis-ver">Ver las propiedades</button>
         </div>`;
       }
       return `<div class="asis-msg asis-bot">${formatear(t.texto)}</div>`;
@@ -294,12 +296,11 @@
     if (adjunto) cuerpo.adjunto = adjunto;
 
     try {
-      const res = await fetch('/api/asistente', {
+      const res = await RadarSesion.fetch('/api/asistente', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('radar_token')}`,
-        },
+        // El servidor espera hasta 90 s y contesta siempre. Más allá de eso, la respuesta se perdió.
+        plazo: 120_000,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cuerpo),
       });
       const data = await res.json();
@@ -406,8 +407,8 @@
       <p><strong>Se te acabaron las consultas de este mes.</strong></p>
       <p>Puedes seguir usando el Radar con normalidad${
         dias ? `, y el ${dias === 1 ? 'mañana' : `día 1, en ${dias} días`} vuelves a tener consultas` : ''
-      }. Con el plan Pro no hay límite.</p>
-      <a class="asis-cta" href="/planes">Quitar el límite</a>`;
+      }. Con Radar Pro no hay límite.</p>
+      <a class="boton boton-chico" href="/planes">Quitar el límite</a>`;
     hilo.appendChild(aviso);
     hilo.scrollTop = hilo.scrollHeight;
   }
@@ -416,14 +417,14 @@
 
   function abrir() {
     abierto = true;
+    loAbrio = document.activeElement;
     $('asistente-panel').classList.add('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'false');
     $('asistente-btn').setAttribute('aria-expanded', 'true');
     pintarTurnos();
     pintarCupo();
-    // En un móvil el teclado tapa medio panel; enfocar en el escritorio ahorra un
-    // clic y en el móvil molesta, así que solo se hace donde ayuda.
-    if (window.innerWidth > 760) $('asistente-texto').focus();
+    // En un celular el teclado taparía medio panel: ahí el foco va al botón de cerrar.
+    $(window.innerWidth > 760 ? 'asistente-texto' : 'asistente-cerrar').focus();
   }
 
   function cerrar() {
@@ -434,7 +435,10 @@
     $('asistente-panel').classList.remove('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'true');
     $('asistente-btn').setAttribute('aria-expanded', 'false');
-    $('asistente-btn').focus();
+    // Se abre también desde una ficha: el foco vuelve a quien lo abrió, si sigue en la página.
+    const vuelta = loAbrio?.isConnected && loAbrio !== document.body ? loAbrio : $('asistente-btn');
+    loAbrio = null;
+    vuelta.focus();
   }
 
   // ───────────────────────── arranque ─────────────────────────
@@ -451,15 +455,15 @@
    *
    * Se pregunta al servidor en vez de deducirlo de tener sesión: eso ya nos costó
    * una vez que una cuenta gratuita viera contenido de pago. `/api/account` es la
-   * autoridad.
+   * autoridad. Si no contesta, se deja adjuntar: el servidor lo vuelve a mirar al
+   * enviar, y es peor decirle a quien paga que eso es de pago.
    */
   async function esSuscrito() {
     try {
-      const r = await fetch('/api/account', { headers: { Authorization: `Bearer ${localStorage.getItem('radar_token')}` } });
-      const d = await r.json();
-      return d.account?.plan === 'pro';
+      const { account } = await RadarSesion.fetch('/api/account').then((r) => r.json());
+      return account.plan === 'pro';
     } catch {
-      return false;
+      return true;
     }
   }
 
@@ -468,14 +472,14 @@
     // misma pestaña— lo que se veía era de otra persona y se va. Es el único caso
     // en que el panel se vacía solo, y aquí sí es obligatorio: la conversación
     // puede llevar dentro qué está buscando y cuánto puede pagar.
-    const token = localStorage.getItem('radar_token');
-    if (token !== tokenDeLaConversacion) {
+    const persona = RadarSesion.persona();
+    if (persona !== personaDeLaConversacion) {
       limpiarConversacion();
-      tokenDeLaConversacion = token;
+      personaDeLaConversacion = persona;
     }
     if (!conCuenta()) { ocultarTodo(); return; }
     try {
-      const config = await fetch('/api/config').then((r) => r.json());
+      const config = await RadarSesion.fetch('/api/config').then((r) => r.json());
       disponible = config.asistenteReady === true;
     } catch {
       disponible = false;
@@ -489,7 +493,7 @@
       const clip = $('asistente-adjuntar');
       if (clip) clip.hidden = true;
       const pie = document.querySelector('.asis-pie');
-      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte del plan completo.';
+      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte de Radar Pro.';
     }
     if (Array.isArray(window.__asistenteLimites)) limites = null;
   }
@@ -524,9 +528,12 @@
       const chip = e.target.closest('.asis-chip');
       if (chip) enviar(chip.textContent);
     });
+    // Antes que nadie: debajo puede haber una ficha, y Escape la cerraba a la vez.
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && abierto) cerrar();
-    });
+      if (e.key !== 'Escape' || !abierto) return;
+      e.preventDefault();
+      cerrar();
+    }, true);
     // Quien acaba de entrar o de salir cambia de estado sin recargar la página.
     window.addEventListener('storage', (e) => {
       if (e.key === 'radar_token') iniciar();

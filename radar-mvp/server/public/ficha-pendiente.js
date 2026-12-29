@@ -35,7 +35,20 @@
     try { localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento no hay nada que olvidar */ }
   }
 
-  function guardar(kind, id, titulo) {
+  /** Lo que ya se veía del inmueble, para enseñarlo al lado del formulario. */
+  const TEXTOS = ['foto', 'type', 'property_type', 'city', 'zone', 'crece_tier', '_sin_comparar'];
+  const CIFRAS = ['price', 'minimum_bid', 'discount_pct', 'area_m2'];
+
+  /** Solo esos campos, y cada uno de su tipo: sale del almacenamiento y acaba escrito en la página. */
+  function soloLoVisto(p) {
+    if (!p || typeof p !== 'object') return undefined;
+    return Object.fromEntries([
+      ...TEXTOS.filter((campo) => typeof p[campo] === 'string').map((campo) => [campo, p[campo].slice(0, 600)]),
+      ...CIFRAS.filter((campo) => p[campo] != null && Number.isFinite(Number(p[campo]))).map((campo) => [campo, Number(p[campo])]),
+    ]);
+  }
+
+  function guardar(kind, id, titulo, visto) {
     if (!TIPOS.has(kind) || !id) return;
     try {
       localStorage.setItem(CLAVE, JSON.stringify({
@@ -44,6 +57,7 @@
         // El título solo sirve para poder nombrarla en /login. Se recorta porque
         // es un titular, no un dato: nada del sistema decide con él.
         titulo: titulo ? String(titulo).slice(0, 80) : '',
+        visto: soloLoVisto(visto),
         ts: Date.now(),
       }));
     } catch { /* modo privado: sin memoria el flujo simplemente no mejora */ }
@@ -58,7 +72,9 @@
     // como venga del almacenamiento.
     const edad = Date.now() - Number(guardada.ts);
     if (!(edad >= 0 && edad < VIGENCIA_MS)) { olvidar(); return null; }
-    return { kind: guardada.kind, id: String(guardada.id), titulo: String(guardada.titulo || '') };
+    return {
+      kind: guardada.kind, id: String(guardada.id), titulo: String(guardada.titulo || ''), visto: soloLoVisto(guardada.visto),
+    };
   }
 
   window.__fichaPendiente = { guardar, leer, olvidar, VIGENCIA_MS };

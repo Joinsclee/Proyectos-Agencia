@@ -1,29 +1,43 @@
+import { conConsentimientos, faltaAceptar, leerConsentimientos, type CambioDeConsentimiento } from './consentimiento.js';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
-import { metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
-import { estadoCupo, leerCupo, type Cupo } from './cupo.js';
+import { conAvisoDeRemates, quiereRemates } from './aviso-remates.js';
+import { CuentaLlena, exigirQueQuepa, metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
+import { consumirCupo, estadoCupo, leerCupo, type ResultadoConsumo } from './cupo.js';
 import { metricasOperacion, oportunidadesPorZona } from './queries.js';
 import { guardarParametrosGastos } from './parametros-gastos.js';
-import { estadoCupoReportes, leerCupoReportes, type CupoReportes } from './cupo-reportes.js';
-import { estadoConsultas, leerConsultas, type Consultas } from './asistente.js';
+import { consumirCupoReportes, estadoCupoReportes, leerCupoReportes, type ResultadoReporte } from './cupo-reportes.js';
+import { consumirConsulta, estadoConsultas, leerConsultas, type Consultas, type ResultadoConsulta } from './asistente.js';
 import { conHito, leerHitos, type Hito } from './bienvenida.js';
+import { todasLasCuentas } from './cuentas.js';
+import { enFila } from './fila-por-cuenta.js';
 import { env } from '../lib/env.js';
 import { createLogger } from '../lib/logger.js';
 import {
   AccountSyncSchema,
   PLAN_CATALOG,
+  planComparison,
   RadarAlertInputSchema,
   RadarPreferencesSchema,
   SubscriptionUpdateSchema,
+  cambiarSimulaciones,
+  alertasQueCubre,
   entitledPlanFromMetadata,
   isAdminMetadata,
+  esDePago,
   maxAlertsForPlan,
+  puedeRenovar,
   readAlerts,
   readDeliveryHistory,
   readSubscriptionAudit,
   subscriptionStatusFromMetadata,
+  sumarSimulaciones,
+  venceEnSuFecha,
   type RadarAlert,
+  type RadarAlertInput,
+  type Simulation,
   type SubscriptionAuditEvent,
 } from './commercial.js';
 
@@ -41,24 +55,36 @@ type CuentaCruda = {
   email?: string;
   user_metadata?: Metadata | null;
   app_metadata?: Metadata | null;
+  updated_at?: string;
+  created_at?: string;
 };
+
+const listaDe = <T>(valor: unknown): T[] => (Array.isArray(valor) ? valor : []);
 
 function publicAccount(user: CuentaCruda) {
   const metadata = metadatosDeCuenta(user) as Metadata;
   const plan = entitledPlanFromMetadata(metadata);
+  const alerts = readAlerts(metadata);
+  const cubiertas = alertasQueCubre(plan, alerts);
+  const aceptado = leerConsentimientos(metadata);
   return {
     id: user.id,
+    // Con esto la página reconoce una respuesta que se cruzó con otra más nueva.
+    updatedAt: user.updated_at,
     email: user.email ?? '',
     name: typeof metadata.name === 'string' ? metadata.name : undefined,
     plan,
     subscriptionStatus: subscriptionStatusFromMetadata(metadata),
-    subscriptionValidUntil: typeof metadata.subscription_valid_until === 'string'
+    // Mientras la cortesía se regala no vence: enseñar su fecha anunciaría un corte que no va a pasar.
+    subscriptionValidUntil: venceEnSuFecha(metadata.subscription_source)
+      && typeof metadata.subscription_valid_until === 'string'
       && Number.isFinite(Date.parse(metadata.subscription_valid_until))
       ? metadata.subscription_valid_until
       : null,
-    subscriptionSource: ['wompi_sandbox', 'admin', 'demo'].includes(String(metadata.subscription_source))
-      ? (metadata.subscription_source as 'wompi_sandbox' | 'admin' | 'demo')
+    subscriptionSource: ['wompi', 'wompi_sandbox', 'admin', 'demo'].includes(String(metadata.subscription_source))
+      ? (metadata.subscription_source as 'wompi' | 'wompi_sandbox' | 'admin' | 'demo')
       : null,
+    puedeRenovar: puedeRenovar(metadata),
     role: isAdminMetadata(metadata) ? 'admin' : 'user',
     preferences: RadarPreferencesSchema.safeParse(metadata.radar_preferences).success
       ? metadata.radar_preferences
@@ -67,12 +93,17 @@ function publicAccount(user: CuentaCruda) {
     // quien miró el Radar como visitante y luego se registró tenía el recorrido
     // marcado como visto y se quedaba sin bienvenida. Ver `server/bienvenida.ts`.
     hitos: leerHitos(metadata),
-    simulations: Array.isArray(metadata.radar_simulations) ? metadata.radar_simulations.slice(0, 50) : [],
-    alerts: readAlerts(metadata),
-    deliveryHistory: readDeliveryHistory(metadata).slice(0, 20),
+    simulations: listaDe<Simulation>(metadata.radar_simulations),
+    alerts,
+    alertasSinCubrir: alerts.filter(({ id, active }) => active && !cubiertas.has(id)).map(({ id }) => id),
+    deliveryHistory: readDeliveryHistory(metadata),
     subscriptionHistory: readSubscriptionAudit(metadata)
       .slice(0, 20)
       .map(({ actorUserId: _actorUserId, ...event }) => event),
+    // Lo que aceptó, y si todavía hay que preguntárselo (entró por primera vez con Google o con Microsoft).
+    consents: { terms: aceptado.terms?.accepted === true, emails: aceptado.emails?.accepted === true },
+    avisoRemates: quiereRemates(metadata),
+    needsConsent: faltaAceptar(user.created_at, metadata),
     planInterest: metadata.plan_interest ?? null,
     entitlements: {
       fullOpportunityDetails: plan === 'pro',
@@ -105,34 +136,46 @@ async function adminUser(userId: string) {
  * negocio tiene que acordarse de dónde vive cada campo, y un campo de permiso no
  * puede acabar por descuido en la bolsa que el usuario reescribe.
  */
-async function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata) {
-  const user = await adminUser(userId);
-  const bolsa = updater(metadatosDeCuenta(user) as Metadata);
-  const { userMetadata, appMetadata } = separarMetadatos(bolsa, user.app_metadata);
-  const { data, error } = await supabase.auth.admin.updateUserById(userId, {
-    user_metadata: userMetadata,
-    app_metadata: appMetadata,
+function updateMetadata(userId: string, updater: (metadata: Metadata) => Metadata | Promise<Metadata>) {
+  return enFila(userId, async () => {
+    const user = await adminUser(userId);
+    const antes = metadatosDeCuenta(user) as Metadata;
+    const despues = await updater(structuredClone(antes));
+    exigirQueQuepa(antes, despues);
+    const { userMetadata, appMetadata } = separarMetadatos(antes, despues);
+    if (!Object.keys({ ...userMetadata, ...appMetadata }).length) return publicAccount(user);
+    const { data, error } = await supabase.auth.admin.updateUserById(userId, {
+      user_metadata: userMetadata,
+      app_metadata: appMetadata,
+    });
+    if (error || !data.user) throw new Error(error?.message ?? 'No se pudo actualizar la cuenta');
+    return publicAccount(data.user);
   });
-  if (error || !data.user) throw new Error(error?.message ?? 'No se pudo actualizar la cuenta');
-  return publicAccount(data.user);
 }
 
 /**
- * Deja constancia de que el usuario gastó una ficha de su cupo mensual.
+ * Gasta una ficha del cupo mensual, si queda, y dice si se puede abrir.
+ *
+ * Decide con la cuenta recién leída y en su turno: con la copia que trae la petición,
+ * dos aperturas a la vez se llevaban las dos la última ficha.
  *
  * Pasa por `updateMetadata` a propósito, no por un `updateUserById` suelto: así
  * el cupo cae en `app_metadata` por la misma frontera que el resto de la
  * autorización y nadie tiene que acordarse de dónde va.
  */
-export async function registrarDesbloqueo(userId: string, cupo: Cupo): Promise<void> {
+export async function gastarFicha(userId: string, id: string): Promise<ResultadoConsumo> {
+  let consumo!: ResultadoConsumo;
   await updateMetadata(userId, (metadata) => {
-    metadata.unlock_quota = cupo;
+    consumo = consumirCupo(leerCupo(metadata), id, 'free');
+    metadata.unlock_quota = consumo.cupo;
     return metadata;
   });
+  return consumo;
 }
 
 /**
- * Deja constancia de que el usuario gastó una consulta del asistente.
+ * Aparta una consulta del asistente, si queda, y dice si se puede preguntar. Igual que
+ * `gastarFicha`: con la última del mes, dos preguntas a la vez se contestaban las dos.
  *
  * Mismo camino y mismo sitio que el cupo de fichas, pero en su propia clave: son
  * dos límites distintos que se agotan por separado. Quien gastó sus 20 fichas
@@ -140,11 +183,30 @@ export async function registrarDesbloqueo(userId: string, cupo: Cupo): Promise<v
  * fichas; un solo contador para las dos cosas convertiría cada pregunta en una
  * ficha menos, que no es lo que se prometió en ninguno de los dos sitios.
  */
-export async function registrarConsultaAsistente(userId: string, consultas: Consultas): Promise<void> {
+export async function gastarConsulta(userId: string): Promise<ResultadoConsulta> {
+  let consumo!: ResultadoConsulta;
   await updateMetadata(userId, (metadata) => {
+    consumo = consumirConsulta(leerConsultas(metadata), 'free');
+    metadata.assistant_quota = consumo.consultas;
+    return metadata;
+  });
+  return consumo;
+}
+
+/**
+ * Devuelve la consulta que se apartó para una pregunta que se quedó sin respuesta. Si entre
+ * tanto cambió el mes no hay nada que devolver: las de este son de otras preguntas.
+ */
+export async function devolverConsulta(userId: string, apartada: Consultas): Promise<Consultas> {
+  let consultas!: Consultas;
+  await updateMetadata(userId, (metadata) => {
+    consultas = leerConsultas(metadata);
+    if (consultas.periodo !== apartada.periodo) return metadata;
+    consultas = { ...consultas, usadas: Math.max(0, consultas.usadas - 1) };
     metadata.assistant_quota = consultas;
     return metadata;
   });
+  return consultas;
 }
 
 /**
@@ -166,25 +228,31 @@ export async function registrarHito(userId: string, hito: Hito): Promise<Hito[]>
   return resultado;
 }
 
-/**
- * Deja constancia de que el usuario gastó un reporte de su cupo mensual.
- *
- * Mismo camino que `registrarDesbloqueo` y por el mismo motivo: pasando por
- * `updateMetadata`, el cupo cae en `app_metadata` por la frontera que ya existe
- * y nadie tiene que acordarse de dónde va.
- */
-export async function registrarReporte(userId: string, cupo: CupoReportes): Promise<void> {
+/** Lo que acepta alguien ya con la cuenta creada: al volver de Google, o al cambiar los correos en «Tu cuenta». */
+export function guardarAvisoDeRemates(userId: string, active: boolean) {
+  return updateMetadata(userId, (metadata) => conAvisoDeRemates(metadata, active));
+}
+
+export function guardarConsentimientos(userId: string, cambio: CambioDeConsentimiento) {
+  return updateMetadata(userId, (metadata) => ({ ...metadata, consents: conConsentimientos(leerConsentimientos(metadata), cambio) }));
+}
+
+/** Gasta un reporte del cupo mensual, si queda, y dice si se puede descargar. Igual que `gastarFicha`. */
+export async function gastarReporte(userId: string, id: string): Promise<ResultadoReporte> {
+  let consumo!: ResultadoReporte;
   await updateMetadata(userId, (metadata) => {
-    metadata.report_quota = cupo;
+    consumo = consumirCupoReportes(leerCupoReportes(metadata), id, 'free');
+    metadata.report_quota = consumo.cupo;
     return metadata;
   });
+  return consumo;
 }
 
 /**
  * Concede el plan de pago sin cobrar, para poder enseñar el producto completo
  * mientras la pasarela no está operativa.
  *
- * Queda marcado con `subscription_source: 'demo'`, distinto de `wompi_sandbox` y
+ * Queda marcado con `subscription_source: 'demo'`, distinto de lo pagado y
  * de `admin`: así una consulta puede separar en cualquier momento quién pagó de
  * quién entró por la puerta abierta, y el evento queda en el historial que el
  * propio usuario ve en `/cuenta`.
@@ -194,7 +262,7 @@ export async function registrarReporte(userId: string, cupo: CupoReportes): Prom
  */
 export async function activarPlanDemo(userId: string, dias = 30) {
   if (env.RADAR_DEMO_PLAN !== '1') {
-    return { ok: false as const, error: 'La activación de demostración está desactivada' };
+    return { ok: false as const, error: 'La activación gratuita ya no está disponible. Recarga la página para ver las opciones.' };
   }
   let evento: SubscriptionAuditEvent | null = null;
   const account = await updateMetadata(userId, (metadata) => {
@@ -206,7 +274,7 @@ export async function activarPlanDemo(userId: string, dias = 30) {
       fromStatus: desde,
       toStatus: 'active',
       source: 'admin',
-      note: 'Activación de demostración: acceso completo sin cobro',
+      note: 'Cortesía: acceso completo sin cobro',
     };
     metadata.subscription_status = 'active';
     metadata.plan = 'pro';
@@ -253,17 +321,12 @@ export const esCuentaDePrueba = (correo: string | null | undefined): boolean =>
  */
 async function listAllUsers({ incluirPruebas = false } = {}) {
   const users: any[] = [];
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error(error.message);
-    users.push(...data.users);
-    if (data.users.length < 1000) break;
-  }
+  for await (const user of todasLasCuentas()) users.push(user);
   return incluirPruebas ? users : users.filter((u) => !esCuentaDePrueba(u?.email));
 }
 
 export function listPlans() {
-  return PLAN_CATALOG;
+  return { plans: PLAN_CATALOG, comparison: planComparison() };
 }
 
 export async function getAccount(userId: string) {
@@ -276,34 +339,42 @@ export async function syncAccount(userId: string, input: unknown) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
   }
 
-  const account = await updateMetadata(userId, (metadata) => {
-    if (parsed.data.preferences) metadata.radar_preferences = parsed.data.preferences;
-    if (parsed.data.simulations) metadata.radar_simulations = parsed.data.simulations;
-    if (parsed.data.alertDraft) {
-      const plan = entitledPlanFromMetadata(metadata);
-      const current = readAlerts(metadata);
-      const alertInput = RadarAlertInputSchema.parse({
-        id: parsed.data.alertDraft.id,
-        city: parsed.data.alertDraft.city,
-        budget: parsed.data.alertDraft.budget,
-        type: parsed.data.alertDraft.type,
-        frequency: parsed.data.alertDraft.frequency,
-        active: true,
-      });
-      const now = new Date().toISOString();
-      const primary: RadarAlert = {
-        ...current[0],
-        ...alertInput,
-        id: current[0]?.id ?? randomUUID(),
-        active: true,
-        createdAt: current[0]?.createdAt ?? now,
-        updatedAt: now,
-      };
-      metadata.radar_alerts = [primary, ...current.slice(1)].slice(0, maxAlertsForPlan(plan));
+  try {
+    return { ok: true as const, account: await aplicarCambios(userId, parsed.data) };
+  } catch (error) {
+    if (error instanceof CuentaLlena || error instanceof LimiteDeAlertas) return { ok: false as const, error: error.message };
+    throw error;
+  }
+}
+
+function aplicarCambios(
+  userId: string,
+  { preferences, simulationChanges, guestSimulations, alert: alerta }: z.infer<typeof AccountSyncSchema>,
+) {
+  return updateMetadata(userId, (metadata) => {
+    if (preferences) metadata.radar_preferences = preferences;
+    if (simulationChanges) {
+      metadata.radar_simulations = cambiarSimulaciones(listaDe<Simulation>(metadata.radar_simulations), simulationChanges);
+    }
+    if (guestSimulations) {
+      metadata.radar_simulations = sumarSimulaciones(listaDe<Simulation>(metadata.radar_simulations), guestSimulations);
+    }
+    if (alerta) {
+      const guardada = readAlerts(metadata).find(({ id }) => id === alerta.id);
+      // La que se borró en otro aparato no vuelve, y la que está en pausa sigue en pausa.
+      if (guardada || !alerta.id) metadata.radar_alerts = conAlerta(metadata, { ...alerta, active: guardada?.active ?? true });
     }
     return metadata;
   });
-  return { ok: true as const, account };
+}
+
+/** No es un fallo: la cuenta ya tiene todas las alertas de su plan. */
+class LimiteDeAlertas extends Error {
+  constructor(maximo: number) {
+    super(maximo === 1
+      ? 'Tu plan permite una alerta. Elimina la que tienes para crear otra.'
+      : `Tu plan permite ${maximo} alertas. Elimina una para crear otra.`);
+  }
 }
 
 export async function saveAlert(userId: string, input: unknown) {
@@ -311,26 +382,49 @@ export async function saveAlert(userId: string, input: unknown) {
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? 'Alerta inválida' };
   }
+  try {
+    return { ok: true as const, account: await guardarAlerta(userId, parsed.data) };
+  } catch (error) {
+    if (error instanceof LimiteDeAlertas) return { ok: false as const, error: error.message };
+    throw error;
+  }
+}
 
-  const account = await updateMetadata(userId, (metadata) => {
-    const current = readAlerts(metadata);
-    const plan = entitledPlanFromMetadata(metadata);
-    const existing = parsed.data.id ? current.find((alert) => alert.id === parsed.data.id) : undefined;
-    if (!existing && current.length >= maxAlertsForPlan(plan)) {
-      throw new Error(`Tu plan permite ${maxAlertsForPlan(plan)} alerta${maxAlertsForPlan(plan) === 1 ? '' : 's'}`);
-    }
-    const now = new Date().toISOString();
-    const next: RadarAlert = {
-      ...existing,
-      ...parsed.data,
-      id: existing?.id ?? randomUUID(),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    };
-    metadata.radar_alerts = [next, ...current.filter((alert) => alert.id !== next.id)];
+function guardarAlerta(userId: string, alerta: RadarAlertInput) {
+  return updateMetadata(userId, (metadata) => {
+    metadata.radar_alerts = conAlerta(metadata, alerta);
     return metadata;
   });
-  return { ok: true as const, account };
+}
+
+const buscanLoMismo = (una: RadarAlertInput, otra: RadarAlertInput): boolean => (
+  una.city === otra.city && una.budget === otra.budget && isDeepStrictEqual([...una.type].sort(), [...otra.type].sort())
+);
+
+/**
+ * Las alertas de la cuenta con esa cambiada o añadida.
+ *
+ * No quedan dos que busquen lo mismo: gastarían dos de las que da el plan. Se queda la que ya lo buscaba, con
+ * lo que se le ha enviado, y activa si alguna de las dos lo estaba.
+ */
+function conAlerta(metadata: Metadata, alerta: RadarAlertInput): RadarAlert[] {
+  const current = readAlerts(metadata);
+  const maximo = maxAlertsForPlan(entitledPlanFromMetadata(metadata));
+  const laQueCambia = current.find(({ id }) => id === alerta.id);
+  const gemela = current.find((una) => una !== laQueCambia && buscanLoMismo(una, alerta));
+  const existing = gemela ?? laQueCambia;
+  if (gemela && !laQueCambia && gemela.active === alerta.active) return current;
+  if (!existing && current.length >= maximo) throw new LimiteDeAlertas(maximo);
+  const now = new Date().toISOString();
+  const next: RadarAlert = {
+    ...existing,
+    ...alerta,
+    active: alerta.active || !!(laQueCambia && gemela?.active),
+    id: existing?.id ?? randomUUID(),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
+  return [next, ...current.filter((alert) => alert !== existing && alert !== laQueCambia)];
 }
 
 export async function deleteAlert(userId: string, alertId: string) {
@@ -527,6 +621,8 @@ export async function updateAdminSubscription(
     metadata.plan = parsed.data.status === 'active' || parsed.data.status === 'trialing' ? 'pro' : 'free';
     metadata.subscription_updated_at = now;
     metadata.subscription_source = 'admin';
+    // La fecha era de lo que tuviera antes: lo que se concede desde el panel dura hasta que se quite.
+    metadata.subscription_valid_until = undefined;
     metadata.subscription_audit = [
       auditEvent,
       ...readSubscriptionAudit(metadata),
@@ -547,80 +643,71 @@ export async function updateAdminSubscription(
   return { ok: true as const, account, event: auditEvent };
 }
 
+/** El último pago aprobado que sigue vigente, con todos los anteriores ya sumados. */
+export interface PagoVigente { reference: string; transactionId: string | null; validUntil: string }
+
+/**
+ * Deja la cuenta como dicen sus pagos.
+ *
+ * `leerVigente` se llama con el turno de la cuenta ya tomado: leído antes, dos pagos seguidos
+ * podían escribirse al revés y ganar el que dura menos.
+ */
 export async function applyWompiSubscription(
   userId: string,
-  input: {
-    status: 'APPROVED' | 'VOIDED';
-    reference: string;
-    transactionId: string;
-    validUntil: string | null;
-    eventAt: string;
-  },
+  evento: { status: 'APPROVED' | 'VOIDED'; reference: string; transactionId: string; eventAt: string; dePrueba: boolean },
+  leerVigente: () => Promise<PagoVigente | null>,
 ) {
-  return updateMetadata(userId, (metadata) => {
-    const history = readSubscriptionAudit(metadata);
-    const existingEvent = history.find((event) =>
-      event.source === 'wompi_sandbox'
-      && event.providerReference === input.reference
-      && event.providerTransactionId === input.transactionId
-      && event.toStatus === (input.status === 'APPROVED' ? 'active' : 'canceled'));
+  return updateMetadata(userId, async (metadata) => {
+    const vigente = await leerVigente();
+    // Sin nada pagado por delante solo se quita lo que se pagó: ni la cortesía ni lo que dio un administrador.
+    if (!vigente && (evento.status === 'APPROVED' || !esDePago(metadata.subscription_source))) return metadata;
 
-    if (input.status === 'VOIDED' && metadata.subscription_payment_reference !== input.reference) {
-      return metadata;
-    }
-    const currentValidUntil = Date.parse(String(metadata.subscription_valid_until ?? ''));
-    const incomingValidUntil = Date.parse(String(input.validUntil ?? ''));
+    // Una anulación no devuelve el plan a quien se lo quitó un administrador.
+    const mandaUnAdministrador = metadata.subscription_source === 'admin';
+    if (mandaUnAdministrador && evento.status === 'VOIDED') return metadata;
+
+    const history = readSubscriptionAudit(metadata);
+    const pago = evento.dePrueba ? 'Pago de prueba' : 'Pago';
+    const note = evento.status === 'APPROVED' ? `${pago} confirmado por Wompi`
+      : vigente ? `${pago} anulado por Wompi. Sigue vigente otro` : `${pago} anulado por Wompi`;
+    const anotado = history.some((event) => (
+      event.providerReference === evento.reference && event.providerTransactionId === evento.transactionId && event.note === note
+    ));
+    // Wompi repite sus avisos: uno ya visto no deshace lo que se decidió después a mano.
+    if (anotado && mandaUnAdministrador) return metadata;
+    const toStatus = vigente ? 'active' : 'canceled';
     if (
-      input.status === 'APPROVED'
-      && metadata.subscription_source === 'wompi_sandbox'
-      && metadata.subscription_payment_reference !== input.reference
-      && Number.isFinite(currentValidUntil)
-      && Number.isFinite(incomingValidUntil)
-      && currentValidUntil >= incomingValidUntil
-    ) {
-      return metadata;
-    }
-    if (
-      input.status === 'APPROVED'
-      && metadata.subscription_status === 'active'
-      && metadata.subscription_payment_reference === input.reference
-      && metadata.subscription_transaction_id === input.transactionId
-      && existingEvent
-    ) {
-      return metadata;
-    }
+      anotado && metadata.subscription_status === toStatus
+      && (!vigente || Date.parse(String(metadata.subscription_valid_until)) === Date.parse(vigente.validUntil))
+    ) return metadata;
 
     const fromStatus = subscriptionStatusFromMetadata(metadata);
-    const toStatus = input.status === 'APPROVED' ? 'active' : 'canceled';
     const now = new Date().toISOString();
+    const source = evento.dePrueba ? 'wompi_sandbox' : 'wompi';
     metadata.subscription_status = toStatus;
-    metadata.plan = toStatus === 'active' ? 'pro' : 'free';
+    metadata.plan = vigente ? 'pro' : 'free';
     metadata.subscription_updated_at = now;
-    metadata.subscription_source = 'wompi_sandbox';
-    metadata.subscription_payment_reference = input.reference;
-    metadata.subscription_transaction_id = input.transactionId;
-    if (input.validUntil) metadata.subscription_valid_until = input.validUntil;
-    if (!existingEvent) {
+    metadata.subscription_source = source;
+    if (vigente) {
+      metadata.subscription_payment_reference = vigente.reference;
+      metadata.subscription_transaction_id = vigente.transactionId;
+      metadata.subscription_valid_until = vigente.validUntil;
+    }
+    if (!anotado) {
       const event: SubscriptionAuditEvent = {
         id: randomUUID(),
-        at: input.eventAt,
+        at: evento.eventAt,
         fromStatus,
         toStatus,
-        source: 'wompi_sandbox',
-        providerReference: input.reference,
-        providerTransactionId: input.transactionId,
-        note: input.status === 'APPROVED'
-          ? 'Pago demo confirmado por Wompi Sandbox'
-          : 'Transacción anulada por Wompi Sandbox',
+        source,
+        providerReference: evento.reference,
+        providerTransactionId: evento.transactionId,
+        note,
       };
       metadata.subscription_audit = [event, ...history].slice(0, 50);
     }
     if (metadata.plan_interest && typeof metadata.plan_interest === 'object') {
-      metadata.plan_interest = {
-        ...metadata.plan_interest,
-        status: toStatus === 'active' ? 'converted' : 'closed',
-        updatedAt: now,
-      };
+      metadata.plan_interest = { ...metadata.plan_interest, status: vigente ? 'converted' : 'closed', updatedAt: now };
     }
     return metadata;
   });

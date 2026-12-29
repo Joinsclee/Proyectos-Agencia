@@ -12,7 +12,8 @@ import {
   leerConsultas,
   validarAdjunto,
 } from './asistente.js';
-import { extraerTexto } from './asistente-n8n.js';
+import { env } from '../lib/env.js';
+import { extraerTexto, preguntarAlAsistente } from './asistente-n8n.js';
 
 const enero = new Date('2026-01-15T12:00:00Z');
 
@@ -271,4 +272,18 @@ test('rutas: cada manejador está dentro de una guarda que lo deja entrar', asyn
   });
   assert.deepEqual(inalcanzables, [], `estas rutas no las deja pasar ninguna guarda: ${inalcanzables.join(', ')}`);
   assert.ok(admitidas.has('/api/propiedades'), '/api/propiedades debe estar admitida en su guarda');
+});
+
+test('asistente: el aviso de avería de n8n cuenta como fallo, para no cobrar la consulta', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const responde = (output: string) => t.mock.method(globalThis, 'fetch', async () => Response.json({ output }));
+  const antes = { ...env };
+  Object.assign(env, { RADAR_ASISTENTE_WEBHOOK: 'https://n8n.ejemplo.test/webhook', RADAR_ASISTENTE_SECRETO: 'secreto' });
+  try {
+    responde('Tuve un problema técnico procesando tu consulta. Vuelve a intentarlo en un momento.');
+    assert.equal((await preguntarAlAsistente({ pregunta: 'casas en Cali', sessionId: 'ana' })).ok, false);
+
+    responde('Hay tres casas en Cali.');
+    assert.deepEqual(await preguntarAlAsistente({ pregunta: 'casas en Cali', sessionId: 'ana' }), { ok: true, respuesta: 'Hay tres casas en Cali.' });
+  } finally { Object.assign(env, { RADAR_ASISTENTE_WEBHOOK: undefined, RADAR_ASISTENTE_SECRETO: undefined }, antes); }
 });

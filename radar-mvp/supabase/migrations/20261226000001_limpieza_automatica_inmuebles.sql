@@ -1,0 +1,27 @@
+-- Que Postgres limpie `inmuebles` antes de que los recuentos se atasquen.
+--
+-- POR QUÉ. Contar fichas sale del índice, pero solo en las páginas de la tabla que
+-- la última limpieza (VACUUM) dejó marcadas; en las demás hay que abrir la ficha.
+-- Postgres limpia solo cuando se acumulan cambios en el 20 % de la tabla, unas
+-- 29.700 filas. La carga semanal de FincaRaíz la reescribe casi entera y se queda
+-- a las puertas. Medido el 2026-12-26, tres días después de una carga:
+--
+--     filas muertas pendientes    28.765  (faltaban 936 para que limpiara)
+--     páginas marcadas            77 de 21.723
+--     contar el catálogo          6 a 31 s (1,6 s el 20/10), y la base corta a los 30
+--
+-- QUÉ HACE. Con el 5 % limpia cada ~7.500 filas muertas.
+--
+-- APLICADA en producción el 2026-12-26 a las 22:08 UTC. La limpieza empezó sola a
+-- los 35 segundos y duró un minuto: 0 filas muertas y las 22.149 páginas marcadas.
+-- Contar el catálogo ya no abre la tabla ni una vez (antes, 137.158 veces): 3 s la
+-- primera vez y 0,3 s las siguientes.
+--
+-- Ensayado en un Postgres aparte con una tabla igual de grande: después de una carga
+-- semanal, contar hace 96.391 visitas a la tabla con el ajuste de fábrica y ninguna
+-- con este. En el peor caso quedan sin limpiar las últimas ~7.500.
+--
+-- No cambia ningún dato ni bloquea lecturas o escrituras. Se deshace con:
+--     alter table public.inmuebles reset (autovacuum_vacuum_scale_factor);
+
+alter table public.inmuebles set (autovacuum_vacuum_scale_factor = 0.05);

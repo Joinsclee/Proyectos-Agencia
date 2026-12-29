@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { abrirPanel } from './demo/panel-de-prueba.js';
 import vm from 'node:vm';
 
 interface Estado {
@@ -37,6 +38,7 @@ interface UrlEstado {
     ordenPorDefecto?: string;
   }): string;
   leer(busqueda: string): Estado;
+  conFicha(busqueda: string, ficha: { kind: string; id: string } | null): string;
 }
 
 const leer = (ruta: string) => readFile(new URL(`../${ruta}`, import.meta.url), 'utf8');
@@ -94,6 +96,15 @@ test('los filtros de remates también viajan: son otra sección, no otro product
   assert.equal(vuelta.filtros.bank, 'Banco de Bogotá');
   assert.equal(vuelta.filtros.bidMin, '80');
   assert.equal(vuelta.filtros.bidMax, '300');
+});
+
+test('«Todas las fuentes» también es una sección: al recargar no se pasa a Portales', async () => {
+  const url = await cargar();
+  const query = url.serializar({ tab: 'todas', filtros: { city: 'calarca' } });
+  assert.equal(query, 'tab=todas&city=calarca');
+  assert.equal(url.leer(`?${query}`).tab, 'todas');
+  // Las que se guardaron cuando no llevaban sección siguen abriendo lo mismo.
+  assert.equal(url.leer('?city=calarca').tab, 'portal');
 });
 
 test('lo que está por defecto no se escribe: la dirección se lee de un vistazo', async () => {
@@ -184,17 +195,30 @@ test('el enlace a una ficha convive con los filtros y no cuenta como búsqueda',
   assert.equal(url.leer('?kind=banco').ficha, null);
 });
 
+test('la ficha abierta se escribe junto a los filtros y se quita sin tocarlos', async () => {
+  const url = await cargar();
+  const con = url.conFicha('?tab=bancos&city=santa+marta', { kind: 'banco', id: 'abc-123' });
+  assert.equal(con, 'tab=bancos&city=santa+marta&kind=banco&id=abc-123');
+  assert.equal(url.leer(con).ficha?.id, 'abc-123');
+  // Al pasar de una ficha a otra se cambia, no se acumula.
+  assert.equal(url.conFicha(con, { kind: 'portal', id: '7' }), 'tab=bancos&city=santa+marta&kind=portal&id=7');
+  assert.equal(url.conFicha(con, null), 'tab=bancos&city=santa+marta');
+  assert.equal(url.conFicha('?kind=banco&id=abc-123', null), '');
+});
+
 test('todo filtro que se pinta en pantalla tiene nombre en la dirección', async () => {
   const url = await cargar();
   const app = await leer('server/public/app.js');
   const conocidos = new Set(url.CONTROLES.map(([control]) => control));
 
-  // Los tres caminos por los que `buildFilters()` crea un control: el `id`
+  // Los tres caminos por los que `htmlDeFiltros()` crea un control: el `id`
   // escrito a mano, y los ayudantes que lo componen a partir de una clave.
   const ids = new Set<string>();
   for (const m of app.matchAll(/id="(f-[A-Za-z]+)"/g)) ids.add(m[1]);
-  for (const m of app.matchAll(/\bfSelect(?:Dependiente)?\('([A-Za-z]+)'/g)) ids.add(`f-${m[1]}`);
-  for (const m of app.matchAll(/\bfRange\('([A-Za-z]+)'/g)) {
+  for (const m of app.matchAll(/\bfLista\('([A-Za-z]+)'/g)) ids.add(`f-${m[1]}`);
+  // El de dinero cambia de nombre según la sección, y viaja en una lista con sus rótulos.
+  for (const m of app.matchAll(/\bfRange\('([A-Za-z]+)'|\['(price|bid)',/g)) {
+    m[1] ??= m[2];
     ids.add(`f-${m[1]}Min`);
     ids.add(`f-${m[1]}Max`);
   }
@@ -239,16 +263,12 @@ test('la dirección se escribe desde `load()`, que es por donde pasan todas las 
 });
 
 test('cambiar de sección deja un paso atrás; cambiar un filtro no', async () => {
-  const app = await leer('server/public/app.js');
-  const inicio = app.indexOf('async function activarPestana(');
-  assert.notEqual(inicio, -1, 'ya no existe `activarPestana`');
-  const cuerpo = app.slice(inicio, app.indexOf('\n}', inicio));
-  assert.ok(
-    /empujarProximaUrl = true;\s*\n\s*await load\(/.test(cuerpo),
-    'cambiar de sección tiene que empujar una entrada en el historial, o «atrás» vuelve a sacar de la aplicación',
-  );
-  assert.ok(
-    app.includes("window.addEventListener('popstate'"),
-    'sin `popstate`, los botones atrás y adelante del navegador no reconstruyen la búsqueda',
-  );
+  const p = await abrirPanel();
+  await p.ir('bancos');
+  p.elegirCiudad('cali');
+  assert.deepEqual(p.direcciones, [
+    // Sin este paso, «atrás» vuelve a sacar de la aplicación.
+    { busqueda: 'tab=bancos', pasoNuevo: true },
+    { busqueda: 'tab=bancos&city=cali', pasoNuevo: false },
+  ]);
 });

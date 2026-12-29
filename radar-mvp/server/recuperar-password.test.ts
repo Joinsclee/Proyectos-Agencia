@@ -45,9 +45,10 @@ test('recuperar: la contraseña nueva exige un mínimo', async () => {
   assert.match((r as { error: string }).error, /8 caracteres/);
 });
 
-test('recuperar: un enlace inservible se explica y dice qué hacer', async () => {
+test('recuperar: un enlace inservible se explica y dice qué hacer', async (t) => {
   // Caduca en una hora y es de un solo uso, así que este caso es frecuente: quien
   // lo encuentra necesita saber que no está roto, sino gastado, y cómo pedir otro.
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error_code: 'bad_jwt', msg: 'token is expired' }, { status: 403 }));
   const { restablecerPassword } = await import('./recuperar-password.js');
   const r = await restablecerPassword({ token: 'token-que-no-vale-nada-pero-es-largo', password: 'unaClaveLarga1' });
   assert.equal(r.ok, false);
@@ -86,4 +87,15 @@ test('recuperar: quien tiene correo Y Google sí puede recuperar', async () => {
   assert.equal(proveedorExterno({ identities: [{ provider: 'email' }] }), null);
   assert.equal(proveedorExterno({ identities: [] }), null);
   assert.equal(proveedorExterno(null), null);
+});
+
+test('recuperar: sin correo configurado se dice, y se dice igual a todos', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('no hay nada que consultar'));
+  const { solicitarRecuperacion } = await import('./recuperar-password.js');
+
+  const r = await solicitarRecuperacion({ email: 'persona@ejemplo.test' });
+
+  assert.equal(r.ok, false);
+  assert.match((r as { error: string }).error, /no podemos enviar correos/i);
 });
