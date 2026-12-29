@@ -5,7 +5,7 @@
  * Este v2:
  *   - Descarga el PDF directo (curl-like) — Aval permite descarga sin WAF
  *   - Detecta páginas-ficha (1 inmueble por página) por marcador "Precio de venta"
- *   - Extrae datos EXACTOS con regex (sin LLM, sin redondeos)
+ *   - Extrae datos EXACTOS con regex (sin LLM, sin redondeos): `parser.ts`
  *   - Renderiza cada página como JPG y la sube a Supabase Storage
  *   - Upsert con URL pública de la imagen como `image_url`
  *
@@ -29,10 +29,11 @@ import {
   finishScrapingLog,
 } from '../../../lib/supabase.js';
 import { estadoDeCarga } from '../../../lib/estado-de-carga.js';
-import { parseAreaCO, clasificarAreaTipo } from '../../../lib/numeros.js';
+import { clasificarAreaTipo } from '../../../lib/numeros.js';
 import { createLogger } from '../../../lib/logger.js';
 import { normalizeCity, type Inmueble, type ScrapingRunResult } from '../../../lib/types.js';
 import { isEntrypoint } from '../../../lib/is-main.js';
+import { leerPagina, sinRepetir, type AvalFields } from './parser.js';
 
 const SOURCE = 'aval';
 const COUNTRY = 'CO';
@@ -93,102 +94,6 @@ async function esPdfValido(url: string): Promise<boolean> {
     if (buf.length < 50_000) return false;                 // un boletín real pesa megas
     return buf.subarray(0, 4).toString('latin1') === '%PDF';
   } catch { return false; }
-}
-
-// ────────────────────────────────────────────────────────────
-// PASO 2: Extracción regex de UNA página de Aval
-// ────────────────────────────────────────────────────────────
-interface AvalFields {
-  type_raw: string;           // 'Apartamento', 'Casa'…
-  type: 'apartment' | 'house' | 'commercial' | 'lot';
-  price: number;
-  price_raw: string;          // '$154.000.000' textual
-  area_m2: number | null;
-  area_raw: string | null;    // '52.30 m²' textual
-  source_id: string;
-  city: string;
-  zone: string | null;
-  address: string | null;
-  description: string | null;
-  observaciones: string | null;
-}
-
-const TIPO_MAP: Record<string, AvalFields['type']> = {
-  apartamento: 'apartment',
-  casa: 'house',
-  local: 'commercial',
-  oficina: 'commercial',
-  bodega: 'commercial',
-  lote: 'lot',
-};
-
-function parseNumericPrice(raw: string): number {
-  // "$154.000.000" → 154000000
-  // En Colombia el separador de miles es "." (no decimal). Aval no tiene decimales en precio.
-  const clean = raw.replace(/[$\s.]/g, '').replace(/,\d*$/, '');
-  const n = parseInt(clean, 10);
-  return isNaN(n) ? 0 : n;
-}
-
-// El parser vive en lib/numeros.ts: el que había aquí leía "8.008 m²" como 8 m²
-// porque trataba el punto como decimal, y eso multiplicaba por mil el precio por
-// m² de todos los lotes.
-const parseNumericArea = (raw: string): number | null => parseAreaCO(raw);
-
-/**
- * Parsea texto plano de una página de Aval. Retorna null si no es una ficha.
- */
-function parseAvalPage(text: string): AvalFields | null {
-  // Validar marcador de ficha
-  if (!/Precio de venta/i.test(text)) return null;
-
-  // PRECIO — busca "$XXX.XXX.XXX" anterior a "Precio de venta"
-  const priceMatch = text.match(/\$\s*([\d.,]+)\s*\r?\n\s*Precio de venta/i);
-  if (!priceMatch) return null;
-  const price_raw = `$${priceMatch[1]!.replace(/\s/g, '')}`;
-  const price = parseNumericPrice(priceMatch[1]!);
-  if (!price) return null;
-
-  // TIPO + ÁREA + CÓDIGO — línea con formato:
-  // "Apartamento                    52.30 m²                   BA19607"
-  // Tolerar variaciones de espaciado y "m2" / "m²" / "M²"
-  const tipoLine = text.match(/^\s*(Apartamento|Casa|Local|Oficina|Bodega|Lote)\s+([\d.,]+)\s*m[²2]?\s+([A-Z0-9\-]+)/im);
-  if (!tipoLine) return null;
-  const type_raw = tipoLine[1]!;
-  const area_raw = `${tipoLine[2]} m²`;
-  const area_m2 = parseNumericArea(tipoLine[2]!);
-  const source_id = tipoLine[3]!;
-  const type = TIPO_MAP[type_raw.toLowerCase()] ?? 'apartment';
-
-  // DIRECCIÓN — línea anterior a "Dirección" (encabezado)
-  const dirMatch = text.match(/^\s*(.+?)\s*\r?\n\s*Dirección\s*$/im);
-  const address = dirMatch ? dirMatch[1]!.trim() : null;
-
-  // CIUDAD — línea anterior a "Ciudad"
-  const cityMatch = text.match(/^\s*(.+?)\s*\r?\n\s*Ciudad\s*$/im);
-  let cityRaw = cityMatch ? cityMatch[1]!.trim() : '';
-  let zone: string | null = null;
-  // Aval suele poner "Ciudad - Departamento" / "Ciudad – Departamento" / "Ciudad, Departamento"
-  // Tomamos solo la ciudad (todo lo anterior al primer separador de departamento)
-  const splitMatch = cityRaw.match(/^([^,\-–—]+?)\s*[,\-–—]\s*(.+)$/);
-  if (splitMatch) {
-    cityRaw = splitMatch[1]!.trim();
-  }
-
-  // DESCRIPCIÓN — bloque entre "Descripción" y "Observaciones"
-  const descMatch = text.match(/Descripción\s*\n([\s\S]*?)(?=\n\s*Observaciones|\n\s*El valor de venta|\Z)/i);
-  const description = descMatch ? descMatch[1]!.trim().replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').substring(0, 2000) : null;
-
-  // OBSERVACIONES — bloque entre "Observaciones" y "El valor de venta"
-  const obsMatch = text.match(/Observaciones\s*\n([\s\S]*?)(?=\n\s*El valor de venta|\Z)/i);
-  const observaciones = obsMatch ? obsMatch[1]!.trim().replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').substring(0, 500) : null;
-
-  return {
-    type_raw, type, price, price_raw,
-    area_m2, area_raw,
-    source_id, city: cityRaw, zone, address,
-    description, observaciones,
-  };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -259,7 +164,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     result.meta!['total_pages'] = totalPages;
 
     const inmuebles: Inmueble[] = [];
-    const sourceIdsSeen = new Set<string>();
+    const vistas = new Map<string, AvalFields>();
     let parsedOk = 0;
     let skipped = 0;
     let ilegibles = 0;
@@ -274,18 +179,17 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
         continue;
       }
 
-      const fields = parseAvalPage(text);
+      const leida = leerPagina(text);
+      if (leida.que === 'ilegible') {
+        result.errors.push({ message: `p${p}: ficha sin entender, «${leida.linea}»` });
+        ilegibles++;
+        continue;
+      }
+      const fields = leida.que === 'ficha' ? sinRepetir(leida.campos, vistas) : null;
       if (!fields) {
         skipped++;
         continue;
       }
-
-      // Dedup por source_id dentro de un mismo PDF
-      if (sourceIdsSeen.has(fields.source_id)) {
-        skipped++;
-        continue;
-      }
-      sourceIdsSeen.add(fields.source_id);
 
       // Render página + upload
       let imageUrl: string | null = null; // vacía no vale como dirección, y se perdía la ficha entera
@@ -310,7 +214,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
     }
 
     log.info(`Páginas procesadas: ${limit} · fichas válidas: ${parsedOk} · skipped: ${skipped}`);
-    // Una página que no se deja leer cuenta como ficha sin guardar: sin ella no se sabe si sigue.
+    // Una página que no se deja leer o entender cuenta como ficha sin guardar: sin ella no se sabe si sigue.
     result.records_found = inmuebles.length + ilegibles;
     result.meta!['pages_parsed'] = parsedOk;
     result.meta!['pages_skipped'] = skipped;

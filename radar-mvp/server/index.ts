@@ -96,6 +96,7 @@ import { CambioDeConsentimientoSchema } from './consentimiento.js';
 import { mapaDeAvisos } from './mapa.js';
 import { conPartes } from './partes.js';
 import { env, sinDireccionPublica } from '../lib/env.js';
+import { queFalta, SIN_DIRECCION } from '../lib/que-falta.js';
 import {
   alertDispatchEnabled,
   parseAlertDispatchCanary,
@@ -125,7 +126,6 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
  * para siempre y cualquier monitor daria el servicio por caido.
  */
 let serviceReady = Boolean(process.env.VERCEL);
-const AVISO_SIN_DIRECCION = 'Falta APP_BASE_URL: los enlaces de los correos y la vuelta del pago llevan a localhost';
 let shuttingDown = false;
 
 /**
@@ -528,7 +528,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // Se cuenta, pero no cambia el código: sacar de servicio la única réplica por un
         // tropiezo de la base dejaría sin web también lo que no la necesita.
         catalogo: ready ? await estadoDelCatalogo() : undefined,
-        aviso: sinDireccionPublica() ? AVISO_SIN_DIRECCION : undefined,
+        aviso: sinDireccionPublica() ? SIN_DIRECCION : undefined,
       });
     }
     if (path.startsWith('/api/')) {
@@ -1575,7 +1575,7 @@ await prepararDemo();
 server.listen(PORT, () => {
   serviceReady = true;
   log.info(`Radar local en http://localhost:${PORT}`);
-  if (sinDireccionPublica()) log.error(AVISO_SIN_DIRECCION);
+  if (!MODO_DEMO) for (const aviso of queFalta('web')) log.warn(aviso);
   log.info('API: /health · /ready · /api/home · /api/portal · /api/bancos · /api/remates · /api/facets · /api/stats');
   // Primero las estadísticas y la portada (es lo primero que se pide al entrar),
   // luego los comparables de las ciudades grandes.

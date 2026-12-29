@@ -192,6 +192,21 @@ Queda registrado en el historial de suscripción de la cuenta, visible en `/cuen
 «el plan más alto»: el panel expone el correo de todas las cuentas y permite
 cambiarle la suscripción a terceros.
 
+### Quién aceptó recibir correos con oportunidades
+
+La casilla «Quiero recibir las mejores oportunidades inmobiliarias en mi correo» guarda el permiso y su
+fecha. **Radar no manda ese correo**: lo escribe y lo envía quien lleva la comunicación, con la herramienta
+que use. Los que sí manda Radar (alertas guardadas, remates nuevos, contraseña) van aparte. Antes de cada
+envío se saca la lista otra vez, porque la gente puede retirar el permiso en «Tu cuenta»:
+
+```sql
+select email, raw_user_meta_data #>> '{consents,emails,at}' as desde
+  from auth.users
+ where raw_user_meta_data #>> '{consents,emails,accepted}' = 'true' order by 2;
+```
+
+Son datos personales: el archivo no se sube al repositorio ni se comparte.
+
 ### Migración de privilegios a `app_metadata` (una sola vez)
 
 Desde el 2026-07-27 el plan, el rol y el ciclo de la suscripción se leen de

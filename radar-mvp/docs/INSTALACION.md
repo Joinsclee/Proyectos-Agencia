@@ -166,7 +166,12 @@ Para cambiar una variable hay que recrear el contenedor: `docker rm -f radar` y 
 ```bash
 curl --fail https://<dominio>/health   # "ok": true
 curl --fail https://<dominio>/ready    # "ok": true y "catalogo": "vacío" (todavía no hay cargas)
+docker logs radar 2>&1 | grep Falta    # no sale nada
 ```
+
+Casi ninguna llave es obligatoria: sin ella la web arranca igual y lo suyo queda apagado. Al arrancar,
+cada contenedor escribe una línea `Falta…` por cada llave que no tiene, con lo que deja de funcionar. Una
+llave puesta pero equivocada no se detecta ahí: por eso cada servicio tiene su prueba en esta guía.
 
 ## 9. El primer administrador
 

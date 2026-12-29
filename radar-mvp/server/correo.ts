@@ -8,7 +8,7 @@
  *  · El botón es una tabla con `bgcolor`. Outlook ignora el relleno de un enlace y lo dejaría en texto suelto.
  *  · Las imágenes suelen llegar bloqueadas, así que ninguna dice algo que no esté también en el texto.
  */
-import { env } from '../lib/env.js';
+import { env, sinDireccionPublica } from '../lib/env.js';
 import { fetchDeCorreo } from '../lib/fetch-con-limite.js';
 import { escaparHtml } from './papel.js';
 
@@ -85,8 +85,8 @@ ${cuerpo}
 /** Un párrafo del pie, sobre la noche. */
 export const alPie = (dentro: string, arriba = 0): string => parrafo(dentro, { px: 13, color: COLOR.claro, arriba });
 
-/** Sin la llave o sin remitente no sale ninguno. */
-export const correoListo = (): boolean => Boolean(env.RESEND_API_KEY && env.ALERTS_FROM_EMAIL);
+/** Sin la llave o sin remitente no sale ninguno. Y sin saber la dirección de la web tampoco: sus botones llevarían a localhost. */
+export const correoListo = (): boolean => Boolean(env.RESEND_API_KEY && env.ALERTS_FROM_EMAIL) && !sinDireccionPublica();
 
 /** Así contesta Resend cuando en las últimas 24 horas ya mandó otro con esa clave y este dice algo distinto. */
 const YA_SALIO = 'invalid_idempotent_request';

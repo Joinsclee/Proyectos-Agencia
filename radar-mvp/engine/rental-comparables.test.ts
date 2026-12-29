@@ -6,7 +6,7 @@ import {
 } from './rental-comparables.js';
 import { mapFincaRaizRental } from '../scrapers/CO/fincaraiz/parser.js';
 import type { RadarZona } from '../scrapers/CO/fincaraiz/zonas.js';
-import { canMarkSourceStale, faltaAlgunaZona } from '../scrapers/CO/fincaraiz/index.js';
+import { canMarkSourceStale, quedoAMedias } from '../scrapers/CO/fincaraiz/index.js';
 
 const rental = (overrides: Partial<RentalPoolRow> = {}): RentalPoolRow => ({
   type: 'apartment',
@@ -119,9 +119,10 @@ test('el lifecycle no desactiva avisos cuando faltó una zona o página', () => 
 
 test('una zona cuya primera página no cargó deja la carga incompleta; una vacía de verdad, no', () => {
   const zona = (pages: number, failed_pages: number) => ({ pages, failed_pages });
-  assert.equal(faltaAlgunaZona([zona(40, 0), zona(12, 1)]), false, 'una página suelta entre cientos no avisa');
-  assert.equal(faltaAlgunaZona([zona(40, 0), zona(0, 0)]), false, 'un pueblo sin avisos');
-  assert.equal(faltaAlgunaZona([zona(40, 0), zona(0, 1)]), true);
+  assert.equal(quedoAMedias([zona(40, 0), zona(12, 1)]), false, 'una página suelta entre cientos no avisa');
+  assert.equal(quedoAMedias([zona(40, 0), zona(0, 0)]), false, 'un pueblo sin avisos');
+  assert.equal(quedoAMedias([zona(40, 0), zona(0, 1)]), true);
+  assert.equal(quedoAMedias([zona(1, 39), zona(1, 11)]), true, 'bloqueados desde la segunda página, todas leyeron la primera');
 });
 
 /*

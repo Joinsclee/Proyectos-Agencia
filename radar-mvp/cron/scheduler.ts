@@ -34,6 +34,7 @@ import { MODO_DEMO, supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { isEntrypoint } from '../lib/is-main.js';
 import { inicioDeLaUltimaCorrida, type Job } from '../lib/calendario.js';
+import { porQueNoHayCorreo, queFalta } from '../lib/que-falta.js';
 import { atenderEncargo, correrEnProcesoAparte, matarEncargos } from './proceso-aparte.js';
 
 const log = createLogger('cron');
@@ -96,6 +97,8 @@ const TAREAS: Record<string, Tarea> = {
     plazoHoras: 1,
     reintentoDias: 1,
     correr: async () => {
+      const { correoListo } = await import('../server/correo.js');
+      if (!correoListo()) throw new Error(`No se mandó ningún aviso. ${porQueNoHayCorreo()}`);
       const remates = await (await import('../server/aviso-remates.js')).enviarAvisosDeRemates()
         .catch((causa: unknown) => ({ ok: false, error: String(causa) }));
       const alertas = await (await import('../server/notifications.js')).runAlertDispatch();
@@ -104,6 +107,9 @@ const TAREAS: Record<string, Tarea> = {
     },
   },
 };
+
+/** Hace un trabajo aquí mismo, sin calendario ni cerrojo. */
+export const hacerTarea = (nombre: string): Promise<unknown> => TAREAS[nombre].correr();
 
 const PLAZOS_HORAS = Object.values(TAREAS).map((t) => t.plazoHoras);
 /**
@@ -460,8 +466,9 @@ if (isEntrypoint(import.meta.url)) {
     log.error('RADAR_DEMO_DATOS=1 es solo para la web: aquí las cargas escribirían al vacío. No se arranca.');
     process.exit(1);
   } else if (tarea) {
-    void atenderEncargo(TAREAS[tarea].correr);
+    void atenderEncargo(() => hacerTarea(tarea));
   } else {
+    for (const aviso of queFalta('cron')) log.warn(aviso);
     const deUnaVez = Boolean(forzar) || process.argv.includes('--once');
     // Cortar una corrida suelta no es haberla hecho; parar el planificador sí es normal.
     for (const senal of ['SIGTERM', 'SIGINT'] as const) process.on(senal, () => void parar(senal, deUnaVez ? 1 : 0));

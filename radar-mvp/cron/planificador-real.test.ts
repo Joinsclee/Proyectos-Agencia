@@ -108,7 +108,7 @@ test('una pasada corre solo lo pendiente, y lo que no salió queda en rojo y por
   assert.equal(codigo, 1, 'la tarea falló: quien lo lanzó tiene que enterarse');
   assert.deepEqual(calendario.slice(0, 4), alDia, 'lo que estaba al día no se toca');
   const alertas = calendario[4];
-  assert.match(String(alertas.ultimo_detalle), /"configured":false/, 'debe llegar lo que contestó la tarea');
+  assert.match(String(alertas.ultimo_detalle), /No se mandó ningún aviso\. Faltan? RESEND_API_KEY.*no sale ningún correo/, 'debe llegar por qué falló');
   assert.equal(alertas.ultimo_estado, 'error');
   assert.equal(alertas.ultima_corrida, haceOchoDias, 'no salió ningún aviso: sigue pendiente');
   assert.equal(alertas.corriendo_desde, null, 'el cerrojo queda libre');

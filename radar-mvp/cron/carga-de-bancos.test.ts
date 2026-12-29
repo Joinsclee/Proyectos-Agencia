@@ -17,6 +17,7 @@ let llamadas: Array<{ funcion: string; datos: Record<string, unknown> }> = [];
 /** Lo que queda por limpiar en la base; cada llamada borra una tanda. */
 let porLimpiar = 0;
 let limpiezaRota = false;
+let bajasRotas = false;
 
 async function cuerpoDe(req: IncomingMessage): Promise<Record<string, unknown>> {
   let crudo = '';
@@ -28,7 +29,7 @@ const base = createServer(async (req, res) => {
   const funcion = (req.url ?? '').split('/rpc/')[1] ?? '';
   const datos = await cuerpoDe(req);
   llamadas.push({ funcion, datos });
-  const falla = limpiezaRota && funcion === 'purgar_no_vistos';
+  const falla = (limpiezaRota && funcion === 'purgar_no_vistos') || (bajasRotas && funcion === 'mark_stale_inmuebles');
   res.writeHead(falla ? 500 : 200, { 'Content-Type': 'application/json' });
   if (falla) { res.end(JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' })); return; }
   if (funcion !== 'purgar_no_vistos') { res.end(JSON.stringify([{ incremented: 0, deactivated: 0 }])); return; }
@@ -49,7 +50,7 @@ const banco = (name: string, found: number, inserted: number, incompleta = false
 });
 const conBajas = () => llamadas.filter((l) => l.funcion === 'mark_stale_inmuebles').map((l) => l.datos.p_source);
 
-beforeEach(() => { llamadas = []; porLimpiar = 0; limpiezaRota = false; });
+beforeEach(() => { llamadas = []; porLimpiar = 0; limpiezaRota = false; bajasRotas = false; });
 after(() => {
   base.closeAllConnections();
   base.close();
@@ -82,6 +83,14 @@ test('un banco leído casi entero sí da de baja lo que ya no publica', async ()
   assert.deepEqual(conBajas(), ['aval']);
   assert.equal(resumen.status, 'ok');
   assert.equal(resumen.incompleta, false);
+});
+
+test('si la base no deja dar de baja lo que el banco ya no publica, la carga queda a medias', async () => {
+  bajasRotas = true;
+
+  const [resumen] = await runAll([banco('aval', 199, 191)]);
+
+  assert.deepEqual([resumen.status, resumen.incompleta], ['ok', true], 'lo que entró vale, y el planificador se entera');
 });
 
 test('la limpieza va por tandas hasta terminar, para no agotar el tiempo de la base', async () => {

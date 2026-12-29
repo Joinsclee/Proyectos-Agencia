@@ -841,12 +841,15 @@ async function loadMetricas() {
     renderCorridas(data.scraping, data.ventanaDias);
     // Los procesos se llaman como la fuente que revisan: se leen igual que en la app.
     renderTrabajos(data.trabajos.map((t) => ({ ...t, nombre: RadarNombres.fuente(t.nombre) })));
-    const vencidos = data.trabajos.filter((t) => t.vencido).length;
-    message.className = vencidos ? 'mensaje error' : 'mensaje ok';
-    message.textContent = vencidos
-      ? `${plural(vencidos, 'trabajo automático pasado de su cadencia', 'trabajos automáticos pasados de su cadencia')}.`
-        + ` Corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`
-      : `Todos los trabajos habilitados están dentro de su cadencia · corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`;
+    const cuantos = (cuales) => data.trabajos.filter((t) => t.habilitado && cuales(t)).length;
+    const vencidos = cuantos((t) => t.vencido);
+    const conError = cuantos((t) => t.estado === 'error');
+    const pegas = [
+      vencidos && plural(vencidos, 'trabajo automático pasado de su cadencia', 'trabajos automáticos pasados de su cadencia'),
+      conError && plural(conError, 'trabajo automático terminó mal o a medias', 'trabajos automáticos terminaron mal o a medias'),
+    ].filter(Boolean);
+    message.className = pegas.length ? 'mensaje error' : 'mensaje ok';
+    message.textContent = `${pegas.join(' · ') || 'Todos los trabajos habilitados terminaron bien y a tiempo'} · corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`;
   } catch (error) {
     message.className = 'mensaje error';
     message.textContent = `No se pudieron leer las métricas de operación: ${error.message}`;

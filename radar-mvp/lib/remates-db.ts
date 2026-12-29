@@ -133,10 +133,7 @@ export async function markInactiveRemates(
     p_threshold: threshold,
   });
 
-  if (error) {
-    log.warn(`markInactive: ${error.message}`);
-    return { incremented: 0, deactivated: 0 };
-  }
+  if (error) throw new Error(`No se dieron de baja los remates que ${source} ya no publica: ${error.message}`);
 
   const row = Array.isArray(data) ? data[0] : data;
   const incremented = Number(row?.incremented ?? 0);
