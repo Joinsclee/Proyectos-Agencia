@@ -198,7 +198,7 @@ async function abrirEnComputador() {
 /** Abre con Enter la ficha de esa tarjeta del listado, y espera a que el teclado esté en ella. */
 async function abrirConEnter(page: import('playwright').Page, cual: number) {
   await page.locator('#grid article.card .card-open').nth(cual).press('Enter');
-  await page.locator('#modal.open .detail').waitFor();
+  await page.locator('#modal.open h1').waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'modal-close');
 }
 
@@ -226,49 +226,47 @@ function contraste(uno: number[], otro: number[]) {
   return Math.max(a!, b!) / Math.min(a!, b!);
 }
 
-test('con el teclado no se sale de la ficha, y en cada parada se ve dónde se está', async () => {
+test('con una ficha abierta, el teclado no pasa por el listado de detrás, y en cada parada se ve dónde se está', async () => {
   const { context, page } = await abrirEnComputador();
   await abrirBuscador(page);
   await abrirConEnter(page, 0);
-  // Todo desplegado, para pasar por cada campo, y al final un desplegable cerrado: es lo
-  // último a lo que se llega, aunque lleve dentro un enlace.
+  // Todo desplegado, para pasar por cada campo.
   await page.evaluate(() => {
     for (const bloque of Array.from(document.querySelectorAll<HTMLDetailsElement>('#modal details'))) bloque.open = true;
-    document.querySelector('#modal .detail')!.insertAdjacentHTML('beforeend', '<details><summary>El último</summary><a href="#dentro">Dentro</a></details>');
   });
 
   for (const tecla of ['Tab', 'Shift+Tab']) {
+    await page.locator('#modal-close').focus();
     const paradas = new Set<string>();
     for (let paso = 1; paso <= 100; paso += 1) {
       await page.keyboard.press(tecla);
       const foco = await page.evaluate(() => {
         const activo = document.activeElement!;
-        const estilo = getComputedStyle(activo);
+        // El enlace de una tarjeta la cubre entera, y el aro lo pinta ella.
+        const estilo = getComputedStyle(activo.matches('.card-open') ? activo.closest('.card')! : activo);
         // Lo que queda detrás del aro: la primera caja pintada que contiene al elemento.
         let fondo = activo.parentElement;
         while (fondo?.parentElement && getComputedStyle(fondo).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(fondo).backgroundImage === 'none') fondo = fondo.parentElement;
         return {
-          dentro: document.querySelector('#modal')!.contains(activo),
-          nombre: activo.getAttribute('aria-label') || activo.textContent!.trim().replace(/\s+/g, ' ').slice(0, 40) || activo.tagName,
+          enLaPagina: activo !== document.body, // Tras el último enlace el foco pasa por el navegador.
+          detras: Boolean(activo.closest('.portada, #home, #search-workspace')),
+          enLaFicha: document.querySelector('#modal')!.contains(activo),
+          nombre: activo.getAttribute('aria-label') || activo.textContent!.trim().replace(/\s+/g, ' ').slice(0, 40) || activo.id || activo.tagName,
           aro: `${estilo.outlineStyle === 'none' ? '' : estilo.outlineColor} ${estilo.boxShadow}`,
           fondo: fondo ? `${getComputedStyle(fondo).backgroundColor} ${getComputedStyle(fondo).backgroundImage}` : 'rgb(255, 255, 255)',
         };
       });
-      assert.ok(foco.dentro, `${tecla}, paso ${paso}: el foco salió de la ficha a «${foco.nombre}»`);
+      if (!foco.enLaPagina) break;
+      assert.equal(foco.detras, false, `${tecla}, paso ${paso}: el foco cayó en el listado, en «${foco.nombre}»`);
+      if (!foco.enLaFicha) continue;
       for (const fondo of coloresDe(foco.fondo)) {
         const mejor = Math.max(0, ...coloresDe(foco.aro).map((color) => contraste(color, fondo)));
         assert.ok(mejor >= 3, `«${foco.nombre}»: el aro (${foco.aro.trim()}) tiene contraste ${mejor.toFixed(1)} sobre ${fondo}`);
       }
       paradas.add(foco.nombre);
     }
-    assert.ok(paradas.has('Cerrar detalle') && paradas.has('El último'), `${tecla} no recorre la ficha entera: ${[...paradas].join(' · ')}`);
+    if (tecla === 'Tab') assert.ok(paradas.has('Compartir') && paradas.has('Arriendo al mes') && paradas.size > 6, `no recorre la ficha entera: ${[...paradas].join(' · ')}`);
   }
-
-  // Con permiso, lo último es el mapa de Google: dentro de él la página no ve las teclas.
-  await page.evaluate(() => document.querySelector('#modal .detail')!.insertAdjacentHTML('beforeend', '<iframe srcdoc="<button>Acercar</button>"></iframe>'));
-  await page.frameLocator('#modal iframe[srcdoc]').getByText('Acercar').focus();
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'modal-close', 'Al salir del mapa se vuelve al principio de la ficha');
 
   await context.close();
 });
@@ -296,6 +294,10 @@ test('al cerrar la ficha, el teclado vuelve a la tarjeta desde la que se abrió'
   await abrirConEnter(page, 2);
   await page.evaluate((id) => (window as unknown as { __openRec(kind: string, id: string): Promise<void> }).__openRec('portal', id), quinta);
   assert.equal(new URL(page.url()).searchParams.get('id'), quinta);
+  // Escape vuelve un paso: primero a la ficha de la que se venía.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((id) => new URL(location.href).searchParams.get('id') !== id, quinta);
+  await page.locator('#modal.open h1').waitFor();
   await cerrar();
   assert.equal(await dondeEstaElFoco(), 2, 'Se vuelve a donde se empezó, y no a la última ficha');
 
@@ -321,7 +323,7 @@ test('una tarjeta de Inicio abre su ficha cada vez que se toca', async () => {
   const direcciones: string[] = [];
   for (let vez = 1; vez <= 2; vez += 1) {
     await tarjeta.locator('.card-open').click();
-    await page.locator('#modal.open .detail').waitFor({ timeout: 10_000 });
+    await page.locator('#modal.open h1').waitFor({ timeout: 10_000 });
     direcciones.push(new URL(page.url()).search);
     await page.locator('#modal-close').click();
     await page.locator('#modal').waitFor({ state: 'hidden' });
@@ -335,32 +337,25 @@ test('una foto que no carga se cambia por un dibujo, y la tarjeta conserva lo qu
   const { context, page } = await abrirEnComputador();
   // Las siluetas de carga también son `article.card`: se espera a una que ya se pueda abrir.
   await page.locator('#home article.card .card-open').first().waitFor();
-  // También una de «Otras oportunidades cercanas», que solo salen dentro de la ficha.
-  await page.evaluate(() => {
-    const cercana = (window as unknown as { recCard(r: object): string }).recCard({
-      kind: 'portal', id: 'una', type: 'casa', city: 'cali', price: 300_000_000, discount_pct: 31, same_zone: true, image: '/no-existe.jpg',
-    });
-    document.querySelector('#home')!.insertAdjacentHTML('beforeend', cercana);
-  });
-  /** Lo que dice cada tarjeta, sin lo que haya en el hueco de la foto. En las cercanas, lo que va encima de ella. */
-  const loQueDice = () => page.locator('#home article.card:has(img), #home .rec-img').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+  /** Lo que dice cada tarjeta, sin lo que haya en el hueco de la foto. */
+  const loQueDice = () => page.locator('#home article.card:has(img)').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
     const copia = tarjeta.cloneNode(true) as Element;
-    copia.querySelectorAll('.card-img-wrap, img, .card-ph, .bank-ph, .rec-ph').forEach((uno) => uno.remove());
+    copia.querySelectorAll('.card-img-wrap').forEach((uno) => uno.remove());
     return copia.textContent!.trim();
   }));
-  const conFoto = await page.locator('#home article.card:has(img), #home .rec-img').count();
+  const conFoto = await page.locator('#home article.card:has(img)').count();
   assert.ok(conFoto > 10, `solo hay ${conFoto} tarjetas con foto`);
   await page.locator('#home article.card:has(img)').evaluateAll((tarjetas) => tarjetas.forEach((t) => t.setAttribute('data-tenia-foto', '')));
   const antes = await loQueDice();
   assert.ok(antes.every((texto) => texto.length > 1), 'las tarjetas ya venían sin nada escrito');
 
-  await page.locator('#home .card-img-wrap img, #home .rec-img img').evaluateAll((fotos) => {
+  await page.locator('#home .card-img-wrap img').evaluateAll((fotos) => {
     for (const foto of fotos as HTMLImageElement[]) Object.assign(foto, { loading: 'eager', src: '/no-existe.jpg' });
   });
-  await page.waitForFunction(() => !document.querySelector('#home article.card img, #home .rec-img img'));
-  const despues = await page.locator('#home [data-tenia-foto], #home .rec-img').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+  await page.waitForFunction(() => !document.querySelector('#home article.card img'));
+  const despues = await page.locator('#home [data-tenia-foto]').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
     const copia = tarjeta.cloneNode(true) as Element;
-    copia.querySelectorAll('.card-img-wrap, .card-ph, .bank-ph, .rec-ph').forEach((uno) => uno.remove());
+    copia.querySelectorAll('.card-img-wrap').forEach((uno) => uno.remove());
     return copia.textContent!.trim();
   }));
   assert.deepEqual(despues, antes);
@@ -388,10 +383,10 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
   const sobra = (selector: string) => page.evaluate((s) => Math.max(...Array.from(document.querySelectorAll(s)).map((uno) => {
     const texto = document.createRange();
     texto.selectNodeContents(uno);
-    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .priceblock, .cookie-btn, body')!.getBoundingClientRect().right);
+    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .fic-lee, .cookie-btn, body')!.getBoundingClientRect().right);
   })), selector);
   const agrandar = (cuanto: number) => page.evaluate((v) => document.documentElement.style.setProperty('font-size', `${v}%`, 'important'), cuanto);
-  const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open .detail'))].map((e) => e.scrollWidth - e.clientWidth)));
+  const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open'))].map((e) => e.scrollWidth - e.clientWidth)));
 
   for (const ruta of ['/planes', '/?tab=bancos', '/?tab=remates', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
@@ -408,24 +403,25 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
 
   await agrandar(130);
   await page.evaluate(() => {
-    const pintar = window as unknown as { bankPlaceholder(p: object): string };
-    document.querySelector('#home .card-img-wrap')!.innerHTML = pintar.bankPlaceholder({ source: 'bbva', type: 'apartamento' });
+    const { sinFoto } = (window as unknown as { RadarTarjetas: { sinFoto(p: object, kind: string): string } }).RadarTarjetas;
+    document.querySelector('#home .card-img-wrap')!.innerHTML = sinFoto({ source: 'bbva', type: 'apartamento', area_m2: 1240 }, 'banco');
   });
-  assert.ok(await sobra('#home .bank-ph-type') <= 0, '«Apartamento» se corta en el dibujo de un activo de banco');
+  assert.ok(await sobra('#home .sin-foto > *') <= 0, '«Apartamento» se corta en el dibujo de un activo de banco');
 
   await page.locator('#home article.card .card-open').first().click();
-  await page.locator('#modal.open .priceblock').waitFor();
+  await page.locator('#modal.open .fic-lee .precio').waitFor();
   await agrandar(200);
   assert.equal(await deLado(), 0, 'la ficha se mueve de lado');
+  assert.ok(await sobra('.fic-lee .precio b, .fic-lee h1, .calc-rows dd') <= 0, 'un precio de la ficha se corta');
   assert.deepEqual(await recuadrosDesbordados(page), []);
   await context.close();
 });
 
-/** Las características de la ficha abierta que se salen de su recuadro. */
-const recuadrosDesbordados = (page: Page) => page.locator('#modal.open .feat')
+/** Los datos de la ficha abierta que se salen de su sitio. */
+const recuadrosDesbordados = (page: Page) => page.locator('#modal.open :is(.fic-hechos, .fic-datos) > div')
   .evaluateAll((recuadros) => recuadros.filter((uno) => uno.scrollWidth > uno.clientWidth).map((uno) => uno.textContent));
 
-test('una administración de más de un millón cabe en su recuadro', async () => {
+test('una administración de más de un millón cabe en su sitio', async () => {
   const { context, page } = await abrirEnComputador();
   await page.route('**/api/property?*', async (route) => {
     const ficha = await (await route.fetch()).json();
@@ -433,7 +429,7 @@ test('una administración de más de un millón cabe en su recuadro', async () =
     await route.fulfill({ json: ficha });
   });
   await page.locator('#home article.card .card-open').first().click();
-  await page.locator('#modal.open .feat', { hasText: '$12.380.000/mes' }).waitFor();
+  await page.locator('#modal.open .fic-datos dd', { hasText: '$12.380.000 al mes' }).waitFor();
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     assert.deepEqual(await recuadrosDesbordados(page), [], `${width} px`);
@@ -472,14 +468,66 @@ test('en un celular de 360 px, el encabezado de Planes no parte ningún nombre e
   await context.close();
 });
 
-test('el aviso de que se acabaron las fichas queda centrado en su ventana', async () => {
+test('sin fichas por abrir sale el aviso, y al cerrarlo se sigue en el listado', async () => {
   const { context, page } = await abrirEnComputador();
-  await page.evaluate(() => (window as unknown as { mostrarCupoAgotado(cupo: object, kind: string, id: string): void })
-    .mostrarCupoAgotado({ diasParaReinicio: 5 }, 'portal', 'una'));
-  const [ventana, titulo] = await page.locator('#modal.open .modal-box, #modal .cupo-agotado h2').evaluateAll((cajas) => cajas
-    .map((caja) => caja.getBoundingClientRect()).map((caja) => Math.round(caja.left + caja.width / 2)));
-  assert.equal(titulo, ventana);
+  await page.route('**/api/property?*', async (route) => {
+    const ficha = await (await route.fetch()).json();
+    await route.fulfill({ json: {
+      ...ficha, plan: 'free', cupo: { limite: 20, usadas: 20, restantes: 0, ilimitado: false, diasParaReinicio: 5 },
+      data: { ...ficha.data, _bloqueada: true, _acceso: { completa: false, requiere: 'suscripcion' } },
+    } });
+  });
+  for (const cerrar of [() => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Seguir explorando' }).click()]) {
+    await page.locator('#home article.card .card-open').first().click();
+    await page.getByRole('dialog', { name: /Se te acabaron las 20 fichas/ }).waitFor();
+    assert.match(await page.locator('#ventana').innerText(), /se reinicia en 5 días/);
+    await cerrar();
+    await page.locator('#ventana').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !location.search.includes('id='));
+    assert.equal(await page.locator('#modal.open').count(), 0);
+    assert.equal(await page.locator('#home').isVisible(), true);
+  }
   await context.close();
+});
+
+test('las fotos se amplían, se pasan con las flechas y al cerrarlas se vuelve a la ficha', async () => {
+  const { context, page } = await abrirEnComputador();
+  await page.route('**/api/property?*', async (route) => {
+    const ficha = await (await route.fetch()).json();
+    const images = ['uno', 'dos', 'tres'].map((n) => `https://fotos.radar.example/${n}.jpg`);
+    await route.fulfill({ json: { ...ficha, data: { ...ficha.data, image_url: images[0], features: { ...ficha.data.features, images } } } });
+  });
+  await page.route('https://fotos.radar.example/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#888"/></svg>' }));
+  await page.locator('#home article.card .card-open').first().click();
+  await page.locator('#modal [data-foto]').first().click();
+  const cuenta = page.locator('#visor .visor-barra p');
+  await cuenta.getByText('1 de 3').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await cuenta.getByText('2 de 3').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#visor').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#modal.open h1').isVisible(), true, 'debajo sigue la ficha');
+  await page.waitForFunction(() => document.activeElement?.matches('#modal [data-foto]'));
+  await context.close();
+});
+
+test('lo importante de una ficha se ve sin bajar', async () => {
+  for (const { width, height, visibles } of [
+    { width: 1440, height: 789, visibles: ['.fic-lee .valor', '.fic-lee .precio', '.fic-pide .boton', '.fic-regla-dibujo'] },
+    { width: 390, height: 664, visibles: ['.fic-lee .valor', '.fic-lee .precio', '.fic-fija .boton'] },
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.semana a[data-id], #home article.card .card-open').first().click();
+    await page.locator('#modal.open h1').waitFor();
+    await page.locator('.fic-regla:not(.es-silueta)').waitFor({ state: 'attached', timeout: 20_000 });
+    for (const cual of visibles) {
+      const caja = await page.locator(`#modal ${cual}`).first().boundingBox();
+      assert.ok(caja && caja.y >= 0 && caja.y + caja.height <= height, `a ${width} px, ${cual} queda fuera: ${JSON.stringify(caja)}`);
+    }
+    await context.close();
+  }
 });
 
 type Cuenta = 'sin cuenta' | 'gratis' | 'pro';

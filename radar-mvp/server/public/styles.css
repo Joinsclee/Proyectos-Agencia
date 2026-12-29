@@ -1,37 +1,21 @@
 /* Radar local — identidad visual igual a RadarMVP.html */
-
 :root { --pp: #613174; --gold: #F1C901; --pp-dark: #4a2560; --red: #dc2626; --green: #16a34a; --orange: #ea580c; }
-
 /* ───── ICONOS ─────
    Trazo, currentColor y tamaño relativo a la tipografía: el mismo icono sirve en
    un botón morado y sobre foto oscura sin duplicar assets. */
 .ic { width: 1.05em; height: 1.05em; flex: none; fill: none; stroke: currentColor;
       stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
       vertical-align: -0.16em; }
-.ic-reicon { fill: currentColor; stroke: none; }
-.ic-lg { width: 1.9em; height: 1.9em; stroke-width: 1.5; }
-.ic-xl { width: 3.2em; height: 3.2em; stroke-width: 1.2; }
 /* Lo que todavía no pasó a `sistema.css` cuenta con la letra y el renglón que trae el navegador. */
-#modal, #asistente-panel, .tour-globo { font-family: 'Barlow Semi Condensed', sans-serif; font-size: 1rem; line-height: normal; color: #1a1a1a; }
-
-
-/* ---------- Onboarding por pasos ----------
-   Una tarjeta por paso dentro del diálogo compartido. `.modal-box` es una rejilla
-   de dos columnas con un mínimo de 420px en la segunda: sin este override la
-   tarjeta saldría estirada contra una columna vacía. Mismo remedio que `.wall`. */
-.modal-box:has(.onboarding) { grid-template-columns: 1fr; max-width: 620px; padding: 0; }
-/* El diálogo es de dos columnas porque lo diseñó la ficha de un inmueble —galería
-   y detalle—. La bienvenida trae las suyas, así que aquí se colapsa a una: sin
-   esto el contenido caía en la primera columna del diálogo y la segunda se quedaba
-   en blanco, con la ilustración a media pantalla. */
-.modal-box:has(.bienvenida-marco) { grid-template-columns: 1fr; max-width: 880px; }
+#asistente-panel, .tour-globo { font-family: 'Barlow Semi Condensed', sans-serif; font-size: 1rem; line-height: normal; color: #1a1a1a; }
 .onboarding { display: flex; flex-direction: column; overflow-y: auto; max-height: 94vh; padding: 40px 36px 26px; }
 /* Cada paso entra con un desplazamiento corto: hace que el tutorial se sienta
    como un recorrido y no como una página que se reescribe sola. */
 .ob-tarjeta { flex: 1 1 auto; animation: ob-entrada 0.28s ease both; }
 @keyframes ob-entrada { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .ob-tarjeta { animation: none; } }
-
+@media (prefers-reduced-motion: reduce) {
+  .ob-tarjeta { animation: none; }
+}
 /* Cabecera del paso: el icono de la sección de la que habla, su nombre y —cuando
    la hay— la cifra real del inventario de hoy. */
 .ob-cab { display: flex; align-items: center; gap: 13px; }
@@ -44,9 +28,7 @@
 .ob-icono .ic { width: 23px; height: 23px; }
 .ob-cab-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ob-cifra { font-size: 0.78rem; color: #7c6a86; font-variant-numeric: tabular-nums; }
-
 .ob-eyebrow { display: inline-flex; align-items: center; gap: 7px; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp); background: #f4ebf8; padding: 6px 12px; border-radius: 7px; align-self: flex-start; }
-
 /* «Ver esta sección»: el botón que convierte el tutorial en un recorrido. */
 .ob-ir {
   margin-top: 18px; appearance: none; cursor: pointer;
@@ -59,7 +41,10 @@
 .ob-ir:hover { background: var(--pp); border-color: var(--pp); color: #fff; transform: translateY(-1px); }
 .ob-ir:focus-visible { outline: 2px solid var(--pp); outline-offset: 2px; }
 .ob-ir .ic { width: 17px; height: 17px; }
-@media (prefers-reduced-motion: reduce) { .ob-ir { transition: none; } .ob-ir:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ob-ir { transition: none; }
+  .ob-ir:hover { transform: none; }
+}
 .onboarding h2 { font-family: 'Tilt Warp', cursive; color: #23132b; font-size: 1.5rem; line-height: 1.18; margin: 16px 0 14px; text-wrap: balance; }
 .ob-media { margin: 0 0 14px; }
 .ob-video-player, .ob-video-pendiente { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; }
@@ -70,7 +55,6 @@
 .ob-puntos { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 9px; }
 .ob-puntos li { display: grid; grid-template-columns: 20px 1fr; gap: 9px; align-items: start; font-size: 0.86rem; color: #5d4d68; line-height: 1.45; }
 .ob-puntos .ic { color: var(--pp); margin-top: 2px; }
-
 .ob-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 26px; }
 .ob-puntitos { list-style: none; display: flex; gap: 7px; margin: 0; padding: 0; }
 .ob-puntitos li { width: 8px; height: 8px; border-radius: 50%; background: #e3d8ea; transition: width 0.2s, background 0.2s; }
@@ -91,405 +75,6 @@
   .ob-cta { flex: 1; justify-content: center; }
   .ob-puntitos { justify-content: center; }
 }
-
-.card-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.45); }
-.card-ph .ic { width: 2.6rem; height: 2.6rem; stroke-width: 1.2; }
-
-/* Placeholder branded para activos de banco sin foto real */
-.bank-ph { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: linear-gradient(135deg, var(--pp-dark), var(--pp)); color: #fff; }
-.bank-ph-icon { font-size: 2.6rem; opacity: 0.9; }
-.bank-ph-label { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gold); }
-.bank-ph-type { font-family: 'Tilt Warp', cursive; font-size: 1.3rem; }
-
-@keyframes skeleton-shimmer { 55%, 100% { transform: translateX(105%); } }
-
-/* ───── MODAL ───── */
-.modal { position: fixed; inset: 0; background: rgba(15,10,20,0.85); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
-.modal.open { display: flex; }
-.modal-box { background: #fff; border-radius: 20px; max-width: 1180px; width: 100%; max-height: 94vh; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(420px, 1fr); box-shadow: 0 30px 80px rgba(0,0,0,0.5); position: relative; }
-/* `minmax(0, 1fr)` y no `1fr`: `1fr` es en realidad `minmax(auto, 1fr)`, y ese
-   `auto` es el min-content de lo que haya dentro. La tira de miniaturas de la
-   galería lleva `overflow-x: auto`, así que su min-content es la suma de TODAS
-   las fotos —804px medidos en una ficha de cinco— y la columna se ensanchaba
-   hasta ahí dentro de un `.modal-box` con `overflow: hidden`. Resultado: más de
-   la mitad de la ficha quedaba fuera de la pantalla en móvil y en tablet, sin
-   ninguna barra de scroll que permitiera llegar. El `min-width: 0` de los hijos
-   es la otra mitad de la regla: sin él, cada uno vuelve a imponer su min-content. */
-@media (max-width: 1024px) {
-  .modal-box { grid-template-columns: minmax(0, 1fr); max-height: 96vh; }
-  .modal-box > * { min-width: 0; }
-}
-.modal-close { position: absolute; top: 16px; right: 18px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,0.96); border: none; cursor: pointer; color: var(--pp); font-size: 1.3rem; font-weight: 700; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
-/* Dónde está el teclado dentro de la ficha. El dorado del resto de la página no se ve sobre
-   blanco (contraste 1,6); con dos tonos, el morado se ve en el papel y el blanco en la foto. */
-.modal :focus-visible { outline: 3px solid var(--pp-dark); outline-offset: 3px; box-shadow: 0 0 0 3px #fff; }
-.gallery { position: relative; background: #0f0a14; display: flex; flex-direction: column; min-height: 0; max-height: 94vh; }
-.gallery-main { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-height: 320px; overflow: hidden; background: radial-gradient(circle at 50% 45%, #241233 0%, #12081a 100%); }
-.gallery-main img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.gnav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.92); border: none; cursor: pointer; color: var(--pp); font-size: 1.4rem; font-weight: 700; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
-.gnav.prev { left: 14px; } .gnav.next { right: 14px; }
-.gcounter { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); color: #fff; padding: 5px 13px; border-radius: 99px; font-size: 0.75rem; font-weight: 600; }
-.gallery-nota { position: absolute; bottom: 14px; left: 14px; right: 14px; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.7); color: #fff; padding: 8px 14px; border-radius: 12px; font-size: 0.85rem; font-weight: 600; line-height: 1.35; }
-.gallery-nota .ic { width: 16px; height: 16px; flex: none; }
-/* La portada de la tarjeta, a la escala de la ficha. */
-.gallery .bank-ph { gap: 8px; min-height: inherit; padding-bottom: 44px; }
-.gallery .bank-ph-icon { font-size: 3.6rem; }
-.gallery .bank-ph-label { font-size: 0.8rem; }
-.gallery .bank-ph-type { font-size: 2rem; }
-.gthumbs { display: flex; gap: 8px; padding: 10px; overflow-x: auto; background: rgba(0,0,0,0.4); }
-.gthumb { flex-shrink: 0; width: 64px; height: 46px; border-radius: 6px; overflow: hidden; cursor: pointer; opacity: 0.55; border: 2px solid transparent; }
-.gthumb.active { opacity: 1; border-color: var(--gold); }
-.gthumb img { width: 100%; height: 100%; object-fit: cover; }
-.detail { overflow-y: auto; padding: 32px 34px 28px; max-height: 94vh; }
-.pill-src { display: inline-flex; align-items: center; gap: 6px; font-size: 0.72rem; padding: 5px 12px; border-radius: 99px; font-weight: 700; letter-spacing: 0.08em; background: var(--gold); color: var(--pp-dark); text-transform: uppercase; margin-bottom: 12px; }
-.detail h2 { font-family: 'Tilt Warp', cursive; font-size: 1.6rem; color: var(--pp-dark); line-height: 1.15; margin: 0 0 8px; }
-.detail .loc { font-size: 1rem; color: #4b5563; margin-bottom: 20px; }
-.detail .loc strong { color: var(--pp); font-weight: 700; }
-.priceblock { background: linear-gradient(135deg, var(--pp) 0%, var(--pp-dark) 100%); color: #fff; padding: 20px 24px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(97,49,116,0.18); }
-/* Los topes en `vw` de esta hoja están para la letra del celular agrandada: sin ellos, un precio
-   no cabe y se corta. Con la letra normal solo se notan, y poco, en una pantalla de 320 px. */
-.priceblock .p { font-family: 'Tilt Warp', cursive; font-size: min(2.1rem, 10.5vw); color: var(--gold); line-height: 1; }
-.priceblock .s { font-size: 0.92rem; color: rgba(255,255,255,0.88); margin-top: 8px; }
-/* Tres columnas fijas para un contenido que es «112 m²» o «3».
-   
-   El ancho lo fijaba la rejilla, no el dato: en una ficha con siete
-   características salían tres filas donde la palabra más larga —«HABITACIONES»—
-   ocupaba media caja y el resto era aire. Siete cajas de dos renglones cada una
-   empujaban el análisis de mercado fuera de la pantalla.
-   
-   `auto-fill` con un mínimo deja que el número de columnas lo decida el ancho
-   disponible: cinco por fila en la ficha de escritorio, dos en móvil, sin una
-   media query por cada corte.
-   
-   El mínimo son 84 px (en `rem`, para que crezca con la letra del celular) y el
-   número sale de medir, no de tantear: «HABITACIONES»
-   —la etiqueta más larga que existe— ocupa 61 px a 0,6 rem con su interletraje,
-   más 20 de relleno son 81. Con 84 caben cinco columnas en la ficha de
-   escritorio y las seis quedan descartadas por tres píxeles, que es justo lo que
-   queremos: la sexta obligaría a partir esa etiqueta en dos renglones y cada
-   caja crecería a lo alto lo que hubiéramos ahorrado a lo ancho.
-   La media query de 1200 px sobra: `auto-fill` ya hace eso solo. */
-.feats {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
-  gap: 7px; margin-bottom: 18px;
-}
-.feat { background: #faf6fc; padding: 7px 9px; border-radius: 9px; border: 1px solid #f0e6f7; }
-.feat .l { color: var(--pp); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; line-height: 1.25; }
-/* El margen le presta al dato casi todo el relleno de la derecha: «$380.000/mes» cabe en una
-   línea y solo una administración de más de un millón baja el «/mes». */
-.feat .v { font-size: 0.86rem; font-weight: 700; margin: 1px -7px 0 0; }
-.section { margin-bottom: 20px; }
-.section h3 { font-size: 0.74rem; color: var(--pp); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 9px; display: flex; align-items: center; gap: 8px; }
-.section h3::before { content: ''; width: 4px; height: 15px; background: var(--gold); border-radius: 2px; }
-.section p { font-size: 0.9rem; line-height: 1.6; color: #374151; margin: 0; }
-.market { background: linear-gradient(135deg, #faf6fc 0%, #f4ebf8 100%); border: 1px solid #e3d4ee; border-radius: 12px; padding: 14px 16px; }
-/* Dos columnas, y una sola cuando la letra agrandada no las deja caber. */
-.market-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(7rem, 40%), 1fr)); gap: 12px 16px; margin-bottom: 10px; }
-.market-grid > div { display: flex; flex-direction: column; gap: 3px; }
-.market-grid .l { font-size: 0.64rem; color: var(--pp); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
-.market-grid strong { font-size: 1.05rem; font-weight: 800; color: #1a1a1a; }
-.market-grid .es-mejor { color: #166534; }
-.market-grid .es-peor { color: #991b1b; }
-.market-grid .sub { font-size: 0.72rem; color: #4b5563; font-weight: 600; }
-.market-crit { margin: 12px 0 4px; padding-top: 12px; border-top: 1px dashed #e3d4ee; }
-.crit-title { display: block; font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pp); margin-bottom: 7px; }
-.crit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.crit-chip { font-size: 0.72rem; font-weight: 600; color: var(--pp-dark); background: #fff; border: 1px solid #e3d4ee; border-radius: 99px; padding: 4px 10px; }
-.market-note { font-size: 0.76rem; color: #6b7280; line-height: 1.5; margin: 0; }
-
-.amenities { display: flex; flex-wrap: wrap; gap: 7px; }
-.chip { background: #f0e6f7; color: var(--pp); padding: 5px 12px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; border: 1px solid rgba(97,49,116,0.12); }
-.mapframe { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 10px; }
-.cta { display: block; text-align: center; background: linear-gradient(135deg, var(--pp), var(--pp-dark)); color: #fff; font-weight: 700; padding: 13px; border-radius: 12px; text-decoration: none; margin-top: 18px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.86rem; }
-/* Bloque de postura del remate (postura destacada — pedido del cliente) */
-.priceblock.remate .pb-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
-.pb-label { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(255,255,255,0.72); margin-bottom: 6px; }
-.pb-amount { font-family: 'Tilt Warp', cursive; font-size: min(2.3rem, 10.3vw); color: var(--gold); line-height: 1; }
-.pb-side { text-align: right; }
-.pb-aval { font-size: 1.3rem; font-weight: 800; color: #fff; line-height: 1; }
-.pb-pct { font-size: 0.78rem; color: rgba(255,255,255,0.7); margin-top: 5px; }
-/* Por qué la postura es la que es. Va dentro del bloque de precio, discreto: es
-   contexto que evita malinterpretar la cifra de arriba, no un aviso. */
-.pb-base { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.16); font-size: 0.76rem; line-height: 1.45; color: rgba(255,255,255,0.82); }
-.pb-base .ic { flex: none; width: 15px; height: 15px; margin-top: 2px; opacity: 0.8; }
-.pb-auction { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.15); font-size: 0.95rem; color: rgba(255,255,255,0.92); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-
-/* Datos del proceso (kv) */
-/* `minmax(0, …)` y `min-width: 0` son obligatorios: por defecto una celda de
-   rejilla no se encoge por debajo de su contenido, así que un valor largo sin
-   espacios —el campo "Secuestre" de algunos remates trae miles de caracteres con
-   direcciones y correos pegados— ensanchaba la ficha y obligaba a desplazarse en
-   horizontal. `overflow-wrap: anywhere` parte esa tirada aunque no tenga espacios. */
-.kv { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 8px 14px; }
-.kv-k { min-width: 0; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); overflow-wrap: anywhere; }
-.kv-v { min-width: 0; font-size: 0.9rem; color: #374151; overflow-wrap: anywhere; }
-/* Un dato desmedido no debe empujar la ficha entera: se muestra el principio y el
-   resto queda a un clic, con el mismo patrón que la copia de la publicación. */
-.kv-largo > summary { cursor: pointer; color: var(--pp); font-weight: 600; }
-.kv-largo > summary::marker { color: var(--pp); }
-.kv-largo[open] > summary { margin-bottom: 6px; }
-.kv-largo p { margin: 0; }
-/* El aviso del juzgado que no dice qué se subasta lo declara aquí, debajo del
-   título, para que «Inmueble» no se lea como si fuera el tipo. */
-.tipo-sin-confirmar { font-size: 0.76rem; color: #6b7280; line-height: 1.5; margin: 2px 0 8px; font-style: italic; }
-/* Cuando la descripción no está entera —la cortó la fuente o la cortamos nosotros—
-   se dice debajo, en voz baja: es una nota sobre el dato, no una alarma. */
-.desc-aviso { font-size: 0.74rem; color: #6b7280; line-height: 1.5; margin: 8px 0 0; font-style: italic; }
-.pub { white-space: pre-line; font-size: 0.88rem; line-height: 1.65; color: #374151; }
-/* Botón colapsable "Ver copia exacta de la publicación" (pedido del cliente) */
-.pub-toggle { display: inline-flex; align-items: center; gap: 8px; background: #f0e6f7; color: var(--pp); border: 1px solid #e3d4ee; border-radius: 10px; padding: 11px 16px; font-family: inherit; font-weight: 700; font-size: 0.9rem; cursor: pointer; transition: background 0.15s; }
-.pub-toggle:hover { background: #e7d8f2; }
-.pub-full { max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
-.pub-full.open { max-height: 2400px; margin-top: 12px; }
-.bank-tag { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; background: #15803d; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 3px 9px; border-radius: 6px; vertical-align: middle; }
-/* Calculadora de gastos de compra (pedido del cliente) */
-.calc { background: linear-gradient(135deg, #faf6fc 0%, #f4ebf8 100%); border: 1px solid #e3d4ee; border-radius: 12px; padding: 14px 16px; }
-.calc-label { display: block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); margin-bottom: 6px; }
-.calc-input { width: 100%; padding: 11px 13px; border: 1px solid #d9c7e6; border-radius: 9px; font-family: 'Tilt Warp', cursive; font-size: 1.2rem; color: var(--pp-dark); background: #fff; }
-.calc-input:focus { outline: 2px solid var(--pp); outline-offset: 0; border-color: var(--pp); }
-.calc-rows { margin: 14px 0 6px; }
-.calc-row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed #e3d4ee; font-size: 0.9rem; color: #374151; }
-.calc-row strong { color: #1a1a1a; font-weight: 700; }
-.calc-total { margin-top: 10px; font-size: 1rem; color: #1a1a1a; }
-.calc-total strong { font-family: 'Tilt Warp', cursive; color: var(--pp); font-size: 1.25rem; }
-.calc-total span { color: #6b7280; font-size: 0.85rem; }
-.calc-grand {
-  margin-top: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  border: 1px solid rgba(97,49,116,0.18); border-radius: 10px; background: #fff;
-}
-.calc-grand span { color: #5f5268; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
-.calc-grand strong { color: var(--pp-dark); font-family: 'Tilt Warp', cursive; font-size: 1.3rem; text-align: right; }
-.calc-save-row { margin-top: 12px; display: flex; align-items: center; gap: 10px; }
-.calc-save {
-  flex: 0 0 auto; min-height: 42px; padding: 0 14px; border: 1px solid var(--pp); border-radius: 9px;
-  background: var(--pp); color: #fff; font-family: inherit; font-size: .82rem; font-weight: 800; cursor: pointer;
-}
-.calc-save:hover { background: var(--pp-dark); }
-.calc-save-status { color: #6b7280; font-size: .75rem; line-height: 1.35; }
-.calc-note { font-size: 0.74rem; color: #6b7280; line-height: 1.5; margin: 10px 0 0; }
-.rent-box { margin-top: 16px; padding: 14px; border: 1px solid #e2d7e8; border-radius: 11px; background: #faf7fb; }
-.rent-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.rent-head .calc-label { margin: 0; }
-.rent-head small { color: #7c6a86; overflow-wrap: anywhere; }
-.rent-market-status { margin-top: 10px; padding: 12px; border: 1px solid rgba(97,49,116,.16); border-radius: 10px; background: #fff; color: #5f5268; font-size: .78rem; line-height: 1.45; }
-.rent-market-status.is-empty { background: #fffaf0; border-color: #eadca5; color: #675d3d; }
-.rent-market-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rent-market-title span { color: #5f5268; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
-.rent-market-title strong { color: var(--pp-dark); font-family: 'Tilt Warp', cursive; font-size: 1.08rem; text-align: right; }
-.rent-market-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
-.rent-market-grid > div { padding: 8px; border-radius: 8px; background: #f8f3fa; }
-.rent-market-grid span, .rent-market-grid strong { display: block; }
-.rent-market-grid span { color: #74657c; font-size: .68rem; }
-.rent-market-grid strong { margin-top: 2px; color: #2f1a37; font-size: .82rem; }
-.rent-market-status .crit-chips { margin-top: 9px; }
-.rent-market-status p { margin: 9px 0 0; color: #766a7d; font-size: .7rem; }
-.rent-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-.rent-inputs label { color: #5f5268; font-size: .72rem; font-weight: 800; }
-.rent-input { width: 100%; min-height: 42px; margin-top: 5px; padding: 8px 10px; border: 1px solid #d9c7e6; border-radius: 8px; background: #fff; color: #23132b; font-family: inherit; font-size: .92rem; }
-/* Resultado de la rentabilidad. Bloque en columna —aviso, cifras, desglose— en
-   vez del grid de dos columnas de antes, donde el aviso caía en una celda y
-   descolocaba las dos cifras en diagonal. */
-.rent-result { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
-
-/* Las dos cifras, como pareja y en su orden de importancia: la neta ocupa más
-   sitio porque es la que se cobra; la bruta va al lado como referencia. */
-.rent-cifras { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; }
-.rent-cifra {
-  padding: 12px 14px; border-radius: 10px; background: #fff; border: 1px solid #ece3f1;
-  display: flex; flex-direction: column; justify-content: center; min-width: 0;
-}
-.rent-cifra span {
-  color: #7c6a86; font-size: 0.68rem; font-weight: 800;
-  letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.3;
-}
-.rent-cifra strong {
-  margin-top: 5px; color: var(--pp); font-family: 'Tilt Warp', cursive;
-  font-size: 1.5rem; line-height: 1; font-weight: 400; font-variant-numeric: tabular-nums;
-}
-.rent-cifra em { margin-top: 4px; color: #8b7c92; font-size: 0.75rem; font-style: normal; line-height: 1.35; }
-/* La principal se distingue por fondo y por tamaño, no solo por el orden: quien
-   mira de reojo tiene que saber cuál de los dos números es el suyo. */
-.rent-cifra.es-principal { background: #f6effa; border-color: #e0cdea; }
-.rent-cifra.es-principal strong { font-size: 1.95rem; }
-
-/* `p.rent-desglose` y no `.rent-desglose` a secas: la ficha declara
-   `.section p { font-size: 0.9rem; color: #374151 }` y esa combinación de clase
-   más elemento (0,1,1) le gana a una clase sola (0,1,0). Con el selector corto
-   el desglose salía a 14,4 px en gris de párrafo en vez de a 12,16 en malva:
-   pesaba lo mismo que el cuerpo de la ficha, cuando es la letra pequeña de una
-   cifra. El `<small>` al que sustituye no tenía el problema porque `.section p`
-   ni siquiera lo alcanzaba. */
-p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.5; }
-
-@media (max-width: 560px) {
-  .rent-cifras { grid-template-columns: 1fr; }
-}
-/* Análisis preliminar automático (semáforo) */
-.analisis { border-radius: 12px; padding: 14px 16px; border: 1px solid; }
-
-.analisis-head { display: flex; align-items: center; gap: 8px; font-size: 1rem; color: #1a1a1a; margin-bottom: 10px; }
-.analisis-head strong { font-weight: 800; }
-.analisis-list { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.analisis-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 0.88rem; line-height: 1.45; color: #374151; }
-.analysis-icon { width: 17px; height: 17px; margin-top: 2px; }
-.analysis-icon.is-positive { color: #15803d; }
-.analysis-icon.is-warning { color: #c2410c; }
-.analysis-icon.is-review { color: var(--pp); }
-/* ---- Análisis con IA ---- */
-.ai-btn { width: 100%; padding: 13px 16px; border: none; border-radius: 11px; cursor: pointer; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 0.98rem; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: linear-gradient(135deg, var(--pp) 0%, #7d3f96 100%); box-shadow: 0 4px 14px rgba(97,49,116,0.28); transition: transform .12s, box-shadow .12s; }
-.ai-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(97,49,116,0.36); }
-.ai-btn:disabled { opacity: .6; cursor: default; transform: none; }
-.ai-hint { font-size: 0.76rem; color: #6b7280; margin: 8px 2px 0; line-height: 1.45; }
-.ai-loading { display: flex; align-items: center; gap: 10px; padding: 16px; color: var(--pp-dark); font-weight: 600; font-size: 0.9rem; }
-.spinner { width: 18px; height: 18px; border: 2.5px solid #e3d4ee; border-top-color: var(--pp); border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.ai-note { display: flex; align-items: flex-start; gap: 8px; background: #fff8e6; border: 1px solid #f3e2a8; border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; color: #6b5a10; line-height: 1.5; margin-top: 10px; }
-.aiblock { border-radius: 12px; padding: 16px; border: 1px solid; }
-.ai-buena { background: #e9f9ef; border-color: #b7e7c6; }
-.ai-media { background: #fff8e6; border-color: #f3e2a8; }
-.ai-precaucion { background: #fdeee6; border-color: #f6cba8; }
-.ai-head { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; color: #1a1a1a; margin-bottom: 8px; }
-.ai-head strong { font-weight: 800; }
-.ai-score { margin-left: auto; font-family: 'Tilt Warp', cursive; font-size: 1rem; color: var(--pp-dark); background: rgba(255,255,255,0.7); padding: 2px 10px; border-radius: 999px; }
-.ai-resumen { font-size: 0.92rem; line-height: 1.55; color: #374151; margin: 0 0 12px; }
-.ai-estim, .ai-mkt { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; background: rgba(255,255,255,0.6); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
-.ai-mkt { grid-template-columns: 1fr 1fr 1fr; }
-.ai-estim > div, .ai-mkt > div { display: flex; flex-direction: column; gap: 3px; }
-.ai-estim .l, .ai-mkt .l { font-size: 0.62rem; color: var(--pp); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
-.ai-estim strong, .ai-mkt strong { font-size: 1.02rem; font-weight: 800; color: #1a1a1a; }
-.ai-mkt .sub { font-size: 0.68rem; color: #6b7280; font-weight: 600; }
-.ai-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 6px 0 4px; }
-.aiblock h4 { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 800; color: var(--pp-dark); margin: 10px 0 6px; text-transform: uppercase; letter-spacing: 0.03em; }
-.ai-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
-.ai-list li { font-size: 0.85rem; line-height: 1.45; color: #374151; }
-.ai-empty { font-size: 0.85rem; color: #9ca3af; margin: 0; }
-.ai-reco { background: rgba(255,255,255,0.7); border-radius: 9px; padding: 10px 13px; font-size: 0.88rem; color: #1f2937; margin: 12px 0 0; line-height: 1.5; }
-.ai-meta { font-size: 0.72rem; color: #6b7280; line-height: 1.5; margin: 12px 0 0; font-style: italic; }
-@media (max-width: 560px) { .ai-cols, .ai-mkt, .ai-estim { grid-template-columns: 1fr; } }
-/* ---- Recomendaciones en la zona ---- */
-.rec-hint { font-size: 0.78rem; color: #6b7280; margin: -4px 0 12px; }
-.rec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.rec-card { text-align: left; padding: 0; border: 1px solid #e6dced; border-radius: 12px; overflow: hidden; background: #fff; cursor: pointer; transition: transform .12s, box-shadow .12s, border-color .12s; display: flex; flex-direction: column; }
-.rec-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(97,49,116,0.16); border-color: var(--pp); }
-.rec-img { position: relative; aspect-ratio: 4/3; background: #f4ebf8; }
-.rec-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.rec-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgba(97,49,116,0.35); background: linear-gradient(135deg, #f4ebf8, #e9dcf2); }
-.rec-disc { position: absolute; top: 8px; left: 8px; background: #16a34a; color: #fff; font-family: 'Tilt Warp', cursive; font-size: 0.82rem; padding: 3px 9px; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.18); }
-.rec-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; }
-.rec-kind { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pp); display: flex; align-items: center; gap: 5px; line-height: 1.25; }
-.rec-type { font-size: 0.82rem; font-weight: 700; color: #1a1a1a; line-height: 1.25; }
-.rec-price { font-family: 'Tilt Warp', cursive; font-size: 1rem; color: var(--pp-dark); margin-top: 2px; }
-.rec-meta { font-size: 0.7rem; color: #6b7280; font-weight: 600; }
-.rec-zone { position: absolute; bottom: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px; background: rgba(74,37,96,0.92); color: #fff; font-size: 0.62rem; font-weight: 700; padding: 3px 8px; border-radius: 6px; letter-spacing: 0.02em; }
-.ai-scope { font-size: 0.82rem; color: var(--pp-dark); background: rgba(255,255,255,0.6); border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; }
-.ai-scope strong { font-weight: 800; }
-
-.modal-fav { position: static; display: flex; align-items: center; cursor: pointer; width: auto; height: auto; border-radius: 99px; padding: 8px 18px; gap: 7px; font-size: 0.84rem; font-weight: 700; font-family: 'Barlow Semi Condensed', sans-serif; background: #fff; color: var(--pp); border: 1.5px solid rgba(97,49,116,0.35); backdrop-filter: none; }
-.modal-fav .ic { width: 18px; height: 18px; }
-.modal-fav.on .ic { fill: currentColor; }
-.modal-fav:hover { transform: none; background: #faf4fc; }
-.modal-fav.on { background: #e23e6a; color: #fff; border-color: #e23e6a; }
-.detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.detail-top .pill-src { margin-bottom: 0; }
-
-/* ---- Freemium: bloqueos + muro de registro ---- */
-.lockbox { display: flex; align-items: center; gap: 14px; background: linear-gradient(135deg, #faf6fc, #f1e8f7); border: 1.5px dashed #c9b3da; border-radius: 12px; padding: 15px 18px; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s; }
-.lockbox:hover { border-color: var(--pp); background: #f4ebf8; }
-.lock-ic { display: inline-flex; color: var(--pp); opacity: 0.6; }
-.lock-ic .ic { width: 20px; height: 20px; }
-.lock-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; }
-.lock-txt strong { color: var(--pp-dark); font-size: 0.95rem; }
-.lock-txt span { font-size: 0.78rem; color: #6b7280; }
-.lock-cta { background: var(--pp); color: #fff; font-size: min(0.78rem, 4.1vw); font-weight: 700; padding: 7px 14px; border-radius: 99px; white-space: nowrap; }
-/* ───── MURO DE REGISTRO ─────
-   La imagen no es decoración: enseña de un vistazo lo que hace el producto
-   (el radar barre el barrio y solo marca las pocas que valen). Por eso ocupa
-   media tarjeta en vez de dejar el vacío que había. */
-.modal-box:has(.wall) { grid-template-columns: 1fr; max-width: 880px; padding: 0; }
-.wall { display: grid; grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr); min-height: 460px; }
-.wall-art { position: relative; margin: 0; background: #1e0a2e; overflow: hidden; }
-.wall-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.wall-art figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 46px 22px 18px; font-size: 0.78rem; line-height: 1.45; color: rgba(255,255,255,0.82);
-  background: linear-gradient(to top, rgba(15,10,20,0.92) 35%, rgba(15,10,20,0)); }
-.wall-body { padding: 44px 40px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
-.wall-eyebrow { display: inline-flex; align-items: center; gap: 7px; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp); background: #f4ebf8; padding: 6px 12px; border-radius: 7px; }
-.wall h2 { font-family: 'Tilt Warp', cursive; color: #23132b; font-size: 1.72rem; line-height: 1.15; margin: 18px 0 10px; text-wrap: balance; }
-.wall p { color: #55495e; line-height: 1.6; margin: 0 0 20px; font-size: 0.98rem; }
-.wall-list { list-style: none; margin: 0 0 26px; padding: 0; display: flex; flex-direction: column; gap: 11px; }
-.wall-list li { display: flex; align-items: flex-start; gap: 10px; font-size: 0.9rem; color: #3a2a44; line-height: 1.4; }
-.wall-list .ic { color: #15803d; width: 17px; height: 17px; stroke-width: 2.4; margin-top: 2px; }
-.wall-cta { display: inline-block; background: var(--pp); color: #fff; font-weight: 800; font-size: 1rem; padding: 14px 30px; border-radius: 10px; text-decoration: none; transition: background .14s ease, transform .14s ease; }
-.wall-cta:hover { background: var(--pp-dark); transform: translateY(-1px); }
-.wall-alt { display: block; margin-top: 14px; color: var(--pp); font-weight: 700; text-decoration: none; font-size: 0.86rem; }
-.wall-alt:hover { text-decoration: underline; }
-@media (max-width: 720px) {
-  .wall { grid-template-columns: 1fr; min-height: 0; }
-  .wall-art { height: 190px; }
-  .wall-art figcaption { display: none; }
-  .wall-body { padding: 26px 22px 30px; }
-}
-
-.alerta-legal { display: flex; align-items: flex-start; gap: 11px; margin: 0 0 16px;
-  padding: 13px 15px; background: #fffbeb; border: 1px solid #fcd34d;
-  border-left: 4px solid #f59e0b; border-radius: 10px; }
-.alerta-legal .ic { width: 20px; height: 20px; color: #b45309; flex: none; margin-top: 1px; }
-.alerta-legal strong { display: block; color: #78350f; font-size: 0.92rem; margin-bottom: 3px; }
-.alerta-legal span { display: block; color: #92400e; font-size: 0.82rem; line-height: 1.45; }
-
-/* Fuente de un remate: la pública es la Rama Judicial, no el portal intermediario. */
-.src-note { font-size: 0.78rem; color: #6b7280; margin: 14px 0 0; line-height: 1.5; }
-
-.muro-sus { background: #fbf8fd; border: 1px solid rgba(97,49,116,0.14); border-radius: 12px; padding: 18px 20px; }
-.muro-cab { display: flex; align-items: center; gap: 9px; color: var(--pp-dark); margin-bottom: 8px; }
-.muro-cab strong { font-family: 'Tilt Warp', cursive; font-size: 1.08rem; }
-.muro-cab .ic { width: 19px; height: 19px; color: var(--pp); }
-.muro-sus p { color: #55495e; font-size: 0.9rem; line-height: 1.55; margin: 0 0 14px; }
-.muro-lista { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.muro-lista li { display: flex; align-items: center; gap: 9px; font-size: 0.86rem; color: #6b7280; }
-.muro-lista .ic { width: 15px; height: 15px; color: #ab9db5; }
-
-/* Reporte descargable de la ficha. El botón y el enlace comparten `.reporte-cta`
-   para que el objetivo táctil sea el mismo (44px) lleve a /login o descargue. */
-.reporte-box { background: #fbf8fd; border: 1px solid rgba(97,49,116,0.14); border-radius: 12px; padding: 18px 20px; }
-.reporte-box h3 { margin: 0 0 8px; }
-.reporte-txt { color: #55495e; font-size: 0.9rem; line-height: 1.55; margin: 0 0 14px; }
-.reporte-cta {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 0 20px; border: none; border-radius: 10px;
-  background: var(--pp); color: #fff; font-family: inherit; font-size: 0.92rem; font-weight: 800;
-  text-decoration: none; cursor: pointer; transition: background .14s ease, transform .14s ease;
-}
-.reporte-cta:hover { background: var(--pp-dark); transform: translateY(-1px); }
-.reporte-cta:disabled { opacity: .6; cursor: default; transform: none; }
-.reporte-cta .ic { width: 17px; height: 17px; }
-.reporte-hint { color: #6b7280; font-size: 0.78rem; line-height: 1.5; margin: 10px 2px 0; }
-@media (max-width: 720px) {
-  .reporte-cta { width: 100%; }
-}
-
-@media (min-width: 761px) {
-
-  .detail-top { padding-right: 52px; }
-}
-
-/* ───── EXPERIENCIA MÓVIL ─────
-   En pantallas táctiles la navegación pasa al pulgar, los filtros se pliegan y
-   las fichas se convierten en una lista horizontal para priorizar comparación. */
-@media (max-width: 760px) {
-
-  .calc-grand, .calc-save-row { align-items: stretch; flex-direction: column; }
-  .calc-grand strong { text-align: left; }
-  .calc-save { width: 100%; }
-  .rent-inputs, .rent-market-grid { grid-template-columns: 1fr; }
-
-  .modal { padding: 0; align-items: stretch; }
-  .modal-box { max-height: 100dvh; min-height: 100dvh; border-radius: 0; }
-  .gallery { max-height: 38dvh; }
-  .gallery-main { min-height: 220px; }
-  .detail { max-height: 62dvh; padding: 24px 20px 34px; }
-  .modal-close { top: 10px; right: 10px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after {
@@ -498,37 +83,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
     transition-duration: .01ms !important;
   }
 }
-
-/* En el top de la portada, donde no hay imagen sobre la que superponerse. */
-
-/* ───── CUPO AGOTADO ─────
-   Aparece al intentar abrir la ficha veintiuna, que es cuando la suscripción
-   significa algo. Antes de eso sería publicidad. */
-.modal-box:has(.cupo-agotado) { grid-template-columns: 1fr; max-width: 620px; }
-.cupo-agotado { padding: 34px 30px 30px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.cupo-ic {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 56px; height: 56px; border-radius: 16px;
-  background: #f3ebf8; color: var(--pp);
-}
-.cupo-ic .ic { width: 26px; height: 26px; }
-.cupo-agotado h2 { margin: 4px 0 0; font-size: 1.3rem; color: var(--pp-dark); text-wrap: balance; }
-.cupo-agotado p { margin: 0; max-width: 46ch; color: #5d4e66; font-size: 0.92rem; line-height: 1.55; }
-.cupo-reinicio {
-  display: inline-flex; align-items: center; gap: 8px;
-  background: #faf7fc; border: 1px solid #ece5f1; border-radius: 10px;
-  padding: 9px 15px; font-size: 0.88rem !important;
-}
-.cupo-reinicio .ic { width: 16px; height: 16px; color: var(--pp); flex-shrink: 0; }
-.cupo-acciones { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
-.cupo-seguir {
-  appearance: none; cursor: pointer; padding: 14px 24px; min-height: 48px;
-  border-radius: 10px; border: 1px solid #ddd0e6; background: #fff;
-  color: var(--pp); font-family: inherit; font-size: 0.94rem; font-weight: 700;
-}
-.cupo-seguir:hover { background: #faf7fc; }
-.cupo-seguir:focus-visible { outline: 2px solid var(--pp); outline-offset: 2px; }
-
 /* ───── RECORRIDO GUIADO DE BIENVENIDA ─────
    El resalte es un rectángulo con una sombra de 9999px: la sombra cubre la
    pantalla entera y el rectángulo queda transparente, así que el «agujero» sale
@@ -555,7 +109,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 .tour-globo.es-movil {
   top: auto; bottom: 14px; left: 16px; right: 16px; width: auto; transform: none;
 }
-
 .tour-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tour-etiqueta {
   font-size: 0.64rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
@@ -572,7 +125,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
   font-size: 1.16rem; line-height: 1.24; margin: 12px 0 8px; text-wrap: balance;
 }
 .tour-globo p { margin: 0; color: #5d4e66; font-size: 0.88rem; line-height: 1.55; }
-
 .tour-pie { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; }
 .tour-puntos { list-style: none; display: flex; gap: 6px; margin: 0; padding: 0; }
 .tour-puntos li { width: 7px; height: 7px; border-radius: 50%; background: #e3d8ea; transition: width .2s, background .2s; }
@@ -591,16 +143,13 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
   outline: 2px solid var(--pp); outline-offset: 2px;
 }
 .tour-progreso { margin: 10px 0 0 !important; font-size: 0.71rem !important; color: #9a8da2 !important; }
-
 /* Mientras el recorrido está abierto no se puede desplazar la página por detrás:
    el resalte quedaría apuntando a otro sitio. */
 body.tour-abierto { overflow: hidden; }
-
 @media (prefers-reduced-motion: reduce) {
   .tour-foco { transition: opacity .2s ease; }
   .tour-globo { animation: none; }
 }
-
 .asis-panel {
   position: fixed; right: 20px; bottom: calc(92px + var(--alto-aviso, 0px)); z-index: 1301;
   width: min(400px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 130px - var(--alto-aviso, 0px)));
@@ -610,11 +159,11 @@ body.tour-abierto { overflow: hidden; }
   display: none; flex-direction: column;
 }
 .asis-panel.abierto { display: flex; }
+.asis-panel button { font-family: inherit; }
 @media (prefers-reduced-motion: no-preference) {
   .asis-panel.abierto { animation: asis-entra .18s ease-out; }
 }
 @keyframes asis-entra { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-
 .asis-cab {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
   padding: 15px 16px; background: linear-gradient(135deg, var(--pp) 0%, var(--pp-dark) 100%); color: #fff;
@@ -626,7 +175,6 @@ body.tour-abierto { overflow: hidden; }
   width: 30px; height: 30px; min-width: 30px; border-radius: 8px; font-size: 1.2rem; line-height: 1;
 }
 .asis-cerrar:hover { background: rgba(255,255,255,0.28); }
-
 .asis-hilo {
   flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px;
   background: #faf8fc;
@@ -641,7 +189,6 @@ body.tour-abierto { overflow: hidden; }
 .asis-yo a { color: #fff; }
 .asis-bot { align-self: flex-start; background: #fff; border: 1px solid #ece6f2; border-bottom-left-radius: 4px; }
 .asis-adj { display: block; margin-top: 6px; font-size: 0.72rem; opacity: 0.8; }
-
 .asis-escribiendo { display: flex; gap: 4px; align-items: center; padding: 13px; }
 .asis-escribiendo span { width: 7px; height: 7px; border-radius: 50%; background: #c3b4d0; }
 @media (prefers-reduced-motion: no-preference) {
@@ -650,7 +197,6 @@ body.tour-abierto { overflow: hidden; }
   .asis-escribiendo span:nth-child(3) { animation-delay: .36s; }
 }
 @keyframes asis-late { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
-
 .asis-bienvenida { font-size: 0.85rem; color: #4a4553; line-height: 1.5; }
 .asis-bienvenida p { margin: 0 0 8px; }
 .asis-sugerencias { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -659,7 +205,6 @@ body.tour-abierto { overflow: hidden; }
   border-radius: 999px; padding: 7px 12px; font-size: 0.76rem; font-weight: 600; text-align: left;
 }
 .asis-chip:hover { background: #f3edf8; border-color: var(--pp); }
-
 /* La búsqueda que el asistente acaba de dejar puesta. No es un mensaje suyo: es
    algo que ya pasó en la pantalla de detrás, y por eso se ve distinto de una
    burbuja de chat —ocupa el ancho y lleva el paso siguiente dentro—. */
@@ -676,7 +221,6 @@ body.tour-abierto { overflow: hidden; }
   font-size: 0.82rem; font-weight: 700; cursor: pointer;
 }
 .asis-ver:hover { filter: brightness(1.08); }
-
 .asis-agotado {
   align-self: stretch; background: #fff8e1; border: 1px solid #f0d98a; border-radius: 12px;
   padding: 12px 13px; font-size: 0.83rem; line-height: 1.5;
@@ -686,11 +230,9 @@ body.tour-abierto { overflow: hidden; }
   display: inline-block; background: var(--gold); color: #2b1438; font-weight: 800;
   padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 0.82rem;
 }
-
 .asis-cupo { margin: 0; padding: 7px 14px; font-size: 0.72rem; color: #6b6478; background: #f4f0f8; }
 .asis-cupo.agotado { color: #8a5a00; background: #fff5db; font-weight: 700; }
 .asis-error { margin: 0; padding: 9px 14px; font-size: 0.78rem; color: #a3211a; background: #fdecea; }
-
 .asis-archivo {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 14px; background: #f3edf8; font-size: 0.76rem; color: var(--pp-dark);
@@ -700,7 +242,6 @@ body.tour-abierto { overflow: hidden; }
    navegador da a [hidden], y la caja del adjunto aparecía vacía —solo su «×»—
    encima del campo de texto aunque no hubiera ningún archivo. */
 .asis-archivo[hidden] { display: none; }
-
 .asis-entrada { display: flex; align-items: flex-end; gap: 7px; padding: 10px 12px; border-top: 1px solid #eee7f3; }
 .asis-entrada textarea {
   flex: 1; resize: none; border: 1px solid #ddd2e8; border-radius: 12px; padding: 10px 12px;
@@ -716,295 +257,21 @@ body.tour-abierto { overflow: hidden; }
 .asis-enviar:hover { background: var(--pp-dark); }
 .asis-enviar:disabled { opacity: .5; cursor: default; }
 .asis-pie { margin: 0; padding: 0 14px 11px; font-size: 0.68rem; color: #8b8398; }
-
 @media (max-width: 760px) {
-
   .asis-panel {
     right: 8px; left: 8px; width: auto;
     bottom: calc(136px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom));
     max-height: calc(100vh - 200px - var(--alto-aviso, 0px));
   }
+  /* Con menos de 16 px, el iPhone acerca la página al escribir. */
+  .asis-entrada textarea { font-size: 1rem; }
+  .asis-cerrar { width: 44px; height: 44px; }
 }
-
-/* ───── Bienvenida de una cuenta nueva ─────
-   Un solo mensaje, un solo botón principal. La lista dice cifras concretas porque
-   «20 fichas al mes» compromete y «acceso a oportunidades seleccionadas» no. */
-/* Dos columnas: el texto a la izquierda, la ilustración a la derecha. El diálogo
-   se comparte con la ficha de un inmueble, que es ancha, así que sin esto la
-   bienvenida quedaba pegada a un lado con medio diálogo vacío. */
-.bienvenida-marco { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: stretch; }
-.bv-lamina { position: relative; overflow: hidden; background: var(--pp-dark); }
-.bv-lamina img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
-/* El degradado por el borde izquierdo funde la lámina con el panel blanco: un
-   corte a cuchillo entre los dos se ve como dos imágenes pegadas. */
-.bv-lamina::before {
-  content: ''; position: absolute; inset: 0 auto 0 0; width: 64px;
-  background: linear-gradient(90deg, #fff, rgba(255,255,255,0));
-}
-.bienvenida { padding: 34px 30px 28px; text-align: left; }
-.bv-sello {
-  display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px;
-  padding: 5px 12px; border-radius: 999px; background: #e7f6ec; color: #15803d;
-  font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
-}
-.bv-sello .ic { width: 15px; height: 15px; }
-.bienvenida h2 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.15; text-wrap: balance; color: var(--pp-dark); }
-.bv-sub { margin: 0 0 18px; color: #5d5568; font-size: 0.92rem; }
-.bv-lista { list-style: none; margin: 0 0 14px; padding: 0; text-align: left; display: grid; gap: 9px; }
-.bv-lista li {
-  padding: 11px 14px; border-radius: 11px; background: #faf8fc; border: 1px solid #ece6f2;
-  font-size: 0.86rem; line-height: 1.45; color: #453d52;
-}
-.bv-lista strong { color: var(--pp-dark); }
-.bv-nota { margin: 0 0 20px; font-size: 0.78rem; color: #7b7288; }
-.bv-acciones { display: grid; gap: 9px; }
-.bv-cta {
-  border: 0; cursor: pointer; padding: 13px 20px; border-radius: 11px;
-  background: var(--pp); color: #fff; font-weight: 800; font-size: 0.95rem; font-family: inherit;
-}
-.bv-cta:hover { background: var(--pp-dark); }
-
-/* Por debajo de esto la lámina se retira en vez de encogerse: una tira de 80px de
-   alto no aporta nada y le roba el sitio a lo que sí hay que leer. */
-@media (max-width: 760px) {
-  .bienvenida-marco { grid-template-columns: 1fr; }
-  .bv-lamina { display: none; }
-}
-@media (max-width: 620px) {
-  .bienvenida { padding: 24px 18px 20px; }
-  .bienvenida h2 { font-size: 1.28rem; }
-}
-
-/* ───── Verificación de comparables ─────
-   Herramienta para comprobar el motor mientras se valida, no una función del
-   producto: solo aparece con RADAR_AUDITORIA_COMPARABLES=1. */
-.comp-ver {
-  margin-top: 12px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 10px 14px; border: 1px dashed #c9b8d8; border-radius: 10px; background: #faf8fc;
-  color: var(--pp-dark); font-weight: 700; font-size: 0.82rem; cursor: pointer; font-family: inherit;
-}
-.comp-ver:hover { background: #f3edf8; border-color: var(--pp); }
-.comp-ver.abierto { background: #f3edf8; border-style: solid; }
-.comp-lista { margin-top: 10px; border: 1px solid #ece6f2; border-radius: 12px; padding: 12px; background: #fff; }
-.comp-cab { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.78rem; color: #5d5568; margin-bottom: 10px; }
-.comp-cab strong { color: var(--pp-dark); }
-/* Scroll propio: la tabla tiene seis columnas y no debe empujar el diálogo. */
-.comp-scroll { overflow-x: auto; }
-.comp-tabla { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
-.comp-tabla th {
-  text-align: left; padding: 6px 8px; border-bottom: 2px solid #ece6f2; color: #7b7288;
-  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
-}
-.comp-tabla td { padding: 7px 8px; border-bottom: 1px solid #f4f0f8; white-space: nowrap; }
-/* `tabular-nums` para que los precios se alineen por columna y se puedan comparar
-   de un barrido vertical, que es para lo que existe esta tabla. */
-.comp-tabla td:nth-child(3), .comp-tabla td:nth-child(4) { font-variant-numeric: tabular-nums; }
-.comp-tabla tr.es-ajeno { background: #fff7ed; }
-.comp-alerta { color: #b45309; font-weight: 800; }
-.comp-tabla a { color: var(--pp); font-weight: 700; }
-.comp-aviso { margin: 8px 0 0; font-size: 0.76rem; color: #b45309; }
-.comp-nota { margin: 8px 0 0; font-size: 0.72rem; color: #8b8398; }
-
-/* Aviso de datos que no cuadran, en el análisis de mercado. Ámbar y no rojo: no es
-   un error de la aplicación, es un aviso mal publicado en el portal de origen. */
-.market-aviso {
-  display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px;
-  padding: 11px 13px; border-radius: 10px; background: #fff8e1; border: 1px solid #f0d98a;
-  font-size: 0.84rem; line-height: 1.45; color: #7c4a03;
-}
-.market-aviso .ic { width: 17px; height: 17px; flex-shrink: 0; margin-top: 1px; }
-
-/* La valoración con estrellas en la ficha, justo bajo la ubicación y antes del
-   precio: es lo primero que el producto afirma sobre el inmueble. */
-.ficha-crece {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0;
-  padding: 9px 13px; border-radius: 11px; background: #faf8fc; border: 1px solid #ece6f2;
-}
-.fc-estrellas { color: #b8860b; font-size: 1rem; letter-spacing: 0.06em; }
-.fc-lectura { font-weight: 800; color: var(--pp-dark); font-size: 0.92rem; }
-.fc-desc { font-size: 0.78rem; color: #5d5568; }
-/* Solo la categoría más alta lleva el halo, igual que en la tarjeta: si lo llevaran
-   varias dejaría de distinguir a ninguna. */
-.ficha-crece.es-fuerte {
-  background: linear-gradient(135deg, #fffdf3, #fff8e1);
-  border-color: #e8c84a; box-shadow: 0 0 0 1px #e8c84a inset;
-}
-
 /* El aviso del piloto: va donde la persona duda —al pulsar desbloquear—, no solo
    en la página de planes. Discreto y en verde, porque quita un miedo; si gritara
    parecería justo lo contrario, una promoción con letra pequeña. */
 .aviso-piloto { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 0.82rem; line-height: 1.45; }
-
-/* Aviso de rentabilidad fuera de rango. Ámbar y no rojo: el número no está mal
-   calculado, es que el dato de partida probablemente lo esté. */
-/* El aviso ocupa el ancho completo. Metido en una celda de media columna, sus
-   tres frases salían en renglones de veinte caracteres y el bloque parecía
-   una torre de texto al lado de un hueco. */
-.rent-atipico { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 11px 13px; border-radius: 10px; background: #fefce8; border: 1px solid #f3e08a; color: #7a5c05; font-size: 0.79rem; line-height: 1.5; }
-.rent-atipico strong { color: #6b4f04; }
-.rent-atipico .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
-
-/* ── Aclaraciones a un clic ──
-   Avisos que hacen falta pero que no merecen ocupar sitio fijo: quien ya los
-   entendió los lee cada vez que abre una ficha, y a fuerza de estar siempre
-   dejan de leerse también para quien los necesitaba.
-
-   Se abre con ratón, con teclado y con el dedo. Los tres importan: `:hover` no
-   existe en un móvil y `:focus-visible` no se dispara al tocar, así que sin
-   `:focus` el aviso sería invisible justo en el dispositivo donde la pantalla
-   es más pequeña y la duda más probable. */
-.con-tip { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.tip {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  /* 28px de caja para un icono de 16: el objetivo táctil no puede ser del tamaño
-     del dibujo. El margen negativo evita que ese aire desalinee el título. */
-  width: 28px; height: 28px; margin: -6px 0; padding: 0;
-  border: 0; background: none; color: var(--pp); cursor: help; border-radius: 50%;
-}
-.tip:hover, .tip:focus-visible { background: #f4ebf8; }
-.tip:focus-visible { outline: 2px solid var(--pp); outline-offset: 1px; }
-.tip .tip-ic { width: 16px; height: 16px; opacity: 0.75; }
-.tip:hover .tip-ic, .tip:focus .tip-ic { opacity: 1; }
-.tip-burbuja {
-  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-  z-index: 40; width: max-content; max-width: min(300px, 78vw);
-  padding: 10px 12px; border-radius: 10px;
-  background: #2f1c3d; color: #f6f2fa; border: 1px solid #4a2560;
-  font-size: 0.78rem; font-weight: 400; line-height: 1.5; text-align: left;
-  text-transform: none; letter-spacing: normal; white-space: normal;
-  box-shadow: 0 8px 22px rgba(47, 28, 61, 0.28);
-  opacity: 0; visibility: hidden; transition: opacity 0.12s ease;
-}
-.tip-burbuja strong { color: #fff; }
-.tip:hover .tip-burbuja, .tip:focus .tip-burbuja { opacity: 1; visibility: visible; }
-/* La punta que lo ata al icono. Sin ella la burbuja flota y no se sabe de quién
-   habla cuando hay varias cerca. */
-.tip-burbuja::after {
-  content: ''; position: absolute; top: 100%; left: 50%; margin-left: -5px;
-  border: 5px solid transparent; border-top-color: #2f1c3d;
-}
-@media (prefers-reduced-motion: reduce) { .tip-burbuja { transition: none; } }
-/* En pantallas estrechas la burbuja se ancla al icono y crecería fuera del
-   viewport si el título está pegado al borde. Se centra en la pantalla. */
-@media (max-width: 480px) {
-  .tip-burbuja { position: fixed; left: 12px; right: 12px; bottom: auto; top: auto;
-    transform: none; max-width: none; width: auto; margin-top: 8px; }
-  .tip-burbuja::after { display: none; }
-}
-
-.rec-sub { margin: 16px 0 6px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pp); }
-.rec-sub:first-of-type { margin-top: 4px; }
-
-/* Glosario del remate. Plegado por defecto: quien ya conoce los términos no
-   necesita verlos, y quien no, los encuentra donde le surgió la duda. */
-.glosario { border: 1px solid var(--border, #e7dfec); border-radius: 12px; background: #faf7fb; }
-.glos-titulo { display: flex; align-items: center; gap: 8px; padding: 12px 14px; font-weight: 700; font-size: 0.9rem; color: var(--pp-dark); cursor: pointer; list-style: none; }
-.glos-titulo::-webkit-details-marker { display: none; }
-.glos-body { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 8px 16px; padding: 0 14px 14px; font-size: 0.84rem; line-height: 1.5; }
-.glos-t { font-weight: 700; color: var(--pp-dark); }
-.glos-d { color: #55495e; }
-@media (max-width: 620px) { .glos-body { grid-template-columns: 1fr; gap: 2px 0; } .glos-t { margin-top: 8px; } }
-
-/* Cuánto cupo queda, dentro del propio bloque bloqueado. Es el dato que decide
-   si abrir esta ficha o guardarla para después, y antes solo aparecía cuando ya
-   se había agotado — es decir, cuando ya no servía para decidir nada. */
-.lock-cupo { display: block; margin-top: 6px; font-size: 0.76rem; font-weight: 700; color: var(--gold-dark, #8a6a00); }
-
-/* El mapa: sin `src` no se pinta, y en su lugar va el aviso. Se hace con CSS y no
-   con JavaScript para que una ficha recién pintada nazca ya en el estado correcto
-   y no haya un parpadeo del mapa antes de que nadie lo tape. */
-.mapframe:not([src]) { display: none; }
-body.cookies-mapas .mapa-bloqueado { display: none; }
-.mapa-bloqueado {
-  padding: 16px; border-radius: 12px; background: #faf7fc; border: 1px dashed #d9c9e6;
-}
-.mapa-bloqueado p {
-  display: flex; align-items: flex-start; gap: 9px; margin: 0 0 13px;
-  font-size: 0.83rem; line-height: 1.55; color: #55406a;
-}
-.mapa-bloqueado .ic { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--pp); }
-.mapa-bloqueado-acciones { display: flex; gap: 9px; flex-wrap: wrap; }
-.mapa-btn, .mapa-btn-sec {
-  min-height: 42px; padding: 0 16px; border-radius: 9px; cursor: pointer;
-  font-family: inherit; font-size: 0.82rem; font-weight: 700;
-}
-.mapa-btn { border: 0; background: var(--pp); color: #fff; }
-.mapa-btn:hover { filter: brightness(1.08); }
-.mapa-btn-sec { border: 1px solid #d9c9e6; background: transparent; color: var(--pp); }
-.mapa-btn-sec:hover { background: #f4ebf8; }
-
-/* ── Bloques secundarios de la ficha ──
-   Lo que profundiza, plegado. Sigue entero y a un clic, pero deja de disputarle
-   la atención al precio, al porcentaje y a la acción siguiente — que es lo que
-   el informe pedía al «ordenar la ficha alrededor de la decisión». */
-.bloque-sec { border: 1px solid #ece6f2; border-radius: 12px; margin-bottom: 10px; background: #fff; }
-.bloque-sec > summary {
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
-  padding: 14px 16px; list-style: none; min-height: 44px;
-  font-size: 0.92rem; font-weight: 700; color: var(--pp-dark);
-  border-radius: 12px;
-}
-.bloque-sec > summary::-webkit-details-marker { display: none; }
-.bloque-sec > summary:hover { background: #faf7fc; }
-.bloque-sec > summary:focus-visible { outline: 2px solid var(--pp); outline-offset: -2px; }
-.bloque-sec > summary .ic { width: 18px; height: 18px; color: var(--pp); flex: none; }
-/* La flecha se dibuja aquí y gira al abrir: es la única señal de que esto se
-   despliega, y sin ella el bloque parece un título más. */
-.bloque-sec > summary::after {
-  content: ''; margin-left: auto; width: 9px; height: 9px; flex: none;
-  border-right: 2px solid var(--pp); border-bottom: 2px solid var(--pp);
-  transform: rotate(45deg) translate(-2px, -2px); transition: transform 0.15s ease;
-}
-.bloque-sec[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
-.bloque-sec[open] > summary { border-bottom: 1px solid #ece6f2; border-radius: 12px 12px 0 0; }
-.bloque-sec-cuerpo { padding: 4px 16px 14px; }
-/* Los bloques de dentro ya no necesitan su propio marco ni su margen: el
-   desplegable es el marco. */
-.bloque-sec-cuerpo > .section { margin: 0; padding: 0; border: 0; background: none; }
-@media (prefers-reduced-motion: reduce) { .bloque-sec > summary::after { transition: none; } }
-
-/* La acción siguiente, en el cuerpo y no al final del recorrido. */
-.ficha-accion { margin: 18px 0 20px; }
-.ficha-accion .cta { margin: 0; }
-.ficha-accion-nota { margin: 9px 0 0; font-size: 0.78rem; line-height: 1.5; color: #6b7280; }
-
 /* Al cerrarse el aviso de cookies, el asistente baja a su sitio sin saltar. */
 @media (prefers-reduced-motion: no-preference) {
   .asis-panel { transition: bottom 0.2s ease; }
 }
-
-/* ── Simulaciones guardadas (B1) ── */
-.simulaciones { padding: 30px 32px 26px; max-height: 88vh; overflow-y: auto; }
-.simulaciones h2 { margin: 0 0 6px; font-family: 'Tilt Warp', cursive; font-size: 1.5rem; color: var(--pp-dark); font-weight: 400; }
-.sim-intro { margin: 0 0 20px; font-size: 0.9rem; color: #6b7280; max-width: 62ch; line-height: 1.55; }
-.sim-vacio { padding: 22px; border: 1px dashed #d9c9e6; border-radius: 12px; color: #6b7280; font-size: 0.9rem; }
-.sim-fila {
-  display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-start; justify-content: space-between;
-  padding: 16px; border: 1px solid #ece6f2; border-radius: 13px; margin-bottom: 12px; background: #fff;
-}
-.sim-datos { flex: 1 1 340px; min-width: 0; }
-.sim-fila h4 { margin: 0 0 3px; font-size: 1rem; color: var(--pp-dark); }
-.sim-meta { margin: 0 0 12px; font-size: 0.79rem; color: #6b7280; }
-/* Rejilla de cifras: se leen en columna, con los números alineados. */
-.sim-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px 16px; margin: 0; }
-.sim-cifras div { min-width: 0; }
-.sim-cifras dt { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #9a90a8; }
-.sim-cifras dd { margin: 2px 0 0; font-size: 0.93rem; font-weight: 700; color: var(--pp-dark); font-variant-numeric: tabular-nums; }
-.sim-acciones { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
-.sim-abrir, .sim-borrar {
-  min-height: 42px; padding: 0 16px; border-radius: 9px; cursor: pointer;
-  font-family: inherit; font-size: 0.83rem; font-weight: 700; white-space: nowrap;
-}
-.sim-abrir { border: 0; background: var(--pp); color: #fff; }
-.sim-abrir:hover { filter: brightness(1.08); }
-.sim-borrar { border: 1px solid #e3d4ee; background: transparent; color: #6b7280; }
-.sim-borrar:hover { border-color: var(--red); color: var(--red); }
-/* Apagados mientras contesta la cuenta: que se note que ya se pulsaron. */
-.calc-save:disabled, .sim-borrar:disabled { opacity: .6; cursor: default; transform: none; }
-
-@media (max-width: 560px) {
-  .simulaciones { padding: 24px 18px 20px; }
-  .sim-acciones { flex-direction: row; width: 100%; }
-  .sim-acciones button { flex: 1 1 auto; }
-}
-

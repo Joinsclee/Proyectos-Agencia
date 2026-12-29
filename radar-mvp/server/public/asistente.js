@@ -40,6 +40,8 @@
   let turnos = [];
 
   let abierto = false;
+  /** Lo que tenía el foco al abrirlo. */
+  let loAbrio = null;
   let enviando = false;
   let adjunto = null;
   let disponible = false;
@@ -415,14 +417,14 @@
 
   function abrir() {
     abierto = true;
+    loAbrio = document.activeElement;
     $('asistente-panel').classList.add('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'false');
     $('asistente-btn').setAttribute('aria-expanded', 'true');
     pintarTurnos();
     pintarCupo();
-    // En un móvil el teclado tapa medio panel; enfocar en el escritorio ahorra un
-    // clic y en el móvil molesta, así que solo se hace donde ayuda.
-    if (window.innerWidth > 760) $('asistente-texto').focus();
+    // En un celular el teclado taparía medio panel: ahí el foco va al botón de cerrar.
+    $(window.innerWidth > 760 ? 'asistente-texto' : 'asistente-cerrar').focus();
   }
 
   function cerrar() {
@@ -433,7 +435,10 @@
     $('asistente-panel').classList.remove('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'true');
     $('asistente-btn').setAttribute('aria-expanded', 'false');
-    $('asistente-btn').focus();
+    // Se abre también desde una ficha: el foco vuelve a quien lo abrió, si sigue en la página.
+    const vuelta = loAbrio?.isConnected && loAbrio !== document.body ? loAbrio : $('asistente-btn');
+    loAbrio = null;
+    vuelta.focus();
   }
 
   // ───────────────────────── arranque ─────────────────────────
@@ -523,9 +528,12 @@
       const chip = e.target.closest('.asis-chip');
       if (chip) enviar(chip.textContent);
     });
+    // Antes que nadie: debajo puede haber una ficha, y Escape la cerraba a la vez.
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && abierto) cerrar();
-    });
+      if (e.key !== 'Escape' || !abierto) return;
+      e.preventDefault();
+      cerrar();
+    }, true);
     // Quien acaba de entrar o de salir cambia de estado sin recargar la página.
     window.addEventListener('storage', (e) => {
       if (e.key === 'radar_token') iniciar();

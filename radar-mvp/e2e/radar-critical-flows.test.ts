@@ -75,11 +75,6 @@ async function hayRemates(page: Page): Promise<boolean> {
   return (await respuesta.json()).total > 0;
 }
 
-/** Abre uno de los bloques que la ficha trae plegados, como lo haría una persona. */
-async function desplegarEnLaFicha(page: Page, titulo: string) {
-  await page.locator('#modal .bloque-sec > summary').filter({ hasText: titulo }).click();
-}
-
 /** Cambia de pestaña y espera a que quede seleccionada, sin adivinar tiempos. */
 async function irAPestana(page: Page, pestana: string) {
   await page.locator(`button[data-tab="${pestana}"]`).click();
@@ -769,7 +764,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
-  test('muestra el canon estimado y recalcula la rentabilidad con comparables de arriendo', async () => {
+  test('muestra el arriendo estimado y recalcula la rentabilidad con comparables de arriendo', async () => {
     const { context, page, assertClean } = await openIsolatedPage();
     try {
       await page.route('**/api/rental-market?*', async (route) => {
@@ -807,12 +802,11 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
-      await desplegarEnLaFicha(page, 'Costos de compra y rentabilidad');
       const rentalPanel = page.locator('[data-rental-market]');
       // «Canon» se retiró del producto: es vocabulario de abogado y el propio cliente
       // no conocía la palabra. Ahora dice «Valor de arrendamiento estimado».
       await rentalPanel.getByText('Valor de arrendamiento estimado').waitFor();
-      assert.match(await rentalPanel.textContent() ?? '', /4[.\s]850[.\s]000\/mes/);
+      assert.match(await rentalPanel.textContent() ?? '', /4[.\s]850[.\s]000 al mes/);
       assert.match(await page.locator('[data-rent]').inputValue(), /4[.\s]850[.\s]000/);
       assert.match(await page.locator('.rent-result').textContent() ?? '', /\d+[,.]\d+%/);
       assertClean();
@@ -839,11 +833,12 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
-      await desplegarEnLaFicha(page, 'Descargar el reporte');
       const cta = page.locator('.reporte-box .reporte-cta');
       await cta.waitFor();
       assert.equal(await cta.evaluate((el) => el.tagName), 'A', 'al anónimo se le ofrece un enlace, no un botón');
       assert.match(new URL(await cta.getAttribute('href') ?? '', baseUrl).pathname, /^\/login$/);
+      // En computador los botones pequeños miden menos: lo que se toca con el dedo es esto.
+      await page.setViewportSize({ width: 390, height: 844 });
       const alto = await cta.evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(alto >= 44, `El objetivo táctil debe ser de al menos 44px (medido: ${alto}px)`);
       assert.match(

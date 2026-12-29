@@ -89,6 +89,7 @@ import {
 } from './http-security.js';
 import { estadoDelCatalogo } from './estado-catalogo.js';
 import { checkRateLimit, clientAddress, type RateLimitPolicy } from './rate-limit.js';
+import type { MetaPagina } from './seo.js';
 import { env, sinDireccionPublica } from '../lib/env.js';
 import {
   alertDispatchEnabled,
@@ -446,9 +447,8 @@ function baseUrlDe(req: import('node:http').IncomingMessage): string {
  * pintan desde el navegador: un rastreador no ejecuta la aplicación, así que todo
  * lo que dependa de `app.js` para existir, para él no existe.
  */
-async function inyectarSeo(html: string, url: URL, base: string): Promise<string> {
-  const { metaDeUrl, bloqueSeoHtml } = await import('./seo.js');
-  const meta = metaDeUrl(url.searchParams);
+async function inyectarSeo(html: string, meta: MetaPagina, base: string): Promise<string> {
+  const { bloqueSeoHtml } = await import('./seo.js');
   const e = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
   let salida = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${e(meta.title)}</title>`);
@@ -458,7 +458,7 @@ async function inyectarSeo(html: string, url: URL, base: string): Promise<string
     `<meta property="og:title" content="${e(meta.title)}">`,
     `<meta property="og:description" content="${e(meta.description)}">`,
     `<meta property="og:type" content="website">`,
-    base ? `<meta property="og:url" content="${e(base + meta.canonical)}">` : '',
+    base ? `<meta property="og:url" content="${e(base + (meta.enlace ?? meta.canonical))}">` : '',
   ].filter(Boolean).join('\n  ');
   salida = salida.replace('</head>', `  ${cabeza}\n</head>`);
 
@@ -487,8 +487,9 @@ async function serveStatic(
     const buf = await readFile(file);
     const contentType = contentTypeFor(file);
     if (seo && contentType.startsWith('text/html')) {
-      const html = await inyectarSeo(buf.toString('utf8'), seo.url, seo.base);
-      const { metaDeUrl } = await import('./seo.js');
+      const { metaDeEnlace } = await import('./vista-previa.js');
+      const meta = await metaDeEnlace(seo.url.searchParams);
+      const html = await inyectarSeo(buf.toString('utf8'), meta, seo.base);
       res.writeHead(200, {
         'Content-Type': contentType,
         'Cache-Control': 'no-cache, must-revalidate',
@@ -500,7 +501,7 @@ async function serveStatic(
         // que ahora se puede obtener sin bajarse la página entera.
         Link: [
           `<${seo.base}/sitemap.xml>; rel="sitemap"; type="application/xml"`,
-          `<${seo.base}${metaDeUrl(seo.url.searchParams).canonical}>; rel="canonical"`,
+          `<${seo.base}${meta.canonical}>; rel="canonical"`,
         ].join(', '),
       });
       res.end(html);

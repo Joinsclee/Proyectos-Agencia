@@ -92,7 +92,8 @@
     caja.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') senalar(-1); });
     caja.addEventListener('focusout', () => senalar(-1));
     caja.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') senalar(-1);
+      // El primer Escape quita el globo; el siguiente ya es de la página.
+      if (e.key === 'Escape' && elegido >= 0) { e.stopPropagation(); senalar(-1); }
       const paso = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (!paso || !puntos.length) return;
       e.preventDefault();

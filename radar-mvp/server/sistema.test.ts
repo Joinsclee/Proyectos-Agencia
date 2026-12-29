@@ -9,14 +9,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-const HOJAS = ['sistema.css', 'listados.css'];
+const HOJAS = ['sistema.css', 'listados.css', 'ficha.css'];
 const TAMANOS = [13, 15, 17, 19, 22, 26, 30, 36, 44, 56, 72];
 const COLORES = [
   '#24102f', '#120718', '#321844', '#5b3d6b', '#ffffff', '#d6c8de', '#613174', '#421c55', '#f1c901', '#ffda1f',
   '#15803d', '#9a3412', '#f5b79c', '#a87400', '#23132b', '#5f5468', '#f7f4fa', '#efe7f3', '#e5dbea', '#957da3', '#b9a6c3',
 ];
-/** El titular de Inicio es lo único que crece con la pantalla. */
-const CRECE_CON_LA_PANTALLA = '.hero-titulo .gold';
+/** Crecen con la pantalla el titular de Inicio y la cifra que ocupa el sitio de las fotos en una ficha sin ellas. */
+const CRECE_CON_LA_PANTALLA = ['.hero-titulo .gold', '.fic-fotos .sin-foto b', '.fic-plazo b'];
 
 interface Declaracion { hoja: string; selector: string; propiedad: string; valor: string }
 
@@ -62,7 +62,7 @@ const esConTope = (valor: string): boolean => {
 
 test('ningún texto usa un tamaño fuera de la lista', () => {
   const malos = fueraDeLaRaiz.filter(({ propiedad, valor, selector }) => (propiedad === 'font-size'
-    ? !/^(var\(--t-\d+\)|inherit)$/.test(valor) && !esConTope(valor) && !selector.endsWith(CRECE_CON_LA_PANTALLA)
+    ? !/^(var\(--t-\d+\)|inherit)$/.test(valor) && !esConTope(valor) && !CRECE_CON_LA_PANTALLA.some((cual) => selector.endsWith(cual))
     : propiedad === 'font' && !/var\(--t-\d+\)|^inherit$/.test(valor)));
   assert.deepEqual(seSalen(malos), []);
 });

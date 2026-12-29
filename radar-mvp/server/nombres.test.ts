@@ -218,14 +218,14 @@ test('una lista de ciudades se ofrece por su nombre y en orden, con las que la c
   assert.deepEqual(opcionesDeCiudad([], []), []);
 });
 
-test('el ámbito de la comparación nombra la ciudad con su tilde y deja el resto como viene', () => {
+test('el ámbito de la comparación nombra la ciudad con su tilde y escribe los decimales con coma', () => {
   // El motor lo escribe con la clave de la base: la ficha decía «bogota (toda la ciudad)».
   assert.equal(
     nombreDelAmbito({ scope: 'ciudad', city: 'bogota', scope_label: 'bogota (toda la ciudad)' }),
     'Bogotá (toda la ciudad)',
   );
   assert.equal(nombreDelAmbito({ scope: 'zona', city: 'bogota', scope_label: 'barrio Chapinero' }), 'barrio Chapinero');
-  assert.equal(nombreDelAmbito({ scope: 'radio', city: 'bogota', scope_label: '1.5 km a la redonda' }), '1.5 km a la redonda');
+  assert.equal(nombreDelAmbito({ scope: 'radio', city: 'bogota', scope_label: '1.5 km a la redonda' }), '1,5 km a la redonda');
   assert.equal(nombreDelAmbito(null), '');
 });
 

@@ -11,6 +11,17 @@ import vm from 'node:vm';
 export const leerPublico = (archivo: string): Promise<string> =>
   readFile(new URL(`../public/${archivo}`, import.meta.url), 'utf8');
 
+/** Los guiones con los que se escribe una ficha, en el orden en que los carga la página. */
+export const GUIONES_DE_LA_FICHA = [
+  'nombres.js', 'regla.js', 'tarjetas.js', 'piezas.js', 'regla-viva.js', 'compra.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js',
+];
+/** Lo que cuelgan esos guiones de la página: `RadarFicha`, `RadarCompra`, `RadarTarjetas`… */
+export async function leerLaFicha(): Promise<Record<string, any>> {
+  const contexto = vm.createContext({});
+  for (const guion of GUIONES_DE_LA_FICHA) vm.runInContext(await leerPublico(guion), contexto, { filename: guion });
+  return contexto;
+}
+
 /** Lo que lee una persona: sin etiquetas ni comentarios y con los espacios en su sitio. */
 export const textoDe = (html: string): string => html
   .replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, ' ')
@@ -46,6 +57,7 @@ export interface ElementoDePrueba {
   setAttribute(nombre: string, valor: string): void;
   getAttribute(nombre: string): string | null;
   removeAttribute(nombre: string): void;
+  readonly firstElementChild: ElementoDePrueba | null;
   querySelector(selector: string): ElementoDePrueba | null;
   querySelectorAll(selector: string): ElementoDePrueba[];
   closest(selector: string): ElementoDePrueba | null;
@@ -125,6 +137,7 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
     setAttribute(nombre, valor) { atributos.set(nombre, String(valor)); },
     getAttribute: (nombre) => atributos.get(nombre) ?? null,
     removeAttribute(nombre) { atributos.delete(nombre); },
+    get firstElementChild() { return dentro[0] ?? null; },
     querySelector: (selector) => uno.querySelectorAll(selector)[0] ?? null,
     querySelectorAll: (selector) => dentro.filter((otro) => cumple(otro, selector)),
     closest: (selector) => (cumple(uno, selector) ? uno : padre?.closest(selector) ?? null),

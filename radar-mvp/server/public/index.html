@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/sistema.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/listados.css">
+  <link rel="stylesheet" href="/ficha.css">
   <link rel="stylesheet" href="/cookies.css">
 </head>
 <body>
@@ -36,52 +37,12 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h3.5v-5.5h5V21H18a1 1 0 0 0 1-1v-9.5"/></symbol>
-      <!-- Portada: el barrido del radar. No reusa #i-home (ese es el Portal) ni
-           #i-spark (ese es el tutorial): dos pestañas con el mismo icono se
-           confunden justo cuando la barra se vuelve una fila de iconos en móvil. -->
-      <!-- El glifo del Radar sigue al logotipo oficial: dos anillos, la mira que
-           los cruza y el barrido hacia el nordeste. A 17 px la casa que el
-           logotipo lleva dentro se convierte en una mancha, así que se queda
-           fuera; lo que hace reconocible a la marca a este tamaño es la mira,
-           que es justo lo que a este glifo le faltaba. Los brazos se cortan
-           antes del borde para que no se coman el anillo exterior. -->
-      <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 1.6v3M12 19.4v3M1.6 12h3M19.4 12h3"/><path d="M12 12 18.2 5.8"/></symbol>
       <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 3 8 5H4l8-5Z"/></symbol>
       <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M7 21h10"/><path d="M3.5 7h3c2 0 4-1 5.5-1.8C13.5 6 15.5 7 17.5 7h3"/><path d="m5 8-3 6.5c1.8 1.3 4.2 1.3 6 0L5 8Z"/><path d="m19 8-3 6.5c1.8 1.3 4.2 1.3 6 0L19 8Z"/></symbol>
-      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 13.5c1.5-1.5 3-3.2 3-5.5A5 5 0 0 0 17 3c-1.8 0-3.2.8-5 2.6C10.2 3.8 8.8 3 7 3a5 5 0 0 0-5 5c0 2.3 1.5 4 3 5.5l7 7 7-7Z"/></symbol>
-      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10.5c0 5.5-8 11.5-8 11.5S4 16 4 10.5a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10.5" r="2.8"/></symbol>
-      <symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 5v14"/><path d="M2 9h16a4 4 0 0 1 4 4v6"/><path d="M2 15h20"/><circle cx="7.5" cy="12" r="2"/></symbol>
-      <symbol id="i-bath" viewBox="0 0 24 24"><path d="M4 12V5.5A2.5 2.5 0 0 1 8.4 4l.6.7"/><path d="M2 12h20v2a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5v-2Z"/><path d="M7 19v2"/><path d="M17 19v2"/></symbol>
-      <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17h14"/><path d="M4 17v2"/><path d="M20 17v2"/><path d="M3 13.5 4.7 8A2 2 0 0 1 6.6 6.5h10.8A2 2 0 0 1 19.3 8L21 13.5v3.5H3v-3.5Z"/><path d="M6.5 13.5h2"/><path d="M15.5 13.5h2"/></symbol>
-      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M7.5 10.5V7a4.5 4.5 0 0 1 9 0v3.5"/></symbol>
-      <!-- Mano pulsando: reemplaza al candado en las tarjetas que el usuario SÍ
-           puede abrir. El candado decía «esto está cerrado» a alguien que tiene
-           cupo para abrirlo, y le quitaba las ganas en vez de dárselas. -->
-      <symbol id="i-tap" viewBox="0 0 24 24"><path d="M9 11.5V6a2 2 0 0 1 4 0v5"/><path d="M13 11v-1a2 2 0 0 1 4 0v1"/><path d="M17 11.5v-.5a2 2 0 0 1 4 0v4.5a6 6 0 0 1-6 6h-2.6a5 5 0 0 1-3.9-1.9l-3.2-4a1.8 1.8 0 0 1 2.6-2.4L9 14.5"/></symbol>
       <symbol id="i-spark" viewBox="0 0 24 24"><path d="m13 3-1.6 4.9a2 2 0 0 1-1.3 1.3L5 11l5.1 1.8a2 2 0 0 1 1.3 1.3L13 19l1.6-4.9a2 2 0 0 1 1.3-1.3L21 11l-5.1-1.8a2 2 0 0 1-1.3-1.3L13 3Z"/><path d="M5 4v3"/><path d="M3.5 5.5h3"/></symbol>
-      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.7l5.9-.8L12 3.5Z"/></symbol>
-      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v14"/><path d="m6 12.5 6 6 6-6"/></symbol>
-      <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-1.5a4.5 4.5 0 0 0-4.5-4.5h-5A4.5 4.5 0 0 0 5 19.5V21"/><circle cx="12" cy="7.5" r="4"/></symbol>
-      <symbol id="i-map" viewBox="0 0 24 24"><path d="m9 4-6 2.5V21l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4Z"/><path d="M9 4v14.5"/><path d="M15 6.5V21"/></symbol>
-      <!-- Una brújula: empezar por tu cuenta, con el mapa en la mano. -->
-      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2 5.2-5.2 2 2-5.2 5.2-2Z"/></symbol>
-      <!-- Dos personas: la mentoría en grupo pequeño. -->
-      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="3.2"/><path d="M3.7 19.4a5.8 5.8 0 0 1 11.6 0"/><path d="M16.9 5.4a3.2 3.2 0 0 1 0 6.1"/><path d="M18.6 14.4a5.2 5.2 0 0 1 3.1 4.8"/></symbol>
-      <!-- Tres personas: una delante y dos detrás. Es el gesto de «grupo» que se
-           reconoce a 19 px sin leer nada. -->
-      <symbol id="i-comunidad" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.2 19.4a5.8 5.8 0 0 1 11.6 0"/><path d="M16.4 5.2a3.2 3.2 0 0 1 0 6.1"/><path d="M18.1 14.2a5.2 5.2 0 0 1 3.1 4.8"/></symbol>
-      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M6 21V11"/><path d="M12 21V4"/><path d="M18 21v-6"/></symbol>
-      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
-      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20H2.5L12 3.5Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.6" r=".6" fill="currentColor"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
-      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.7" r=".7" fill="currentColor"/></symbol>
-      <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/></symbol>
-      <!-- Selección Reicon 1.1.103 (MIT): estados de sistema y búsqueda. -->
-      <symbol id="i-check-circle" viewBox="0 0 24 24"><path d="M16.0303 10.0303C16.3232 9.73744 16.3232 9.26256 16.0303 8.96967C15.7374 8.67678 15.2626 8.67678 14.9697 8.96967L10.5 13.4393L9.03033 11.9697C8.73744 11.6768 8.26256 11.6768 7.96967 11.9697C7.67678 12.2626 7.67678 12.7374 7.96967 13.0303L9.96967 15.0303C10.2626 15.3232 10.7374 15.3232 11.0303 15.0303L16.0303 10.0303Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 1.25C6.06294 1.25 1.25 6.06294 1.25 12C1.25 17.9371 6.06294 22.75 12 22.75C17.9371 22.75 22.75 17.9371 22.75 12C22.75 6.06294 17.9371 1.25 12 1.25ZM2.75 12C2.75 6.89137 6.89137 2.75 12 2.75C17.1086 2.75 21.25 6.89137 21.25 12C21.25 17.1086 17.1086 21.25 12 21.25C6.89137 21.25 2.75 17.1086 2.75 12Z" fill="currentColor"/></symbol>
-      <symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="M12 7.25C12.4142 7.25 12.75 7.58579 12.75 8V13C12.75 13.4142 12.4142 13.75 12 13.75C11.5858 13.75 11.25 13.4142 11.25 13V8C11.25 7.58579 11.5858 7.25 12 7.25Z" fill="currentColor"/><path d="M12 17C12.5523 17 13 16.5523 13 16C13 15.4477 12.5523 15 12 15C11.4477 15 11 15.4477 11 16C11 16.5523 11.4477 17 12 17Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M8.2944 4.47643C9.36631 3.11493 10.5018 2.25 12 2.25C13.4981 2.25 14.6336 3.11493 15.7056 4.47643C16.7598 5.81544 17.8769 7.79622 19.3063 10.3305L19.7418 11.1027C20.9234 13.1976 21.8566 14.8523 22.3468 16.1804C22.8478 17.5376 22.9668 18.7699 22.209 19.8569C21.4736 20.9118 20.2466 21.3434 18.6991 21.5471C17.1576 21.75 15.0845 21.75 12.4248 21.75H11.5752C8.91552 21.75 6.84239 21.75 5.30082 21.5471C3.75331 21.3434 2.52637 20.9118 1.79099 19.8569C1.03318 18.7699 1.15218 17.5376 1.65314 16.1804C2.14334 14.8523 3.07658 13.1977 4.25818 11.1027L4.69361 10.3307C6.123 7.79629 7.24019 5.81547 8.2944 4.47643ZM9.47297 5.40432C8.49896 6.64148 7.43704 8.51988 5.96495 11.1299L5.60129 11.7747C4.37507 13.9488 3.50368 15.4986 3.06034 16.6998C2.6227 17.8855 2.68338 18.5141 3.02148 18.9991C3.38202 19.5163 4.05873 19.8706 5.49659 20.0599C6.92858 20.2484 8.9026 20.25 11.6363 20.25H12.3636C15.0974 20.25 17.0714 20.2484 18.5034 20.0599C19.9412 19.8706 20.6179 19.5163 20.9785 18.9991C21.3166 18.5141 21.3773 17.8855 20.9396 16.6998C20.4963 15.4986 19.6249 13.9488 18.3987 11.7747L18.035 11.1299C16.5629 8.51987 15.501 6.64148 14.527 5.40431C13.562 4.17865 12.8126 3.75 12 3.75C11.1874 3.75 10.4379 4.17865 9.47297 5.40432Z" fill="currentColor"/></symbol>
-      <symbol id="i-magnifier" viewBox="0 0 24 24"><g transform="scale(1.33333)"><path d="M15.75 15.75L11.6386 11.6386" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M7.75 13.25C10.7875 13.25 13.25 10.7875 13.25 7.75C13.25 4.7125 10.7875 2.25 7.75 2.25C4.7125 2.25 2.25 4.7125 2.25 7.75C2.25 10.7875 4.7125 13.25 7.75 13.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g></symbol>
     </defs>
     <!-- Los del sistema visual: rellenos, y con la clase `icono`. -->
     <symbol id="s-inicio" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21Zm0 2.6a7.9 7.9 0 0 1 4.6 1.5l-3.3 3.3a3.4 3.4 0 1 0 1.8 1.8l3.3-3.3A7.9 7.9 0 1 1 12 4.1Z"/></symbol>
@@ -95,6 +56,9 @@
     <symbol id="s-lista" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 4.3h4.4v4.4H2V4.3Zm7 .9h13v2.6H9V5.2ZM2 9.8h4.4v4.4H2V9.8Zm7 .9h13v2.6H9v-2.6ZM2 15.3h4.4v4.4H2v-4.4Zm7 .9h13v2.6H9v-2.6Z"/></symbol>
     <symbol id="s-fotos" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 3h9v8H2V3Zm11 0h9v8h-9V3ZM2 13h9v8H2v-8Zm11 0h9v8h-9v-8Z"/></symbol>
     <symbol id="s-charla" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.5C6 2.5 1.5 6.4 1.5 11.2c0 2.6 1.3 4.9 3.4 6.5L4 22l4.9-2.5c1 .2 2 .4 3.1.4 6 0 10.5-3.9 10.5-8.7S18 2.5 12 2.5Z"/></symbol>
+    <symbol id="s-volver" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m7.1 12 8.2 8.2 1.9-1.9-6.3-6.3 6.3-6.3-1.9-1.9L7.1 12Z"/></symbol>
+    <symbol id="s-seguir" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m16.900 12-8.200 8.200-1.900-1.900 6.300-6.300-6.300-6.300 1.900-1.900 8.200 8.200Z"/></symbol>
+    <symbol id="s-compartir" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.700 5.900 7.800l1.900 1.900 2.900-2.900V16h2.600V6.800l2.900 2.900 1.900-1.900L12 1.700ZM3 12.400h2.600v7h12.800v-7H21v9.600H3v-9.600Z"/></symbol>
     <symbol id="s-cerrar" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m5.6 3.8 6.4 6.4 6.4-6.4 1.8 1.8-6.4 6.4 6.4 6.4-1.8 1.8-6.4-6.4-6.4 6.4-1.8-1.8 6.4-6.4-6.4-6.4 1.8-1.8Z"/></symbol>
   </svg>
 
@@ -261,12 +225,23 @@
 
   <div class="toast" id="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Detalle del inmueble" aria-hidden="true">
-    <div class="modal-box">
-      <button class="modal-close" id="modal-close" aria-label="Cerrar detalle">×</button>
-      <div id="modal-content" style="display:contents;"></div>
+  <!-- La ficha: ocupa el sitio del listado mientras está abierta. La pinta `ficha.js`. -->
+  <main class="ficha sistema" id="modal">
+    <div class="fic-barra noche">
+      <div class="ancho">
+        <button class="fic-boton es-volver" id="modal-close" type="button"><svg class="icono" aria-hidden="true"><use href="#s-volver"/></svg><span>Volver</span></button>
+        <button class="fic-boton" id="ficha-compartir" type="button"><svg class="icono" aria-hidden="true"><use href="#s-compartir"/></svg><span>Compartir</span></button>
+        <span id="ficha-guardar"></span>
+      </div>
     </div>
-  </div>
+    <div id="modal-content"></div>
+  </main>
+
+  <dialog class="ventana sistema" id="ventana" aria-labelledby="ventana-titulo">
+    <button class="ventana-cerrar" type="button" data-cerrar-ventana aria-label="Cerrar"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
+    <div id="ventana-contenido"></div>
+  </dialog>
+  <dialog class="visor sistema" id="visor" aria-label="Fotos del inmueble"></dialog>
 
   <!-- Asistente. Lo abre «Pregúntale a Mateo», en la barra de secciones. -->
   <section class="asis-panel" id="asistente-panel" role="dialog" aria-modal="false"
@@ -338,6 +313,12 @@
   <script src="/tarjetas.js"></script>
   <script src="/piezas.js"></script>
   <script src="/regla-viva.js"></script>
+  <!-- La ficha de un inmueble y la de un remate, con sus cuentas y sus fotos. -->
+  <script src="/compra.js"></script>
+  <script src="/ficha.js"></script>
+  <script src="/ficha-remate.js"></script>
+  <script src="/ficha-viva.js"></script>
+  <script src="/visor.js"></script>
   <script src="/mueve.js"></script>
   <!-- De quién es la sesión y lo guardado. Antes que app.js, que lee lo guardado al cargar. -->
   <script src="/sesion.js"></script>

@@ -81,12 +81,13 @@
 .mueve-zonas .es-activa.es-caro { background: var(--ladrillo); }
 .mueve-zonas .estrellas { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); }
 .mueve-zonas span:not(.estrellas) { position: absolute; top: 46px; right: 0; color: var(--gris); font-size: min(var(--t-15), 17px); white-space: nowrap; transform: translateX(50%); }
-.mueve input { position: relative; display: block; width: 100%; height: 44px; margin: 0; appearance: none; background: none; cursor: grab; }
-.mueve input:active { cursor: grabbing; }
-.mueve input::-webkit-slider-runnable-track { height: 32px; background: none; }
-.mueve input::-webkit-slider-thumb { width: 32px; height: 32px; border: 6px solid var(--morado-oscuro); border-radius: 50%; appearance: none; background: var(--dorado); }
-.mueve input::-moz-range-track { background: none; }
-.mueve input::-moz-range-thumb { box-sizing: border-box; width: 32px; height: 32px; border: 6px solid var(--morado-oscuro); border-radius: 50%; background: var(--dorado); }
+.mueve [type="range"] { position: relative; display: block; width: 100%; height: 44px; margin: 0; appearance: none; background: none; cursor: grab; }
+.mueve [type="range"]:focus-visible { outline-offset: -3px; }
+.mueve [type="range"]:active { cursor: grabbing; }
+.mueve [type="range"]::-webkit-slider-runnable-track { height: 32px; background: none; }
+.mueve [type="range"]::-webkit-slider-thumb { width: 32px; height: 32px; border: 6px solid var(--morado-oscuro); border-radius: 50%; appearance: none; background: var(--dorado); }
+.mueve [type="range"]::-moz-range-track { background: none; }
+.mueve [type="range"]::-moz-range-thumb { box-sizing: border-box; width: 32px; height: 32px; border: 6px solid var(--morado-oscuro); border-radius: 50%; background: var(--dorado); }
 
 /* ── Listados ── */
 

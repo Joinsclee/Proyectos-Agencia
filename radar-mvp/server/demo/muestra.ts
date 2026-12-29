@@ -204,6 +204,21 @@ function inmueblesDeBanco(ahora: Date): Fila[] {
   });
 }
 
+/** Lo del proceso. Uno trae el secuestre en un párrafo, como pasa en los avisos de verdad. */
+function expediente(i: number): Fila {
+  const largo = 'Quien custodia el bien muestra el inmueble con cita previa y entrega copia del acta de secuestro. '.repeat(4).trim();
+  return {
+    court: `Juzgado ${i + 1} de ejemplo`,
+    case_number: `EJEMPLO-${2026000 + i}`,
+    plaintiff: i % 2 ? 'Persona de ejemplo' : 'Entidad de ejemplo',
+    defendant: 'Persona de ejemplo',
+    trustee: i === 3 ? largo : 'Persona de ejemplo',
+    matricula_inmobiliaria: i % 3 ? `EJ-${100200 + i}` : 'No se menciona en el texto',
+    deposit_pct: 40,
+    description: 'Bien de ejemplo. Este aviso es inventado y sirve para probar Radar.',
+  };
+}
+
 function remates(ahora: Date): Fila[] {
   const tipos = ['house', 'apartment', 'lot', 'commercial', 'apartment', 'farm', 'house', 'vehicle', 'rights', 'apartment', 'house', 'office'];
   return tipos.map((tipo, i) => {
@@ -212,6 +227,7 @@ function remates(ahora: Date): Fila[] {
     // Once cifras: el avalúo más largo que una tarjeta tiene que aguantar.
     const avaluo = i === 5 ? 12_480_000_000 : 96_000_000 + i * 47_000_000;
     const porcentaje = [70, 70, 100, 70, 40, 70][i % 6];
+    const conExpediente = i !== 8; // Hay avisos que no traen ni el juzgado.
     const dia = new Date(ahora.getTime() + (3 + i * 5) * DIA_MS).toISOString().slice(0, 10);
     return {
       id: `00000000-0000-4000-a000-${String(i + 1).padStart(12, '0')}`,
@@ -233,15 +249,14 @@ function remates(ahora: Date): Fila[] {
       source_id: `remate-de-ejemplo-${i + 1}`,
       source_url: `${FUENTE}/remates/${i + 1}`,
       image_url: null,
+      ...(conExpediente ? expediente(i) : {}),
       is_active: true,
       first_seen_at: new Date(ahora.getTime() - (i % 9) * DIA_MS).toISOString(),
       last_seen_at: new Date(ahora.getTime() - 6 * HORA_MS).toISOString(),
       features: {
         bank_name: deBanco ? ['Banco de ejemplo', 'Financiera de ejemplo'][(i / 2) % 2] : null,
         is_bank_plaintiff: deBanco,
-        juzgado: `Juzgado ${i + 1} de ejemplo`,
-        radicado: `EJEMPLO-${2026000 + i}`,
-        description: 'Aviso de remate inventado. Sirve para probar Radar.',
+        copia_publicacion: conExpediente && i % 4 !== 3 ? `Aviso de remate de ejemplo número ${i + 1}. Se remata el 100% del bien. ${'Texto inventado para probar Radar. '.repeat(12)}` : null,
         images: [],
       },
     };

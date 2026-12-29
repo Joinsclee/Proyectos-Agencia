@@ -238,6 +238,8 @@ export interface MetaPagina {
   description: string;
   /** Ruta canónica, sin dominio: quien sirve la página le antepone el suyo. */
   canonical: string;
+  /** La dirección que se comparte, cuando no es la canónica: la de una ficha. */
+  enlace?: string;
 }
 
 /**

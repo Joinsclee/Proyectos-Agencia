@@ -4,23 +4,33 @@ import { test } from 'node:test';
 
 const readProjectFile = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('usa el subconjunto local de Reicon sin emojis dependientes del sistema', async () => {
-  const [html, app, styles, paymentHtml, paymentJs, paymentStyles, notices] = await Promise.all([
-    readProjectFile('server/public/index.html'),
-    readProjectFile('server/public/app.js'),
-    readProjectFile('server/public/styles.css'),
+const GUIONES_DE_LA_APP = [
+  'app.js', 'asistente.js', 'compra.js', 'cookies.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js', 'nombres.js', 'piezas.js', 'regla.js',
+  'regla-viva.js', 'tarjetas.js', 'tour.js', 'visor.js',
+];
+const guiones = await Promise.all(GUIONES_DE_LA_APP.map(async (archivo) => [archivo, await readProjectFile(`server/public/${archivo}`)] as const));
+
+test('cada icono que se usa está en la página, y cada uno que está se usa', async () => {
+  const html = await readProjectFile('server/public/index.html');
+  const puestos = [...html.matchAll(/<symbol id="([is]-[\w-]+)"/g)].map(([, id]) => id);
+  const todo = [html, ...guiones.map(([, guion]) => guion)].join('\n');
+
+  const directos = [...todo.matchAll(/href="#([is]-[\w-]+)"/g)].map(([, id]) => id);
+  const conNombre = [...todo.matchAll(/\bicono\('([\w-]+)'/g)].map(([, nombre]) => `s-${nombre}`);
+  const deAntes = [...todo.matchAll(/\bic\('([\w-]+)'/g)].map(([, nombre]) => `i-${nombre}`);
+  assert.deepEqual([...new Set([...directos, ...conNombre, ...deAntes])].filter((id) => !puestos.includes(id)), [], 'se pide un icono que no está');
+  // Algunos se eligen por su nombre desde una lista («icono: 'bank'»).
+  assert.deepEqual(puestos.filter((id) => !directos.includes(id) && !todo.includes(`'${id.slice(2)}'`)), [], 'hay iconos que nadie usa');
+});
+
+test('sin emojis que dependan del sistema, y el pago con sus iconos de Reicon', async () => {
+  const [paymentHtml, paymentJs, paymentStyles, notices] = await Promise.all([
     readProjectFile('server/public/pago.html'),
     readProjectFile('server/public/pago.js'),
     readProjectFile('server/public/portal.css'),
     readProjectFile('THIRD_PARTY_NOTICES.md'),
   ]);
-
-  for (const symbol of ['i-check-circle', 'i-alert-triangle', 'i-magnifier']) {
-    assert.match(html, new RegExp(`<symbol id="${symbol}"`));
-  }
-
-  assert.match(styles, /\.ic-reicon\s*\{/);
-  assert.doesNotMatch(app, /[✅⚠️🔎🟢🟡🟠]/u);
+  for (const [archivo, guion] of guiones) assert.doesNotMatch(guion, /[✅⚠️🔎🟢🟡🟠]/u, archivo);
   assert.match(paymentHtml, /payment-spinner/);
   assert.match(paymentJs, /PAYMENT_ICONS/);
   assert.doesNotMatch(paymentJs, /icon\.textContent/);
@@ -37,7 +47,6 @@ test('el botón de comunidad no se pinta si no hay comunidad a la que ir', async
     readProjectFile('server/index.ts'),
   ]);
 
-  assert.match(html, /<symbol id="i-comunidad"/, 'el icono tiene que existir en el sprite');
   // Nace oculto y solo lo enciende la configuración. Un icono que lleva a `#`
   // es peor que no tener icono.
   assert.match(html, /id="comunidad-link"[\s\S]{0,400}?hidden/, 'el botón nace oculto');
@@ -102,8 +111,7 @@ test('los acuerdos de la reunión que se pierden sin hacer ruido', async () => {
   // Una prueba cuyo alcance es más estrecho que su propia afirmación da una
   // seguridad que no tiene.
   const superficies = [
-    ['server/public/app.js', app],
-    ['server/public/tour.js', await readProjectFile('server/public/tour.js')],
+    ...guiones.map(([archivo, guion]) => [`server/public/${archivo}`, guion]),
     ['server/reporte.ts', await readProjectFile('server/reporte.ts')],
     ['server/analysis.ts', await readProjectFile('server/analysis.ts')],
   ];
@@ -128,8 +136,9 @@ test('los acuerdos de la reunión que se pierden sin hacer ruido', async () => {
     conMediana, [],
     'no puede quedar ninguna «mediana» a la vista del usuario:\n  ' + conMediana.join('\n  '),
   );
-  assert.match(app, /Precio por m² de este inmueble/, '«Este inmueble» no decía de qué cifra hablaba');
-  assert.match(app, /Precio medio de comparables/);
+  const ficha = await readProjectFile('server/public/ficha.js');
+  assert.match(ficha, /Precio por m² de este inmueble/, '«Este inmueble» no decía de qué cifra hablaba');
+  assert.match(ficha, /Precio medio de comparables/);
 });
 
 test('un desplegable de la barra se cierra al pulsar en cualquier otro sitio', async () => {

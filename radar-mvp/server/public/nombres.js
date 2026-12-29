@@ -172,9 +172,9 @@
     return nombre ? `${tipo(queEs)} en ${nombre}` : tipo(queEs);
   }
 
-  /** Contra qué se comparó. El motor lo escribe con la clave de la base: «bogota (toda la ciudad)». */
+  /** Contra qué se comparó. El motor lo escribe con la clave de la base y punto decimal: «bogota (toda la ciudad)», «1.5 km a la redonda». */
   function ambito(mercado) {
-    return mercado?.scope === 'ciudad' ? `${ciudad(mercado.city)} (toda la ciudad)` : texto(mercado?.scope_label);
+    return mercado?.scope === 'ciudad' ? `${ciudad(mercado.city)} (toda la ciudad)` : texto(mercado?.scope_label).replace(/(\d)\.(\d)/g, '$1,$2');
   }
 
   /**

@@ -1,0 +1,327 @@
+/*
+ * La página de un inmueble y la de un remate. Usa los tamaños, colores y piezas de `sistema.css`.
+ */
+
+/* Con una ficha abierta, el listado queda detrás: ni se ve ni se alcanza con el teclado. */
+.ficha:not(.open), body.con-ficha :is(.portada, #home, #search-workspace) { display: none; }
+.card[aria-busy="true"] { opacity: 0.6; transition: opacity 0.2s 0.15s; }
+
+.fic-barra > .ancho { display: flex; align-items: center; gap: 26px; height: 52px; }
+.fic-boton {
+  position: static; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--claro);
+  font-weight: 500;
+}
+.fic-boton:hover { color: var(--blanco); }
+.fic-boton :is(.icono, .corazon) { width: 20px; height: 20px; }
+.fic-boton.es-volver { gap: 6px; margin-right: auto; }
+#ficha-guardar:empty { display: none; }
+/* El dorado, en una ficha, es para su acción. */
+body.con-ficha .cuenta-bar .boton-dorado { background: none; color: var(--blanco); box-shadow: inset 0 0 0 1px currentColor; }
+body.con-ficha .cuenta-bar .boton-dorado:hover { background: var(--encima); }
+
+/* ── Las fotos y lo que se lee al lado ── */
+
+.fic-abre { display: grid; grid-template-columns: calc(var(--borde) + (100% - 2 * var(--borde)) * 0.53846) minmax(0, 1fr); align-items: center; }
+/* Tan alta como lo que se lee al lado, si es más. */
+.fic-fotos { position: relative; display: grid; align-self: stretch; min-height: clamp(330px, 100svh - 416px, 520px); background: var(--noche-2); }
+.fic-galeria { position: absolute; inset: 0; display: grid; gap: 4px; }
+.fic-galeria.con-2 { grid-template-columns: 1fr 1fr; }
+.fic-galeria.con-3 { grid-template-columns: 2.35fr 1fr; grid-template-rows: 1fr 1fr; }
+.fic-galeria.con-3 > :first-child { grid-row: 1 / 3; }
+.fic-galeria button { min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 0; background: var(--noche-2); cursor: zoom-in; }
+.fic-galeria button:focus-visible { outline-offset: -4px; }
+.fic-galeria img { width: 100%; height: 100%; object-fit: cover; }
+.fic-galeria .es-hoja { object-position: top; }
+.fic-galeria > :nth-child(n + 4), .fic-cuenta { display: none; }
+.fic-todas, .fic-cuenta, .fic-hoja {
+  position: absolute; bottom: 16px; left: var(--borde); padding: 7px 12px; border: 0; border-radius: var(--r-chico); background: var(--velo);
+  color: var(--blanco); font-size: var(--t-15); line-height: 1.3;
+}
+.fic-todas { min-height: 38px; }
+.fic-todas:hover { background: var(--negro); }
+.fic-fotos .sin-foto { padding: 0 24px 72px var(--borde); color: var(--blanco); font-size: var(--t-19); }
+.fic-fotos .sin-foto b { font-size: clamp(4rem, 9vw, 8.25rem); }
+.fic-fotos .sin-foto small { font-size: var(--t-44); }
+
+.fic-plazo { display: flex; flex-direction: column; justify-content: flex-end; padding: 0 24px 36px var(--borde); }
+.fic-plazo b { font-size: clamp(4rem, 9vw, 8.25rem); font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
+.fic-plazo b small { font-size: var(--t-44); letter-spacing: 0; }
+.fic-plazo b.es-frase { font-size: var(--t-56); letter-spacing: -0.02em; }
+.fic-plazo span { margin-top: 6px; color: var(--claro); font-size: var(--t-19); }
+
+.fic-lee { padding: 20px var(--borde) 20px 48px; }
+.fic-lee h1 { margin-top: 8px; font-size: var(--t-26); font-weight: 500; line-height: 1.2; text-wrap: balance; }
+.fic-detalle { margin-top: 6px; font-size: var(--t-19); }
+.fic-detalle small { display: block; color: var(--claro); font-size: var(--t-15); }
+.fic-lee .precio { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; margin-top: 14px; }
+.fic-lee .precio b { font-size: var(--t-56); }
+.fic-lee .precio :is(.dif, .fic-pct) { font-size: var(--t-36); font-weight: 600; line-height: 1; }
+.fic-lee .precio .dif-igual { font-size: var(--t-22); font-weight: 500; }
+.fic-pct { color: var(--dorado); }
+.fic-rotulo { margin: 14px 0 -8px; color: var(--claro); }
+.fic-texto { margin-top: 12px; color: var(--lavanda-2); font-size: var(--t-19); line-height: 1.4; }
+.fic-texto strong { color: var(--blanco); font-weight: 600; }
+.fic-pide { margin-top: 20px; }
+.fic-pide p { max-width: 46ch; margin-top: 10px; color: var(--claro); font-size: var(--t-15); }
+.fic-alerta { margin-bottom: 16px; padding: 12px 16px; border-radius: var(--r); background: var(--dorado); color: var(--noche); line-height: 1.35; }
+.fic-alerta strong { display: block; font-size: var(--t-19); font-weight: 600; }
+
+/* ── La regla y su letra pequeña ── */
+
+.fic-regla { padding-top: 22px; }
+.fic-regla-dibujo { min-height: 150px; }
+.fic-regla.es-silueta .fic-regla-dibujo { border-radius: var(--r-chico); background: var(--noche-2); animation: silueta 1.4s ease-in-out infinite; }
+.fic-por-m2 { display: none; }
+.fic-nota { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 32px; padding: 18px 0 32px; color: var(--claro); font-size: var(--t-15); }
+.fic-nota > p { flex: 1 1 24rem; max-width: 92ch; }
+.fic-tabla { width: 100%; max-height: 320px; overflow: auto; }
+.fic-tabla table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fic-tabla :is(th, td) { padding: 7px 14px 7px 0; text-align: right; white-space: nowrap; }
+.fic-tabla :is(th, td):first-child, .fic-tabla :is(th, td):last-child { text-align: left; }
+.fic-tabla :is(th, td):last-child { padding-left: 24px; }
+.fic-tabla th { position: sticky; top: 0; background: var(--noche); font-weight: 500; }
+.fic-tabla td { border-top: 1px solid var(--raya-noche); }
+
+/* La postura de un remate, sobre el avalúo del juzgado. */
+.fic-avaluo { display: grid; grid-template-columns: 1fr auto; gap: 10px 24px; align-items: end; }
+.fic-avaluo-suya b { color: var(--dorado); font-size: var(--t-30); font-weight: 600; }
+.fic-avaluo-todo { color: var(--claro); text-align: right; }
+.fic-avaluo-eje { grid-area: 2 / 1 / auto / span 2; height: 10px; background: var(--noche-3); }
+.fic-avaluo-eje span { display: block; width: var(--x); height: 100%; border-right: 3px solid var(--blanco); background: var(--dorado); }
+.fic-base { max-width: 92ch; padding: 16px 0 32px; color: var(--claro); font-size: var(--t-15); }
+
+/* ── Qué se vende y lo que cuesta ── */
+
+.fic-cuerpo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 72px; padding-top: 60px; }
+.fic-cuerpo h3 { font-size: var(--t-19); line-height: 1.25; }
+.fic-costos h2 { font-size: var(--t-26); line-height: 1.15; }
+.nota { color: var(--gris); font-size: var(--t-15); }
+.fic-hechos { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; margin-top: 22px; padding: 20px 0 22px; border-block: 1px solid var(--linea); }
+.fic-hechos > div { min-width: 0; }
+.fic-hechos dt, .fic-datos dt { color: var(--gris); font-size: var(--t-15); }
+.fic-hechos dd { font-size: var(--t-30); font-weight: 600; line-height: 1.2; }
+.fic-hechos small { font-size: var(--t-17); }
+.fic-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 16px 40px; margin-top: 22px; }
+.fic-datos dd { font-weight: 500; overflow-wrap: anywhere; }
+.fic-datos dd small { color: var(--gris); font-size: var(--t-15); font-weight: 400; }
+.fic-datos > div:has(.fic-largo[open]) { grid-column: 1 / -1; }
+.fic-datos + .fic-cerrado, .fic-hechos + .fic-cerrado, .titulo-2 + .fic-cerrado { margin-top: 24px; }
+.fic-cerrado { max-width: 62ch; font-size: var(--t-19); }
+:is(.fic-dice, .fic-mapa, .fic-senales, #fic-proceso, .fic-publicacion, .fic-glosario) { margin-top: 30px; }
+.fic-dice > p { max-width: 68ch; margin-top: 8px; overflow-wrap: anywhere; white-space: pre-line; }
+.fic-dice > .nota { margin-top: 6px; }
+.fic-mapa .mapframe { display: none; width: 100%; height: 300px; margin-top: 12px; border: 0; border-radius: var(--r); background: var(--lavanda-2); }
+.fic-mapa .mapa-bloqueado { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 12px; padding: 20px 22px; border-radius: var(--r); background: var(--lavanda); }
+.fic-mapa .mapa-bloqueado p { flex: 1 0 100%; color: var(--gris); }
+body.cookies-mapas .fic-mapa .mapframe, .fic-mapa.mapa-permitido .mapframe { display: block; }
+body.cookies-mapas .fic-mapa .mapa-bloqueado, .fic-mapa.mapa-permitido .mapa-bloqueado { display: none; }
+
+.fic-acciones { margin-top: 30px; border-top: 1px solid var(--linea); }
+.fic-acciones > li { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 0; border-bottom: 1px solid var(--linea); }
+.fic-acciones h3 { font-size: var(--t-17); }
+.fic-acciones p { color: var(--gris); font-size: var(--t-15); }
+.fic-acciones .boton { flex: none; }
+.fic-mateo { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px; }
+.fic-mateo .icono { width: 20px; height: 20px; }
+/* Sin asistente no hay a quién preguntar. */
+body:has(#asistente-btn[hidden]) .fic-mateo { display: none; }
+.fic-dictamen { flex: 1; }
+.fic-dictamen h3 { font-size: var(--t-22); }
+.fic-dictamen p { max-width: 68ch; margin-top: 10px; color: var(--tinta); font-size: var(--t-17); }
+.fic-dictamen .nota { color: var(--gris); font-size: var(--t-15); }
+.fic-dictamen-partes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 18px 32px; margin-top: 18px; }
+.fic-dictamen h4 { font-weight: 600; }
+.fic-dictamen li, .fic-senales li { position: relative; margin-top: 8px; padding-left: 20px; }
+.fic-dictamen li::before, .fic-senales li::before { content: ""; position: absolute; top: 0.52em; left: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--lila); }
+
+/* Lo que no cabe al lado, baja: con la letra grande, un importe no se sale de la página. */
+.calc-base { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-top: 16px; font-weight: 500; }
+.calc-base > span { flex: 1 1 9rem; }
+.ficha .calc-input { flex: 0 1 11rem; }
+.calc-base small { display: block; color: var(--gris); font-size: var(--t-15); font-weight: 400; line-height: 1.3; }
+.ficha :is(.calc-input, .rent-admin .rent-input) {
+  width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--lila); border-radius: var(--r); background: var(--blanco); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+:is(.calc-rows, .calc-total) > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; padding: 11px 0; border-bottom: 1px solid var(--linea); }
+.calc-rows { margin-top: 14px; }
+:is(.calc-rows, .calc-total) small { display: block; color: var(--gris); font-size: var(--t-15); font-weight: 400; }
+:is(.calc-rows, .calc-total) dt { flex: 1 1 9rem; }
+:is(.calc-rows, .calc-total) dd { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calc-total > div { border: 0; font-size: var(--t-19); font-weight: 600; }
+.calc-grand { font-size: var(--t-19); }
+.calc-grand b { font-weight: 600; }
+.fic-costos .nota { margin-top: 10px; }
+.calc-guardar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 18px; }
+.calc-save-status { color: var(--gris); font-size: var(--t-15); }
+
+/* ── Si lo arriendas ── */
+
+.fic-arriendo { margin-top: 72px; }
+.rent-cifras { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 28px; }
+.rent-mes { display: flex; align-items: baseline; gap: 10px; font-size: var(--t-19); white-space: nowrap; }
+.rent-mes .rent-input {
+  width: 100%; max-width: 5.1em; padding: 0; border: 0; border-bottom: 2px solid var(--lila); border-radius: 0; background: none;
+  font-size: var(--t-56); font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+}
+.rent-mes .rent-input::placeholder { color: var(--lila-claro); }
+.mueve .rent-result { min-height: 1.4em; margin: 0; }
+.rent-result b { color: var(--tinta); font-size: var(--t-26); font-weight: 600; }
+.rent-result small { display: block; font-size: var(--t-15); }
+.fic-arriendo .mueve-eje { padding-bottom: 34px; }
+.fic-arriendo .mueve-zonas .es-habitual { background: var(--lila); }
+.fic-arriendo .mueve-zonas .es-activa { background: var(--verde); }
+.fic-arriendo .es-habitual > span { top: 22px; right: auto; left: 50%; transform: translateX(-50%); }
+.fic-arriendo .nota { margin-top: 0; }
+.rent-atipico { color: var(--ladrillo); font-weight: 600; }
+.rent-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; margin-top: 22px; }
+.rent-admin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.rent-admin .rent-input { width: 9rem; }
+.rent-pie .calc-guardar { margin-top: 0; }
+
+/* ── Un remate ── */
+
+.fic-senales ul { margin-top: 4px; }
+.fic-senales .es-bien::before { background: var(--verde); }
+.fic-senales :is(.es-ojo, .es-revisa)::before { background: var(--ladrillo); }
+.fic-senales .es-ojo { font-weight: 500; }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+.fic-largo summary { font-weight: 500; }
+.fic-largo[open] summary { display: none; }
+.fic-publicacion > p { max-width: 74ch; margin-top: 14px; padding-left: 18px; border-left: 2px solid var(--linea); overflow-wrap: anywhere; white-space: pre-line; }
+.fic-glosario dl { display: grid; gap: 12px; margin-top: 14px; }
+.fic-glosario dt { font-weight: 600; }
+.fic-glosario dd { color: var(--gris); }
+.fic-mapa + .nota { margin-top: 24px; }
+.nota + .nota { margin-top: 10px; }
+
+.fic-otras { padding-top: 72px; }
+.fic-otras:empty { display: none; }
+.fic-fija { display: none; }
+
+/* ── Ventanas que se abren desde aquí y desde la cuenta ── */
+
+.ventana-acciones { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+#ventana-contenido p { margin-top: 12px; }
+.bienvenida ul { margin-top: 14px; }
+.bienvenida li { padding: 11px 0; border-top: 1px solid var(--linea); }
+.bienvenida .boton { margin-top: 22px; }
+.sim-fila { padding: 18px 0; border-top: 1px solid var(--linea); }
+.sim-fila:first-of-type { margin-top: 18px; }
+.sim-fila h4 { font-size: var(--t-19); font-weight: 600; line-height: 1.25; }
+#ventana-contenido .sim-meta { margin-top: 2px; color: var(--gris); font-size: var(--t-15); }
+.sim-cifras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin-top: 12px; }
+.sim-cifras dt { color: var(--gris); font-size: var(--t-15); }
+.sim-cifras dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sim-acciones { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+
+.visor { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--negro); color: var(--blanco); }
+.visor::backdrop { background: var(--negro); }
+.visor[open] { display: grid; grid-template-rows: 60px minmax(0, 1fr); }
+.visor-barra { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; }
+.visor-barra p { font-weight: 500; }
+.visor .ventana-cerrar { position: static; }
+.visor-tira { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.visor-tira:focus-visible { outline-offset: -4px; }
+.visor figure { display: grid; flex: 0 0 100%; place-items: center; min-width: 0; min-height: 0; padding-bottom: 20px; scroll-snap-align: center; scroll-snap-stop: always; }
+.visor figure img { max-width: 100%; max-height: calc(100dvh - 80px); object-fit: contain; }
+.visor-paso {
+  position: absolute; top: 50%; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: var(--r);
+  background: var(--velo); transform: translateY(-50%);
+}
+.visor-paso:hover { background: var(--noche-3); }
+.visor-paso.es-antes { left: 16px; }
+.visor-paso.es-despues { right: 16px; }
+.visor :focus-visible { outline-color: var(--dorado); }
+
+/* ── Pantallas más angostas ── */
+
+@media (max-width: 1080px) {
+  .fic-lee { padding-left: 32px; }
+  .fic-lee .precio :is(.dif, .fic-pct) { font-size: var(--t-26); }
+  .fic-cuerpo { gap: 48px; }
+}
+@media (max-width: 900px) {
+  .fic-abre { grid-template-columns: minmax(0, 1fr); }
+  .fic-fotos { min-height: min(52vw, 46svh); }
+  .fic-fotos.es-plazo { min-height: 0; }
+  .fic-plazo { padding-top: 28px; }
+  .fic-lee { padding: 24px var(--borde) 8px; }
+  .fic-cuerpo { grid-template-columns: minmax(0, 1fr); gap: 44px; padding-top: 40px; }
+  .fic-arriendo { margin-top: 44px; }
+  .fic-arriendo > .ancho { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+
+/* ── Celular ── */
+
+@media (max-width: 760px) {
+  /* Abajo van el precio y la acción, no las secciones. */
+  body.con-ficha .tabs-bar { display: none; }
+
+  .fic-barra > .ancho { gap: 4px; height: 46px; }
+  .fic-boton { justify-content: center; min-width: 44px; }
+  .fic-boton:not(.es-volver) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fic-boton :is(.icono, .corazon) { width: 22px; height: 22px; }
+  .fic-boton.es-volver { margin-left: -6px; }
+  .fic-barra > .ancho > :last-child:not(:empty), #ficha-compartir:has(+ :empty) { margin-right: -11px; }
+
+  .fic-fotos:not(.es-plazo) { min-height: 66vw; }
+  .fic-galeria[class] { display: flex; gap: 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .fic-galeria > * { flex: 0 0 100%; scroll-snap-align: center; }
+  .fic-galeria > :nth-child(n + 4) { display: block; }
+  .fic-galeria > .fic-mas-con { display: grid; place-content: center; padding: 0 60px; font-size: var(--t-19); font-weight: 500; line-height: 1.3; text-align: center; }
+  .fic-mas-con u { text-underline-offset: 4px; }
+  .fic-todas { bottom: 12px; left: 12px; min-height: 44px; }
+  .fic-cuenta { right: 12px; bottom: 12px; left: auto; display: block; }
+  .fic-hoja { bottom: 12px; left: 20px; }
+  .fic-fotos .sin-foto { padding: 0 20px 64px; }
+  .fic-plazo { padding: 20px 20px 22px; }
+  .fic-fotos :is(.sin-foto, .fic-plazo) b small { font-size: var(--t-22); }
+
+  .fic-lee { padding-top: 18px; }
+  .fic-lee h1 { font-size: var(--t-22); }
+  .fic-detalle { font-size: var(--t-17); }
+  .fic-lee .precio { gap: 2px 14px; margin-top: 10px; }
+  .fic-lee .precio b { font-size: var(--t-44); }
+  .fic-lee .precio :is(.dif, .fic-pct) { font-size: var(--t-30); }
+  .fic-texto { font-size: var(--t-17); }
+  /* El botón está fijo abajo. Lo que abre una cuenta se dice donde falta. */
+  .fic-pide .boton, .fic-pide.es-llave { display: none; }
+  .fic-pide { margin-top: 0; }
+  .fic-por-m2:not(:empty) { display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; margin-top: 12px; color: var(--claro); font-size: var(--t-15); }
+  .fic-por-m2 dd { color: var(--blanco); font-weight: 600; }
+  .fic-nota { padding: 14px 0 26px; }
+  .fic-nota > p { flex-basis: 100%; }
+  .fic-avaluo { grid-template-columns: minmax(0, 1fr); }
+  .fic-avaluo-eje { grid-area: auto; }
+  .fic-avaluo-todo { text-align: left; }
+
+  .fic-hechos { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr)); gap: 16px 12px; }
+  .fic-hechos dd { font-size: var(--t-26); }
+  .fic-acciones > li { flex-wrap: wrap; }
+  .fic-acciones > li > div { flex: 1 1 14rem; }
+  .fic-arriendo > .ancho { display: grid; }
+  .fic-arriendo .mueve-zonas li.es-habitual > span { display: block; }
+  .rent-mes .rent-input { font-size: var(--t-44); }
+  .rent-result { flex-basis: 100%; }
+  .rent-admin { justify-content: space-between; width: 100%; }
+  .fic-otras { padding-top: 48px; }
+
+  .fic-fija {
+    position: fixed; z-index: 100; inset: auto 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
+    padding: 10px 20px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linea); background: var(--blanco); color: var(--tinta);
+  }
+  .fic-fija p { flex: 1 1 8rem; }
+  .fic-fija b { display: block; font-size: var(--t-19); font-weight: 600; line-height: 1.2; }
+  .fic-fija small { display: block; color: var(--gris); font-size: var(--t-13); line-height: 1.25; }
+  .fic-fija .boton { flex: none; padding: 0 18px; }
+  .visor-paso { display: none; }
+}
+@media (max-width: 360px) {
+  .fic-fija { gap: 10px; }
+  .fic-fija .boton { padding: 0 12px; font-size: var(--t-15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fic-regla.es-silueta .fic-regla-dibujo { animation: none; }
+}

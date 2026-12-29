@@ -385,7 +385,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-cargar-mapa]');
     if (!b) return;
-    var cont = b.closest('.section') || document;
+    var cont = b.closest('.fic-mapa') || document;
     var marco = cont.querySelector('[data-mapa-src]');
     if (marco && !marco.src) marco.src = marco.getAttribute('data-mapa-src');
     var aviso = cont.querySelector('.mapa-bloqueado');

@@ -254,13 +254,15 @@
     const caro = d < 0;
     const radio = celular ? 3.4 : 5;
     const nivel = nivelDe(datos.nivel);
+    // Los nombres largos de la ficha no caben en un celular: ahí van escritos debajo.
+    const [suyoSeLlama, medioSeLlama] = (!celular && datos.nombres)
+      || ['Este inmueble', celular ? 'Precio medio' : `Precio medio de su ${nivel}`];
 
     const puntos = colocar(datos.puntos ?? [], { ancho, radio, cero, px, medio: datos.medio });
 
     // El rótulo de este inmueble va al lado de su raya que tenga sitio. Si no cabe en ninguno, sube al borde
     // y la raya empieza debajo.
-    const NOMBRE = 'Este inmueble';
-    const largo = Math.max(NOMBRE.length, `${pesos(datos.propio)} por m²`.length * 0.88) * LETRA + 14;
+    const largo = Math.max(suyoSeLlama.length, `${pesos(datos.propio)} por m²`.length * 0.88) * LETRA + 14;
     const hueco = Math.abs(cero - x);
     const cabeDerecha = caro ? x + largo <= ancho : hueco > largo;
     const cabeIzquierda = caro ? hueco > largo : x >= largo;
@@ -281,14 +283,14 @@
       + `<line class="regla-eje" x1="0" x2="${ancho}" y1="${ALTO_LINEA}" y2="${ALTO_LINEA}"/>`
       + escala(ancho, celular, px)
       + linea('regla-media', cero, 0, ALTO_LINEA + 28)
-      + rotulo('regla-rotulo', cero + (caro ? -10 : 10), caro, celular ? 'Precio medio' : `Precio medio de su ${nivel}`, datos.medio)
+      + rotulo('regla-rotulo', cero + (caro ? -10 : 10), caro, medioSeLlama, datos.medio)
       + puntos.map((p, i) => `<circle class="regla-parecido" data-i="${i}" cx="${f1(p.x)}" cy="${f1(p.y)}" r="${radio}" `
         + `style="--espera:${(0.15 + (1 - p.x / ancho) * 0.95).toFixed(2)}s"/>`).join('')
       + `<line class="regla-barrido" x1="0" x2="0" y1="0" y2="${ALTO_LINEA}" style="--ancho:${ancho}px"/>`
       + linea('regla-suya', x, suyo.techo, ALTO_LINEA)
       + cota(Math.min(x, cero), Math.max(x, cero), medida, celular)
       + `<circle class="regla-este" cx="${f1(x)}" cy="${ALTO_LINEA}" r="${celular ? 8 : 9}"/>`
-      + rotulo('regla-rotulo es-suyo', suyo.x, suyo.izquierda, NOMBRE, datos.propio)
+      + rotulo('regla-rotulo es-suyo', suyo.x, suyo.izquierda, suyoSeLlama, datos.propio)
       + '</svg>';
     return { svg, puntos, dice };
   }
