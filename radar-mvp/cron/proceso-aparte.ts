@@ -18,6 +18,13 @@ function matarGrupo(pid: number | undefined, senal: 'SIGTERM' | 'SIGKILL'): void
   try { process.kill(-pid, senal); } catch { /* ya no queda nadie */ }
 }
 
+const enMarcha = new Set<number>();
+
+/** Corta de golpe las tareas en marcha: se usa al parar el planificador. */
+export function matarEncargos(): void {
+  enMarcha.forEach((pid) => matarGrupo(pid, 'SIGKILL'));
+}
+
 export function correrEnProcesoAparte(
   archivo: string,
   args: string[],
@@ -26,6 +33,7 @@ export function correrEnProcesoAparte(
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const hijo = fork(archivo, args, { detached: true });
+    if (hijo.pid) enMarcha.add(hijo.pid);
     let respuesta: Respuesta | undefined;
     let vencido = false;
     let remate: NodeJS.Timeout | undefined;
@@ -45,7 +53,10 @@ export function correrEnProcesoAparte(
       reloj = setTimeout(cortar, graciaMs);
     });
     hijo.once('error', (e) => { pararRelojes(); reject(e); });
-    hijo.once('exit', () => matarGrupo(hijo.pid, 'SIGKILL'));
+    hijo.once('exit', () => {
+      matarGrupo(hijo.pid, 'SIGKILL');
+      if (hijo.pid) enMarcha.delete(hijo.pid);
+    });
     // `close` y no `exit`: con `exit` puede quedar sin leer lo último que mandó.
     hijo.once('close', (codigo, senal) => {
       pararRelojes();

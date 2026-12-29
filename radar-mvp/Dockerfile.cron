@@ -35,9 +35,18 @@ RUN npm ci
 # Dependencias de sistema que Chromium necesita en la imagen slim.
 RUN npx playwright install --with-deps chromium
 
-COPY . .
+# La sesión de remates y los temporales se escriben dentro de /app.
+COPY --chown=node:node . .
+RUN chown node:node /app
 
 ENV NODE_ENV=production
 ENV TZ=America/Bogota
 
-CMD ["npm", "run", "cron"]
+USER node
+
+# El planificador escribe un latido cada minuto mientras puede leer el calendario.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --retries=3 \
+  CMD node -e "const f=require('os').tmpdir()+'/radar-cron.latido';process.exit(Date.now()-require('fs').statSync(f).mtimeMs<180000?0:1)"
+
+# Node directamente y no `npm run`: npm no reparte bien SIGTERM y el cierre ordenado no correría.
+CMD ["node", "--import", "tsx", "cron/scheduler.ts"]
