@@ -1,7 +1,9 @@
 /**
- * Carga las zonas monitoreadas (radar_zonas_monitoreadas). Si la tabla aún no
- * existe (migración sin aplicar) o está vacía, cae a una zona piloto hardcodeada
- * para que el scraper sea ejecutable de inmediato.
+ * Carga las zonas monitoreadas (radar_zonas_monitoreadas).
+ *
+ * Sin repuesto: si la lista no se puede leer, no hay carga. Con unas zonas de reserva, un
+ * corte de la base al empezar dejaba una carga corta que se daba por completa, y lo que no
+ * estuviera en ellas contaba como retirado del portal.
  */
 import { supabase } from '../../../lib/supabase.js';
 import { createLogger } from '../../../lib/logger.js';
@@ -35,75 +37,12 @@ export function zonaLabel(z: RadarZona): string {
   return z.neighborhood_slug ? `${z.city}/${z.neighborhood_slug}` : z.city;
 }
 
-/**
- * Barrios piloto de Medellín (igual al seed de la migración). Fallback si la
- * tabla aún no existe. Segmento objetivo 80-380M, mid-stratum.
- */
-const base = {
-  country_code: 'CO',
-  city: 'Medellín',
-  portal: 'fincaraiz',
-  operation: 'venta',
-  property_type: 'apartamentos',
-  city_slug: 'medellin',
-  dept_slug: 'antioquia',
-  location_id: null,
-  price_min: 80_000_000,
-  price_max: 380_000_000,
-  area_min: 30,
-  area_max: 120,
-  stratum_min: 2,
-  stratum_max: 5,
-  bedrooms_min: 1,
-  max_pages: 40,
-  min_comparables: 8,
-} as const;
-
-// Barrios de Medellín (segmento low-mid ticket, scrape por barrio).
-const BARRIOS_MED: RadarZona[] = [
-  'robledo',
-  'castilla',
-  'manrique',
-  'aranjuez',
-  'buenos-aires',
-  'prado',
-].map((n) => ({ ...base, neighborhood_slug: n }));
-
-// Ciudades a nivel city-deep (cobertura total: paginación auto hasta lastPage,
-// sin filtro de segmento — el motor/dashboard filtran después).
-const CIUDADES: RadarZona[] = [
-  { city: 'Bucaramanga', city_slug: 'bucaramanga', dept_slug: 'santander' },
-  { city: 'Pereira', city_slug: 'pereira', dept_slug: 'risaralda' },
-  { city: 'Manizales', city_slug: 'manizales', dept_slug: 'caldas' },
-].map((c) => ({
-  ...base,
-  ...c,
-  neighborhood_slug: null,
-  max_pages: 0, // 0 = auto: paginar hasta lastPage (city-deep)
-  price_min: null,
-  price_max: null,
-  area_min: null,
-  area_max: null,
-  stratum_min: null,
-  stratum_max: null,
-}));
-
-const PILOTO: RadarZona[] = [...BARRIOS_MED, ...CIUDADES];
-
 export async function loadActiveZonas(
   filterSlug?: string,
   operation: 'venta' | 'arriendo' = 'venta',
 ): Promise<RadarZona[]> {
   const match = (z: RadarZona) =>
     !filterSlug || z.neighborhood_slug === filterSlug || z.city_slug === filterSlug;
-  const fallback = operation === 'venta'
-    ? PILOTO
-    : PILOTO.map((z) => ({
-      ...z,
-      operation: 'arriendo',
-      price_min: null,
-      price_max: null,
-    }));
 
   const { data, error } = await supabase
     .from('radar_zonas_monitoreadas')
@@ -112,14 +51,7 @@ export async function loadActiveZonas(
     .eq('portal', 'fincaraiz')
     .eq('operation', operation);
 
-  if (error) {
-    log.warn(`No se pudo leer radar_zonas_monitoreadas (${error.message}). Uso barrios piloto.`);
-    return fallback.filter(match);
-  }
-  if (!data || data.length === 0) {
-    log.warn(`radar_zonas_monitoreadas sin zonas de ${operation}. Uso piloto hardcodeado.`);
-    return fallback.filter(match);
-  }
+  if (error) throw new Error(`No se pudieron leer las zonas de ${operation}: ${error.message}`);
 
   const zonas = (data as RadarZona[]).filter(match);
   return operation === 'arriendo' ? await soloDondeSeVende(zonas) : zonas;

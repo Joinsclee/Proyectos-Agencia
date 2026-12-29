@@ -16,6 +16,8 @@ import type { ScrapingRunResult } from '../lib/types.js';
 let llamadas: Array<{ funcion: string; datos: Record<string, unknown> }> = [];
 /** Lo que queda por limpiar en la base; cada llamada borra una tanda. */
 let porLimpiar = 0;
+/** La base borra lo que le da tiempo, que puede ser menos de lo que se le pide. */
+const loQueCabeEnUnaVez = 700;
 let limpiezaRota = false;
 let bajasRotas = false;
 
@@ -33,7 +35,7 @@ const base = createServer(async (req, res) => {
   res.writeHead(falla ? 500 : 200, { 'Content-Type': 'application/json' });
   if (falla) { res.end(JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' })); return; }
   if (funcion !== 'purgar_no_vistos') { res.end(JSON.stringify([{ incremented: 0, deactivated: 0 }])); return; }
-  const tanda = Math.min(porLimpiar, Number(datos.p_max));
+  const tanda = Math.min(porLimpiar, loQueCabeEnUnaVez);
   porLimpiar -= tanda;
   res.end(JSON.stringify(tanda));
 });
@@ -109,4 +111,33 @@ test('si la limpieza falla, se ve en el resumen y no solo en el registro', async
   const resumen = await runAll([banco('aval', 199, 191)]);
 
   assert.deepEqual(resumen.map((r) => [r.portal, r.status]), [['aval', 'ok'], ['limpieza', 'error']]);
+});
+
+test('los bancos se cargan a la vez, y la limpieza espera a todos', async () => {
+  let enMarcha = 0;
+  let maximo = 0;
+  const lento = (nombre: string, ms: number) => ({
+    ...banco(nombre, 30, 30),
+    run: async () => {
+      enMarcha += 1;
+      maximo = Math.max(maximo, enMarcha);
+      await new Promise((listo) => { setTimeout(listo, ms); });
+      enMarcha -= 1;
+      return banco(nombre, 30, 30).run();
+    },
+  });
+
+  const resumen = await runAll([lento('davivienda', 40), lento('bbva', 10), lento('aval', 20)]);
+
+  assert.equal(maximo, 3);
+  assert.deepEqual(resumen.map((r) => r.portal), ['davivienda', 'bbva', 'aval', 'limpieza'], 'el resumen, en el orden de siempre');
+  assert.equal(llamadas.at(-1)?.funcion, 'purgar_no_vistos');
+});
+
+test('que un banco se caiga no se lleva a los demás', async () => {
+  const caido = { name: 'bbva', run: async () => { throw new Error('HTTP 503'); } };
+
+  const resumen = await runAll([caido, banco('aval', 199, 191)]);
+
+  assert.deepEqual(resumen.map((r) => [r.portal, r.status]), [['bbva', 'error'], ['aval', 'ok'], ['limpieza', 'ok']]);
 });

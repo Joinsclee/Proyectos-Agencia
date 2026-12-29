@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 // Import normal, NO dinámico: con `createRequire` por un lado y `await import`
 // por otro se cargaban dos instancias del módulo y el relleno no se veía.
@@ -6,6 +7,7 @@ import { env } from './env.js';
 import { fetchConLimite } from './fetch-con-limite.js';
 import { createLogger } from './logger.js';
 import {
+  BANK_SOURCES,
   InmuebleSchema,
   RentalListingSchema,
   isReasonableInmueble,
@@ -99,6 +101,69 @@ function recortarGaleria(features: Record<string, unknown> | null | undefined): 
   return { ...features, images, image_count: images.length };
 }
 
+/** Lo que se le pone a una fila por haberla visto, haya cambiado o no. */
+interface Visto { last_seen_at: string; times_missed: 0; is_active: true; deactivated_at?: null }
+interface FilaDeAviso { country_code: string; source: string; source_id: string }
+
+/** El precio en dólares se mueve cada día con el cambio, sin que el aviso haya cambiado. */
+const huellaDe = (fila: object): string => createHash('sha256')
+  .update(JSON.stringify(fila, (clave, valor) => (clave === 'price_usd' ? undefined : valor)))
+  .digest('base64url').slice(0, 16);
+
+/** Las huellas que ya están en la base. Sin ellas no se sabe qué cambió, y se guarda todo. */
+async function huellasGuardadas(tabla: string, filas: FilaDeAviso[]): Promise<Map<string, string | null>> {
+  const { data, error } = await supabase.from(tabla).select('source_id, huella')
+    .eq('country_code', filas[0]!.country_code).eq('source', filas[0]!.source)
+    .in('source_id', filas.map((f) => f.source_id));
+  if (error) log.warn(`Sin huellas de ${tabla} (${error.message}): se guarda el grupo entero`);
+  return new Map((data ?? []).map((f) => [f.source_id as string, f.huella as string | null]));
+}
+
+/**
+ * Guarda entero lo nuevo y lo que cambió; de lo demás solo apunta que sigue publicado.
+ *
+ * Reescribir una fila obliga a tocar todos los índices de la tabla, y de una semana a otra
+ * nueve de cada diez avisos del portal llegan iguales. La `huella` resume lo que trajo el
+ * lector. Quien corrija a mano una fila tiene que borrársela: si no, el lector la verá igual
+ * que antes y no la volverá a escribir.
+ *
+ * Los bancos se guardan siempre enteros: son pocos, y el motor y la ubicación escriben
+ * dentro de sus `features`.
+ *
+ * `filas` son de una misma fuente, sin repetidos. Devuelve cuántas se tocaron.
+ */
+async function guardarLoQueCambio(
+  tabla: 'inmuebles' | 'rental_listings',
+  filas: FilaDeAviso[],
+  visto: Visto,
+): Promise<{ tocadas: number; error?: string }> {
+  const conHuella = !(BANK_SOURCES as readonly string[]).includes(filas[0]!.source);
+  const nuevas = filas.map((fila) => ({ ...fila, ...(conHuella ? { huella: huellaDe(fila) } : {}) }));
+  const antes = conHuella ? await huellasGuardadas(tabla, filas) : new Map<string, string | null>();
+  const esIgual = (f: { source_id: string; huella?: string }) => f.huella !== undefined && antes.get(f.source_id) === f.huella;
+
+  const cambiadas = nuevas.filter((f) => !esIgual(f));
+  const iguales = nuevas.filter(esIgual).map((f) => f.source_id);
+  let tocadas = 0;
+
+  if (cambiadas.length > 0) {
+    // Supabase v2: upsert con onConflict por la constraint compuesta.
+    const { data, error } = await supabase.from(tabla)
+      .upsert(cambiadas.map((f) => ({ ...f, ...visto })), { onConflict: 'country_code,source,source_id', ignoreDuplicates: false })
+      .select('source_id');
+    if (error) return { tocadas, error: error.message };
+    tocadas += data.length;
+  }
+  if (iguales.length > 0) {
+    const { count, error } = await supabase.from(tabla).update(visto, { count: 'exact' })
+      .eq('country_code', filas[0]!.country_code).eq('source', filas[0]!.source).in('source_id', iguales);
+    if (error) return { tocadas, error: error.message };
+    tocadas += count ?? 0;
+  }
+  log.info(`${tabla}: ${cambiadas.length} guardados enteros, ${iguales.length} sin cambios`);
+  return { tocadas };
+}
+
 /**
  * Upsert idempotente de inmuebles. Valida con zod antes de mandar a Supabase.
  *
@@ -160,41 +225,27 @@ export async function upsertInmuebles(items: unknown[]): Promise<{
   // times_missed. Si el inmueble había sido marcado como inactivo, vuelve activo
   // (cuando el portal lo "revive" — caso real con remates declarados desiertos
   // que reaparecen con nueva fecha, o inmuebles bancarios que vuelven a salir).
-  const nowISO = new Date().toISOString();
   const enriched = dedupedItems.map((it) => ({
     ...it,
     features: recortarGaleria(it.features as Record<string, unknown> | null | undefined),
-    last_seen_at: nowISO,
-    times_missed: 0,
-    is_active: true,
   }));
-
-  // Supabase v2: upsert con onConflict por la constraint compuesta.
-  const { data, error, count } = await supabase
-    .from('inmuebles')
-    .upsert(enriched, {
-      onConflict: 'country_code,source,source_id',
-      ignoreDuplicates: false,
-      count: 'exact',
-    })
-    .select('id, source, source_id');
+  const { tocadas, error } = await guardarLoQueCambio('inmuebles', enriched, {
+    last_seen_at: new Date().toISOString(), times_missed: 0, is_active: true,
+  });
 
   if (error) {
-    log.error('Upsert falló', error);
+    log.error(`Upsert falló: ${error}`);
     return {
       inserted: 0,
       updated: 0,
       invalid: errors.length,
-      errors: [...errors, { index: -1, message: error.message }],
+      errors: [...errors, { index: -1, message: error }],
     };
   }
 
   // Supabase no distingue insert vs update en el response; reportamos total tocado.
-  const touched = data?.length ?? count ?? 0;
-  log.info(`Upsert OK: ${touched} filas tocadas, ${errors.length} inválidas`);
-
   return {
-    inserted: touched,
+    inserted: tocadas,
     updated: 0, // No diferenciable sin query adicional; agrupado en `inserted`.
     invalid: errors.length,
     errors,
@@ -260,15 +311,7 @@ export async function upsertRentalListings(items: unknown[]): Promise<{
   for (const item of reasonable) {
     deduped.set(`${item.country_code}|${item.source}|${item.source_id}`, item);
   }
-  const nowISO = new Date().toISOString();
-  const enriched = [...deduped.values()].map((item) => ({
-    ...item,
-    features: soloLoQueUsaElArriendo(item.features),
-    last_seen_at: nowISO,
-    times_missed: 0,
-    is_active: true,
-    deactivated_at: null,
-  }));
+  const enriched = [...deduped.values()].map((item) => ({ ...item, features: soloLoQueUsaElArriendo(item.features) }));
 
   if (enriched.length === 0) {
     return { inserted: 0, updated: 0, invalid: errors.length + outliersDropped, errors };
@@ -277,29 +320,22 @@ export async function upsertRentalListings(items: unknown[]): Promise<{
     log.warn(`Arriendos: descartados ${outliersDropped} cánones/áreas fuera de rango`);
   }
 
-  const { data, error, count } = await supabase
-    .from('rental_listings')
-    .upsert(enriched, {
-      onConflict: 'country_code,source,source_id',
-      ignoreDuplicates: false,
-      count: 'exact',
-    })
-    .select('id, source, source_id');
+  const { tocadas, error } = await guardarLoQueCambio('rental_listings', enriched, {
+    last_seen_at: new Date().toISOString(), times_missed: 0, is_active: true, deactivated_at: null,
+  });
 
   if (error) {
-    log.error('Upsert de arriendos falló', error);
+    log.error(`Upsert de arriendos falló: ${error}`);
     return {
       inserted: 0,
       updated: 0,
       invalid: errors.length + outliersDropped,
-      errors: [...errors, { index: -1, message: error.message }],
+      errors: [...errors, { index: -1, message: error }],
     };
   }
 
-  const touched = data?.length ?? count ?? 0;
-  log.info(`Upsert arriendos OK: ${touched} filas tocadas`);
   return {
-    inserted: touched,
+    inserted: tocadas,
     updated: 0,
     invalid: errors.length + outliersDropped,
     errors,
@@ -364,28 +400,22 @@ export async function markStaleRentalListings(
 }
 
 /**
- * Fichas que borra cada llamada. Borrar una arrastra sus fotos y su historial, y la base
- * corta cualquier orden del servidor a los 30 s: la limpieza anterior lo intentaba todo
- * de una vez y no llegó a borrar nada.
- */
-const TANDA_DE_LIMPIEZA = 1_000;
-
-/**
  * Borra las fichas y los arriendos que su fuente lleva `dias` sin enseñar. Devuelve cuántos.
  *
  * Hace falta porque desactivar no libera espacio: la base pasó de 402 MB a 1.033 en un
  * mes y Supabase puso el proyecto en solo lectura. Qué se puede borrar y qué no lo decide
- * la función de la base (`20261227000002_limpieza_por_fuente.sql`). Lanza si algo falla,
+ * la función de la base (`20261229000001_carga_rapida.sql`). Lanza si algo falla,
  * para que quede a la vista y no en un registro que nadie mira.
  */
 export async function purgarNoVistos(dias: number): Promise<number> {
   let borrados = 0;
   for (;;) {
-    const { data, error } = await supabase.rpc('purgar_no_vistos', { p_days: dias, p_max: TANDA_DE_LIMPIEZA });
+    // Cada llamada borra lo que le da tiempo, así que solo el cero quiere decir que acabó.
+    const { data, error } = await supabase.rpc('purgar_no_vistos', { p_days: dias });
     if (error) throw new Error(`limpieza parada tras borrar ${borrados}: ${error.message}`);
     const tanda = Number(data) || 0;
+    if (tanda === 0) return borrados;
     borrados += tanda;
-    if (tanda < TANDA_DE_LIMPIEZA) return borrados;
   }
 }
 

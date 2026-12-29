@@ -66,8 +66,8 @@ y los porcentajes de gastos. Si la base ya tiene fichas, se niega.
 **Sale bien si** termina con:
 
 ```
-  Ciudades en venta: 152 (6 de nivel 1)
-  Ciudades en arriendo: 143
+  Ciudades en venta: 138 (6 de nivel 1)
+  Ciudades en arriendo: 138
   Trabajos: alertas apagado, bancos encendido, fincaraiz encendido, motor encendido, remates encendido
   Tablas o vistas abiertas a la clave pública: 0
 ```

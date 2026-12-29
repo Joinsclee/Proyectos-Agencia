@@ -46,10 +46,10 @@ test('la ciudad se guarda escrita como en los inmuebles', () => {
   assert.equal(AccountSyncSchema.parse({ alert: deLaPagina }).alert?.city, 'itagui');
 });
 
-test('una ciudad que solo existe mal escrita en los inmuebles se guarda igual de mal', () => {
-  // «currumani» y «villa nueva» están así en la base. La consulta del correo compara
-  // letra por letra: corregirlas aquí sería dejar la alerta sin inmuebles.
-  assert.equal(RadarAlertInputSchema.parse(pedida('currumani')).city, 'currumani');
+test('una ciudad mal escrita se guarda con el nombre que llevan los inmuebles', () => {
+  // La consulta del correo compara letra por letra: la alerta y los avisos pasan por la misma regla.
+  assert.equal(RadarAlertInputSchema.parse(pedida('currumani')).city, 'curumani');
+  // «villa nueva» no está entre las corregidas, y así siguen los inmuebles.
   assert.equal(RadarAlertInputSchema.parse(pedida('villa nueva')).city, 'villa nueva');
 });
 

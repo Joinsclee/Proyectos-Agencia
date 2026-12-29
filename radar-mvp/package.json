@@ -23,7 +23,7 @@
     "engine": "tsx engine/run.ts",
     "test:portals": "tsx scripts/test-all-portals.ts",
     "typecheck": "tsc --noEmit",
-    "test": "DOTENV_CONFIG_PATH=/dev/null SUPABASE_URL=https://ci-placeholder.supabase.co SUPABASE_SERVICE_ROLE_KEY=ci-placeholder-service-role-key-000000 node --import tsx --test engine/*.test.ts lib/*.test.ts server/*.test.ts server/demo/*.test.ts cron/*.test.ts scrapers/CO/aval/*.test.ts scrapers/CO/rematandobienes/*.test.ts",
+    "test": "DOTENV_CONFIG_PATH=/dev/null SUPABASE_URL=https://ci-placeholder.supabase.co SUPABASE_SERVICE_ROLE_KEY=ci-placeholder-service-role-key-000000 node --import tsx --test engine/*.test.ts lib/*.test.ts server/*.test.ts server/demo/*.test.ts cron/*.test.ts scrapers/CO/aval/*.test.ts scrapers/CO/fincaraiz/*.test.ts scrapers/CO/rematandobienes/*.test.ts",
     "test:e2e": "node --import tsx --test --test-concurrency=1 e2e/*.test.ts",
     "test:all": "npm test && npm run test:e2e",
     "scrape:fincaraiz": "tsx scrapers/CO/fincaraiz/index.ts",
