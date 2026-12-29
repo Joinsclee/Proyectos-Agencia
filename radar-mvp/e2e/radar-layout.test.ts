@@ -396,7 +396,7 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
 
   for (const ruta of ['/planes', '/?tab=bancos', '/?tab=remates', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
-    await page.locator(ruta === '/' ? '#home article.card .card-open' : ruta === '/planes' ? '.plan-card' : '#grid article.card').first().waitFor();
+    await page.locator(ruta === '/' ? '#home article.card .card-open' : ruta === '/planes' ? '.plan-card' : '#grid article.card, #empty:not([hidden])').first().waitFor(); // puede no haber remates
     await page.evaluate(() => document.fonts.ready); // la letra de reserva es más ancha
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);
@@ -565,7 +565,9 @@ test('la ficha pone el mapa sin pedir permiso, y el enlace al aviso va al final'
   assert.equal(await aviso.count(), 1);
   const alto = async (selector: string) => (await page.locator(`#modal ${selector}`).first().boundingBox())!.y;
   const salida = (await aviso.boundingBox())!.y;
-  for (const antes of ['.fic-lee', '[data-mapa]', '.fic-costos', '.fic-arriendo']) {
+  // No todas las fichas de verdad tienen con qué calcular el arriendo.
+  const conArriendo = await page.locator('#modal .fic-arriendo').count() > 0;
+  for (const antes of ['.fic-lee', '[data-mapa]', '.fic-costos', ...(conArriendo ? ['.fic-arriendo'] : [])]) {
     assert.ok(await alto(antes) < salida, `${antes} va antes del enlace al aviso`);
   }
   await context.close();
