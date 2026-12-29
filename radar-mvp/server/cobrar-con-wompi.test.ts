@@ -47,6 +47,8 @@ const base = createServer(async (req, res) => {
   if (url.pathname === '/rest/v1/rpc/apply_wompi_payment_event') {
     const pago = pagos.find(({ reference }) => reference === cuerpo.p_reference);
     if (!pago) return contestar({ message: 'Referencia de pago desconocida' }, 400);
+    // Lo cobrado no cambia por lo que diga otra transacción, como en la base de verdad.
+    if (pago.status === 'APPROVED' && pago.transaction_id !== cuerpo.p_transaction_id) return contestar([{ ...pago, applied: false }]);
     Object.assign(pago, {
       status: cuerpo.p_status, transaction_id: cuerpo.p_transaction_id, momento: cuerpo.p_event_timestamp,
       ...(cuerpo.p_status === 'APPROVED' ? { valid_until: dura[pago.reference] } : {}),
@@ -78,6 +80,7 @@ Object.assign(process.env, {
 });
 const { createWompiCheckout, estadoDelCobro, getWompiPayment, processWompiEvent } = await import('./payments.js');
 const { getAccount } = await import('./account.js');
+const { env } = await import('../lib/env.js');
 
 const pagar = async (dias = 30) => {
   const pedido = await createWompiCheckout({ id: ANA, email: 'ana@ejemplo.test' });
@@ -87,10 +90,10 @@ const pagar = async (dias = 30) => {
   return { reference, checkout: pedido.checkout };
 };
 /** El aviso de Wompi, firmado como lo firma Wompi y con la hora en segundos. */
-const avisa = (reference: string, status: string) => {
-  const transaction = { id: `tx-${reference}`, status, amount_in_cents: 4_990_000, currency: 'COP', reference, payment_method_type: 'PSE' };
+const avisa = (reference: string, status: string, { secreto = SECRETO, id = `tx-${reference}` } = {}) => {
+  const transaction = { id, status, amount_in_cents: 4_990_000, currency: 'COP', reference, payment_method_type: 'PSE' };
   const timestamp = Math.floor(Date.now() / 1000);
-  const checksum = createHash('sha256').update(`${transaction.id}${status}4990000${timestamp}${SECRETO}`).digest('hex');
+  const checksum = createHash('sha256').update(`${transaction.id}${status}4990000${timestamp}${secreto}`).digest('hex');
   return processWompiEvent({
     event: 'transaction.updated', data: { transaction }, environment: 'prod', timestamp, sent_at: new Date().toISOString(),
     signature: { checksum, properties: ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'] },
@@ -200,6 +203,39 @@ test('un aviso repetido no deshace lo que un administrador decidió después', a
   permisos.subscription_valid_until = undefined;
   await avisa((await pagar(60)).reference, 'APPROVED');
   assert.equal((await getAccount(ANA)).plan, 'pro', 'si vuelve a pagar, vuelve a tenerlo');
+});
+
+test('con llaves de prueba solo paga un administrador, y lo que pagó deja de valer al cobrar de verdad', async () => {
+  const reales = { WOMPI_PUBLIC_KEY: env.WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET: env.WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET: env.WOMPI_EVENTS_SECRET };
+  Object.assign(env, { WOMPI_PUBLIC_KEY: 'pub_test_x', WOMPI_INTEGRITY_SECRET: 'test_integrity_x', WOMPI_EVENTS_SECRET: 'test_events_x' });
+  try {
+    const cualquiera = await createWompiCheckout({ id: ANA });
+    assert.deepEqual([cualquiera.ok, !cualquiera.ok && cualquiera.status, pagos.length], [false, 503, 0]);
+    permisos = { role: 'admin' };
+    await pagar();
+    permisos = { role: 'admin', plan: 'pro', subscription_status: 'active', subscription_source: 'wompi_sandbox', subscription_valid_until: enDias(400) };
+    assert.equal((await getAccount(ANA)).plan, 'pro');
+  } finally { Object.assign(env, reales); }
+
+  assert.deepEqual([(await getAccount(ANA)).plan, (await getAccount(ANA)).subscriptionStatus], ['free', 'past_due']);
+  await pagar();
+});
+
+test('lo que sale mal con un aviso queda en los registros', async (t) => {
+  const registro = t.mock.method(console, 'error', () => {});
+  const dicho = () => registro.mock.calls.map(({ arguments: [linea] }) => String(linea)).join('\n');
+
+  const { reference } = await pagar();
+  assert.equal((await avisa(reference, 'APPROVED', { secreto: 'prod_events_mal_copiado' })).status, 401);
+  assert.match(dicho(), /Firma del evento inválida/);
+
+  await avisa(reference, 'APPROVED');
+  const segundo = await avisa(reference, 'APPROVED', { id: 'tx-otra' });
+  assert.equal(segundo.status, 200);
+  assert.match(dicho(), new RegExp(`${reference}: hay que devolver la transacción tx-otra`));
+
+  assert.equal((await avisa(`RADAR-${'Z'.repeat(24)}`, 'APPROVED')).status, 500);
+  assert.match(dicho(), /Referencia de pago desconocida/);
 });
 
 test('no se dice que Radar Pro está activo si la cuenta no se pudo cambiar, y al volver a mirar se arregla', async () => {

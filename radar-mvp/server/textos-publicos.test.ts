@@ -186,10 +186,13 @@ test('planes: durante la cortesía dice cuánto cuesta hoy y cuánto costará, s
 });
 
 test('planes: fuera de la cortesía, el precio y una etiqueta que se entiende', async () => {
-  for (const [config, etiqueta] of [
-    [{ paymentReady: true, paymentSandbox: true }, 'Pago de prueba'], [{ paymentReady: true, paymentSandbox: false }, ''], [{}, 'Próximamente'],
+  const dePrueba = { paymentReady: true, paymentSandbox: true };
+  for (const [config, etiqueta, role] of [
+    [dePrueba, 'Pago de prueba', 'admin'], [dePrueba, 'Próximamente', 'user'], [dePrueba, 'Próximamente', undefined],
+    [{ paymentReady: true, paymentSandbox: false }, '', undefined], [{}, 'Próximamente', undefined],
   ] as const) {
-    const pro = tarjetaPro((await abrirPlanes(config)).el('plans').innerHTML);
+    const cuenta = role && { plan: 'free', subscriptionStatus: 'none', role };
+    const pro = tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML);
     assert.equal(textoDe(/<span class="plan-badge">[\s\S]*?<\/span>/.exec(pro)?.[0] ?? ''), etiqueta);
     assert.match(textoDe(pro), /\$49\.900 COP \/ 30 días/);
   }

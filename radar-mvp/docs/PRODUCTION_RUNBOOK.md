@@ -211,7 +211,8 @@ decir que todas las cuentas ya estaban migradas.
 Para encender el cobro con Wompi, primero con llaves de prueba y después con las reales:
 
 1. Aplicar `supabase/migrations/20261228000001_cobrar_con_wompi.sql`. Sin ella, la base
-   rechaza los pagos reales y renovar antes de tiempo pierde los días que quedaban.
+   rechaza los pagos reales y renovar antes de tiempo pierde los días que quedaban. Si dice
+   `lock timeout`, la tabla de cuentas estaba ocupada: no cambió nada, se vuelve a aplicar.
 2. En el panel de Wompi, registrar como URL de eventos
    `https://<dominio de la web>/api/payments/wompi/events`. Wompi tiene una para pruebas y
    otra para producción: hay que ponerla en las dos.
@@ -219,8 +220,35 @@ Para encender el cobro con Wompi, primero con llaves de prueba y después con la
    `WOMPI_INTEGRITY_SECRET` y `WOMPI_EVENTS_SECRET`. Mezcladas, la web no arranca.
 4. Mantener fuera de `radar-cron` las llaves de pago: ese servicio no las usa.
 5. Poner `RADAR_DEMO_PLAN=0`. Mientras valga `1`, Radar Pro se regala y no se cobra.
-6. Con las llaves de prueba, pagar una vez con la tarjeta de prueba de Wompi y comprobar que
-   la cuenta queda en Radar Pro. Con las reales, repetirlo con un pago de verdad y anularlo.
+6. Con las llaves de prueba, entrar con una cuenta de administrador que no tenga Radar Pro, pagar
+   una vez con la tarjeta de prueba de Wompi y comprobar que queda en Radar Pro. A los demás no
+   se les ofrece pagar, porque esa tarjeta es pública. Al poner las llaves reales, lo pagado de
+   prueba deja de valer: repetirlo con un pago de verdad y anularlo.
+
+Con el cobro encendido:
+
+- **Pagos que no llegan.** Si `WOMPI_EVENTS_SECRET` está mal copiado se cobra, pero nadie queda en
+  Radar Pro. En los registros de `radar` sale `aviso de Wompi rechazado`. Esta consulta enseña los
+  pagos que llevan más de una hora sin respuesta; muchos son gente que no terminó, así que se
+  comparan con el panel de Wompi:
+
+  ```sql
+  select reference, created_at from public.radar_payments
+   where status = 'PENDING' and created_at < now() - interval '1 hour' order by created_at desc limit 20;
+  ```
+
+- **Cobros repetidos.** Si alguien paga dos veces la misma referencia, en los registros sale
+  `se cobró dos veces` con la transacción que hay que devolver.
+- **Devoluciones hechas fuera de Wompi,** por ejemplo por transferencia. Además de quitar el plan
+  en el panel, hay que anular el pago. Si no, sus días se suman al siguiente:
+
+  ```sql
+  select status, valid_until from public.radar_payments where reference = 'RADAR-…';
+  select r.* from public.radar_payments p, public.apply_wompi_payment_event(
+    p.reference, p.transaction_id, 'VOIDED', null, p.amount_in_cents, p.currency::text,
+    (extract(epoch from now()) * 1000)::bigint, md5(p.reference) || md5('devuelto a mano'), 30) r
+   where p.reference = 'RADAR-…';
+  ```
 
 ## 4. Verificación posterior
 

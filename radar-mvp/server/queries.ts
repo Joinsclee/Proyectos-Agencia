@@ -1905,17 +1905,23 @@ async function catalogoDeCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
   return compartir(leyendoCiudades, fuente, () => leerCiudades(fuente));
 }
 
+/** Bastante menos que los filtros enteros, para que quede tiempo de leer la muestra. */
+const PLAZO_BASE_ENTERA_MS = 4_000;
+
 /**
- * Una consulta que da la base entera. `null` si esa base aún no tiene la función: la migración
- * se aplica aparte de publicar la web, y mientras tanto se sigue con la muestra.
+ * Una consulta que da la base entera. `null` si no la da: esa base aún no tiene la función (la
+ * migración se aplica aparte de publicar la web), tarda o falla. Entonces se sigue con la muestra,
+ * que es incompleta pero deja elegir.
  */
 async function deLaBaseEntera<T>(funcion: string, parametros: object, forma: z.ZodType<T>): Promise<T | null> {
   const { data, error } = await supabase
     .rpc(funcion, { ...parametros, p_precio_max: MAX_DISPLAY_PRICE, p_descuento_max: MAX_OPP_DISCOUNT })
-    .abortSignal(corteTras(PLAZO_FILTROS_MS, 'La base de datos'));
+    .abortSignal(corteTras(PLAZO_BASE_ENTERA_MS, 'La base de datos'));
   if (error?.code === 'PGRST202') return null;
-  if (error) throw new Error(`${funcion}: ${error.message}`);
-  return forma.parse(data);
+  const leido = error ? null : forma.safeParse(data);
+  if (leido?.success) return leido.data;
+  log.error(`${funcion}: ${error?.message ?? 'contestó con otra forma'}. Los filtros salen de una muestra`);
+  return null;
 }
 
 const Nombres = z.array(z.string());

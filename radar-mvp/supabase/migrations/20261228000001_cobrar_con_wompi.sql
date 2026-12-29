@@ -9,6 +9,12 @@
 -- Una referencia puede llevar varios intentos: si el primero no pasa y el segundo sí, el que
 -- vale es el que se cobró. Y borrar una cuenta ya no borra sus pagos: quedan sin nombre, que
 -- hacen falta para la contabilidad y para las devoluciones.
+--
+-- Cambiar la llave de `user_id` bloquea un momento la tabla de cuentas, y con ella los inicios de
+-- sesión. Si está ocupada se rinde a los 3 segundos y no cambia nada: se vuelve a aplicar.
+
+begin;
+set local lock_timeout = '3s';
 
 alter table public.radar_payments add column if not exists access_days integer;
 
@@ -98,14 +104,20 @@ begin
     raise exception 'Transacción ya asociada a otra referencia';
   end if;
 
-  -- Ya cobrado, solo cuenta lo que diga la transacción que se cobró.
+  -- Ya cobrado, solo cuenta lo que diga después la transacción que se cobró. Sin cobrar, una
+  -- aprobación vale aunque llegue tarde: hay dinero de por medio y Wompi no la repite si se le contesta bien.
   if v_payment.last_event_checksum is distinct from p_checksum
-     and p_event_timestamp >= coalesce(v_payment.event_timestamp, 0)
-     and (v_payment.status not in ('APPROVED', 'VOIDED')
-          or coalesce(v_payment.transaction_id, p_transaction_id) = p_transaction_id) then
+     and (case
+            when v_payment.paid_at is not null then
+              v_payment.transaction_id = p_transaction_id
+              and p_event_timestamp >= coalesce(v_payment.event_timestamp, 0)
+            when v_payment.status = 'VOIDED' and v_payment.transaction_id = p_transaction_id then false
+            when p_status = 'APPROVED' then true
+            else v_payment.status <> 'VOIDED' and p_event_timestamp >= coalesce(v_payment.event_timestamp, 0)
+          end) then
     v_event_at := to_timestamp(p_event_timestamp::numeric / 1000);
     v_next_status := case
-      when v_payment.status = 'VOIDED' then 'VOIDED'
+      when v_payment.status = 'VOIDED' and v_payment.paid_at is not null then 'VOIDED'
       when v_payment.status = 'APPROVED' and p_status <> 'VOIDED' then 'APPROVED'
       else p_status
     end;
@@ -114,7 +126,7 @@ begin
        set status = v_next_status,
            transaction_id = p_transaction_id,
            payment_method_type = coalesce(p_payment_method_type, rp.payment_method_type),
-           event_timestamp = p_event_timestamp,
+           event_timestamp = greatest(coalesce(rp.event_timestamp, 0), p_event_timestamp),
            last_event_checksum = p_checksum,
            updated_at = now(),
            paid_at = case when v_next_status = 'APPROVED' then coalesce(rp.paid_at, v_event_at) else rp.paid_at end,
@@ -158,3 +170,5 @@ grant execute on function public.apply_wompi_payment_event(
 
 comment on table public.radar_payments is
   'Intentos y conciliación de pagos Radar Pro en Wompi, de prueba y reales; acceso exclusivo del backend.';
+
+commit;

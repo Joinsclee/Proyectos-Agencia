@@ -109,6 +109,14 @@ function fail(mensajeCrudo) {
   if (mensajeCrudo) console.error('auth/callback:', limpiar(mensajeCrudo));
 }
 
+/** El correo de la cuenta de un enlace, leído del propio enlace. */
+function correoDelEnlace(token) {
+  try {
+    const datos = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(datos)).email || '';
+  } catch { return ''; }
+}
+
 /**
  * Pide la contraseña nueva antes de dejar entrar.
  *
@@ -122,7 +130,11 @@ function fail(mensajeCrudo) {
 function pedirContrasenaNueva(tokenRecuperacion) {
   document.getElementById('spinner').style.display = 'none';
   document.getElementById('title').textContent = 'Elige tu contraseña nueva';
-  document.getElementById('msg').textContent = 'Con esta contraseña entrarás a partir de ahora.';
+  // De quién es la cuenta, a la vista: el enlace pudo mandarlo otra persona.
+  const correo = correoDelEnlace(tokenRecuperacion);
+  document.getElementById('msg').textContent = correo
+    ? `Es la de la cuenta ${correo}. Con ella entrarás a partir de ahora.`
+    : 'Con esta contraseña entrarás a partir de ahora.';
   const form = document.getElementById('form-nueva');
   const aviso = document.getElementById('aviso-nueva');
   const boton = document.getElementById('guardar-nueva');

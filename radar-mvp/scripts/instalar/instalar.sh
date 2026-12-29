@@ -25,10 +25,23 @@ aplicar() {
 }
 
 consultar "select 1" >/dev/null || { echo "No se pudo conectar con la base."; exit 1; }
-if [ "$(consultar "select to_regclass('public.inmuebles') is not null")" = t ] \
-  && [ "$(consultar "select exists (select 1 from public.inmuebles)")" = t ]; then
-  echo "Esta base ya tiene fichas: instalar encima desharía su configuración. No se toca nada."
-  exit 1
+# Cada respuesta va a una variable: dentro de un «if», una consulta que falla pasaría por un «no».
+hay_radar=$(consultar "select to_regclass('public.inmuebles') is not null")
+if [ "$hay_radar" = t ]; then
+  hay_fichas=$(consultar "select exists (select 1 from public.inmuebles)")
+  if [ "$hay_fichas" = t ]; then
+    echo "Esta base ya tiene fichas: instalar encima desharía su configuración. No se toca nada."
+    exit 1
+  fi
+else
+  # Lo primero que se hace es cerrar «public» entero, y eso rompería lo que ya viviera ahí.
+  ajenas=$(consultar "select coalesce(string_agg(c.relname, ', ' order by c.relname), '') from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')")
+  if [ -n "$ajenas" ]; then
+    echo "Este proyecto de Supabase ya lo usa otra aplicación ($ajenas). El Radar necesita uno para él solo. No se toca nada."
+    exit 1
+  fi
 fi
 
 # El cierre va primero: en Supabase una tabla nueva nace abierta a la clave pública.

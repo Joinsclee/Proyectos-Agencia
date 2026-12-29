@@ -44,6 +44,18 @@ describe('pagos', { skip: posible ? false : 'sin Postgres en este equipo' }, () 
     assert.throws(() => crear('B', ANA, 'otro'), /radar_payments_environment_check/);
   });
 
+  test('si la tabla de cuentas está ocupada, se rinde pronto y no deja nada a medias', async () => {
+    const ocupada = base.aLaVez(`begin; lock table auth.users in access exclusive mode; select pg_sleep(6); rollback;`, 'supabase_admin');
+    await new Promise((seguir) => { setTimeout(seguir, 1_000); });
+    base.sql('alter table public.radar_payments drop column access_days cascade;');
+
+    assert.throws(() => base.aplicar(COBRAR), /lock timeout/);
+
+    assert.equal(base.sql(`select count(*) from information_schema.columns where table_name = 'radar_payments' and column_name = 'access_days';`), '0');
+    await ocupada;
+    base.aplicar(COBRAR);
+  });
+
   describe('cuánto dura', () => {
     beforeEach(() => { base.sql('delete from public.radar_payments;'); });
 
@@ -116,6 +128,32 @@ describe('pagos', { skip: posible ? false : 'sin Postgres en este equipo' }, () 
 
       avisar('A', 'VOIDED', dia(3), undefined, 'intento-1');
       assert.equal(cobrado(), 'APPROVED intento-2', 'anular el que no se cobró no quita lo pagado');
+    });
+
+    test('si el aviso del que se cobró llega después de otro más reciente, no se pierde', () => {
+      crear('A');
+      avisar('A', 'DECLINED', dia(5), undefined, 'intento-2');
+      assert.equal(avisar('A', 'APPROVED', dia(4), undefined, 'intento-1'), 't');
+      assert.equal(hasta('A'), '2027-02-03');
+
+      crear('B');
+      avisar('B', 'VOIDED', dia(5), undefined, 'b-2');
+      assert.equal(avisar('B', 'APPROVED', dia(4), undefined, 'b-1'), 't', 'anular uno que nunca se cobró no cierra la referencia');
+    });
+
+    test('un pago anulado no vuelve, llegue lo que llegue después', () => {
+      const estado = (letra: string) => base.sql(`select status from public.radar_payments where reference = '${referencia(letra)}';`);
+      crear('A');
+      avisar('A', 'APPROVED', dia(1));
+      avisar('A', 'VOIDED', dia(3));
+      assert.equal(avisar('A', 'APPROVED', dia(2), undefined, 'otro-intento'), 'f');
+      avisar('A', 'APPROVED', dia(4));
+      assert.equal(estado('A'), 'VOIDED');
+
+      crear('B');
+      avisar('B', 'VOIDED', dia(3));
+      assert.equal(avisar('B', 'APPROVED', dia(2)), 'f', 'la aprobación de lo mismo que se anuló, que llega tarde');
+      assert.equal(estado('B'), 'VOIDED');
     });
 
     test('borrar la cuenta no borra lo que se cobró', () => {

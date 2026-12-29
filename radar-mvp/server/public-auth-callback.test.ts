@@ -13,7 +13,7 @@ import vm from 'node:vm';
 const guion = await readFile(new URL('./public/auth-callback.js', import.meta.url), 'utf8');
 
 /** Abre la pantalla con el enlace del correo, escribe la contraseña y la guarda. */
-async function ponerContrasena(respuesta: unknown) {
+async function ponerContrasena(respuesta: unknown, token = 'la-del-enlace') {
   const elementos = new Map<string, any>();
   const elemento = (id: string) => {
     if (!elementos.has(id)) {
@@ -31,7 +31,7 @@ async function ponerContrasena(respuesta: unknown) {
   vm.runInNewContext(guion, {
     document: { getElementById: elemento },
     location: {
-      hash: '#access_token=la-del-enlace&refresh_token=refresco-del-enlace&type=recovery',
+      hash: `#access_token=${token}&refresh_token=refresco-del-enlace&type=recovery`,
       search: '',
       replace(a: string) { destino = a; },
     },
@@ -40,12 +40,13 @@ async function ponerContrasena(respuesta: unknown) {
     sessionStorage: { getItem: () => null, removeItem() {} },
     fetch: async () => ({ json: async () => respuesta }),
     URLSearchParams,
+    atob,
     console,
   });
   elemento('nueva').value = 'nueva-de-ana-2';
   await elemento('form-nueva').manejadores.submit({ preventDefault() {} });
 
-  return { guardado: Object.fromEntries(guardado), destino, aviso: elemento('aviso-nueva').textContent };
+  return { guardado: Object.fromEntries(guardado), destino, aviso: elemento('aviso-nueva').textContent, dice: elemento('msg').textContent };
 }
 
 test('guarda la sesión nueva que devuelve el servidor, no la del enlace', async () => {
@@ -61,6 +62,13 @@ test('si no llega una sesión nueva, lleva a entrar en vez de guardar una que ya
   assert.deepEqual(r.guardado, {});
   assert.equal(r.destino, '/login');
   assert.match(r.aviso, /contraseña/i);
+});
+
+test('antes de pedir la contraseña dice de qué cuenta es', async () => {
+  const datos = Buffer.from(JSON.stringify({ email: 'ana@ejemplo.test' })).toString('base64url');
+
+  assert.match((await ponerContrasena({ ok: true }, `x.${datos}.x`)).dice, /cuenta ana@ejemplo\.test/);
+  assert.equal((await ponerContrasena({ ok: true })).dice, 'Con esta contraseña entrarás a partir de ahora.');
 });
 
 /** Abre la vuelta con esa dirección, y con la marca que deja `login.js` al salir hacia el proveedor si la hubo. */

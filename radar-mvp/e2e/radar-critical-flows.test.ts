@@ -981,7 +981,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
         assert.equal((await page.locator('.plan-card.featured .plan-price').textContent())?.trim(), 'Gratis por ahora');
         assert.deepEqual(insignias, []);
       } else {
-        assert.deepEqual(insignias, publicConfig.paymentSandbox ? ['Pago de prueba'] : publicConfig.paymentReady ? [] : ['Próximamente']);
+        assert.deepEqual(insignias, publicConfig.paymentReady && !publicConfig.paymentSandbox ? [] : ['Próximamente']);
       }
       assert.equal(await page.getByText('sin cobros automáticos', { exact: false }).count() >= 1, true);
       await page.screenshot({ path: `${screenshotsDir}/06-planes-wompi-demo.png`, fullPage: true });
