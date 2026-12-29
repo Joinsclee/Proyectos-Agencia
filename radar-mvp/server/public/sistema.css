@@ -227,7 +227,8 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 .card.es-fuerte .card-img-wrap::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--dorado); border-radius: inherit; }
 .card-valor { margin-top: 15px; font-size: var(--t-15); }
 .card-cifras { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 3px 0 11px; }
-.card-price { font-size: var(--t-17); line-height: 1.2; white-space: nowrap; }
+/* Con la letra al doble, «$1.280 millones» no cabe: «millones» baja de línea y la cifra queda entera. */
+.card-price { font-size: var(--t-17); line-height: 1.2; }
 .card-price b { font-size: var(--t-30); font-weight: 600; letter-spacing: -0.01em; }
 .opp-badge { font-size: var(--t-19); white-space: nowrap; }
 .opp-badge .dif-igual { font-size: var(--t-17); }

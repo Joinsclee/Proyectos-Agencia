@@ -403,6 +403,8 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
   }
   // Sin lo que solo oye un lector de pantalla, que no ocupa sitio.
   await page.evaluate(() => document.querySelectorAll('#home .card-price .sr-only').forEach((uno) => uno.remove()));
+  // El precio más largo que se ve de verdad, para que no dependa de lo que haya ese día en Inicio.
+  await page.evaluate(() => { document.querySelector('#home .card-price b')!.textContent = '$12.800'; });
   assert.ok(await sobra('#home .card-price') <= 0, 'un precio de Inicio se corta');
   assert.ok(await sobra('#home .opp-badge') <= 0, 'el «% menos» se sale de su tarjeta');
   assert.ok(await sobra('.cookie-btn') <= 0, 'un botón del aviso de cookies sale cortado');
