@@ -2777,6 +2777,7 @@ function pintarFicha(kind, p, { cupo = null, altura = 0 } = {}) {
   irA(altura);
   // Quien entra por un enlace directo todavía no ha tocado nada: empieza por arriba, como en cualquier página.
   if (navigator.userActivation?.hasBeenActive !== false) $('modal-close').focus({ preventScroll: true });
+  RadarMapa.montar($('modal-content'));
   if (kind !== 'remate') llenarFicha(fichaEnPantalla);
 }
 
@@ -2784,6 +2785,7 @@ function pintarFicha(kind, p, { cupo = null, altura = 0 } = {}) {
 function ocultarFicha() {
   if (!fichaEnPantalla) return;
   fichaEnPantalla = null;
+  RadarMapa.quitar();
   $('modal').classList.remove('open');
   $('modal-content').innerHTML = '';
   document.body.classList.remove('con-ficha');
@@ -2896,20 +2898,11 @@ function preguntarAMateo({ p, titulo }) {
   $('asistente-btn').click();
 }
 
-/** Baja a una parte de la ficha, y la abre si está plegada. */
-function bajarA(id) {
-  const destino = $(id);
-  if (!destino) return;
-  if (destino.matches('details')) destino.open = true;
-  destino.scrollIntoView({ block: 'start', behavior: suave() });
-  (destino.querySelector('summary') ?? destino).focus({ preventScroll: true });
-}
 
 /** Lo que hace cada cosa que se toca dentro de una ficha. */
 const AL_TOCAR = [
   ['[data-foto]', (b) => abrirFotos(Number(b.dataset.foto))],
   ['#ficha-compartir', () => void compartirFicha(fichaEnPantalla)],
-  ['[data-baja-a]', (b) => bajarA(b.dataset.bajaA)],
   ['[data-reintentar-mercado]', () => llenarFicha(fichaEnPantalla)],
   ['[data-comparables]', (b) => void verComparables(b)],
   ['button[data-reporte-id]', (b) => void descargarReporte(b)],
@@ -3161,8 +3154,8 @@ document.addEventListener('load', (event) => {
 document.addEventListener('keydown', (e) => {
   if (!(e.target instanceof Element)) return;
   if (document.querySelector('dialog[open]')) return;
-  // Lo que se teclea en el asistente, en las cookies o en un menú de la cabecera es suyo: Escape cerraba también la ficha.
-  if (e.key === 'Escape' && !e.defaultPrevented && fichaEnPantalla && !e.target.closest('#asistente-panel, #cookie-panel, .cabecera')) historial.volver();
+  // Lo que se teclea en el asistente o en un menú de la cabecera es suyo: Escape cerraba también la ficha.
+  if (e.key === 'Escape' && !e.defaultPrevented && fichaEnPantalla && !e.target.closest('#asistente-panel, .cabecera')) historial.volver();
 });
 
 // El tutorial se abre solo la primera vez de un VISITANTE. Va antes de cargar

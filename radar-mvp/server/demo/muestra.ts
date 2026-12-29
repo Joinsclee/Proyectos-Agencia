@@ -190,9 +190,11 @@ function inmueblesDeBanco(ahora: Date): Fila[] {
     const c = CIUDADES[i % CIUDADES.length];
     const fuente = bancos[i % bancos.length];
     const indice = i % 3 === 2 ? INDICES_RESTO[i % INDICES_RESTO.length] : 0.42 + (i % 12) * 0.03;
-    const base = inmueble({
+    const entero = inmueble({
       n: 7_001 + i, ciudad: c.nombre, tipo: TIPOS[i % TIPOS.length], ppm2Base: c.ppm2, indice, fuente, ...enCiudad(c, i),
     }, ahora);
+    // Ningún banco publica el punto en el mapa: solo la dirección y, a veces, el sector.
+    const base = { ...entero, features: { ...entero.features, lat: null, lng: null } };
     const mercado = { confidence: 'high', n_comparables: 14 + (i % 9) };
     if (fuente !== 'bbva' && fuente !== 'aval') return { ...base, features: { ...base.features, market: mercado } };
     // BBVA y Aval publican una hoja por inmueble: es a la vez la portada y la

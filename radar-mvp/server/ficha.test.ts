@@ -27,12 +27,12 @@ const ABIERTA = {
   id: '7', type: 'apartment', source: 'fincaraiz', city: 'medellin', zone: 'laureles', price: 158_000_000, area_m2: 67, price_per_m2: 2_358_209,
   discount_pct: 59.9, crece_tier: 'oportunidad_fuerte', cascada_nivel: 'barrio', address: 'Calle de Ejemplo 1', last_seen_at: '2026-12-26T00:00:00Z',
   features: { bedrooms: 3, bathrooms: 2, garages: 1, stratum: 4, administracion: 220_000, description: 'Apartamento con vista al parque.', amenities: ['Balcón', 'Ascensor'], lat: 6.24, lng: -75.59 },
-  _acceso: { completa: true },
+  _acceso: { completa: true }, _ubicacion: { lat: 6.24, lng: -75.59, nivel: 'punto' },
 };
-/** Como la manda el servidor a quien no tiene cuenta: sin dirección, descripción ni mapa. */
+/** Como la manda el servidor a quien no tiene cuenta: sin dirección ni descripción, y con el kilómetro donde está. */
 const PROTEGIDA = {
   ...ABIERTA, address: null, features: { ...ABIERTA.features, description: undefined, lat: undefined, lng: undefined },
-  _bloqueada: true, _acceso: { completa: false, requiere: 'registro' },
+  _bloqueada: true, _acceso: { completa: false, requiere: 'registro' }, _ubicacion: { lat: 6.245, lng: -75.595, nivel: 'sector' },
 };
 const MERCADO = {
   ok: true,
@@ -41,7 +41,7 @@ const MERCADO = {
   parecidos: { total: 31, ninguno_pide_menos: true, puntos: [[60, 5_000_000], [70, 6_000_000]] },
 };
 
-test('una ficha abierta trae la acción, lo que se vende, los costos y el arriendo', () => {
+test('una ficha abierta trae lo que se vende, el mapa, los costos, el arriendo y, al final, el aviso', () => {
   const html = RadarFicha.inmueble(ABIERTA, contexto());
   const texto = dice(html);
   for (const parte of [
@@ -52,7 +52,22 @@ test('una ficha abierta trae la acción, lo que se vende, los costos y el arrien
   ]) assert.ok(texto.includes(parte), `falta «${parte}» en: ${texto}`);
   assert.ok(texto.indexOf('Oportunidad Fuerte') < texto.indexOf('$158 millones'), 'la valoración va antes que el precio');
   assert.match(html, /href="https:\/\/portal\.example\/7" target="_blank" rel="noopener noreferrer"/);
+  const orden = ['Qué se vende', 'Ubicación aproximada', 'Análisis con IA', 'Lo que cuesta comprarlo', 'Si lo arriendas', 'Ver el aviso en FincaRaíz'].map((parte) => texto.indexOf(parte));
+  assert.deepEqual(orden, [...orden].sort((a, b) => a - b), 'el aviso se ofrece después de todo lo que Radar sabe');
+  assert.equal(html.split('https://portal.example/7').length, 2, 'una sola salida: tampoco en la barra de abajo');
+  assert.doesNotMatch(html, /fic-fija|<iframe/);
+  assert.match(html, /data-mapa data-lat="6.24" data-lng="-75.59" data-nivel="punto"/);
+  assert.match(html, /maps\/search\/\?api=1&amp;query=Calle%20de%20Ejemplo%201%2C%20medellin%2C%20Colombia/);
   assert.doesNotMatch(html, /undefined|NaN|\[object/);
+});
+
+test('cada ficha dice qué marca su mapa, y sin municipio no hay mapa', () => {
+  const con = (_ubicacion: object | null, mas: object = {}) => RadarFicha.inmueble({ ...ABIERTA, _ubicacion, ...mas }, contexto());
+  assert.match(dice(con({ lat: 1, lng: -75, nivel: 'sector' })), /El aviso no publica el punto\. El círculo marca su sector/);
+  assert.match(dice(con({ lat: 1, lng: -75, nivel: 'municipio' })), /Este es su municipio/);
+  assert.match(dice(con(null)), /El aviso no dice en qué municipio está/);
+  assert.doesNotMatch(con(null), /data-mapa/);
+  assert.doesNotMatch(con({ lat: 1, lng: -75, nivel: 'municipio' }, { address: null }), /maps\/search/, 'sin dirección no hay qué buscar');
 });
 
 test('una ficha protegida dice qué se gana y no deja huecos donde falta el dato', () => {
@@ -61,7 +76,9 @@ test('una ficha protegida dice qué se gana y no deja huecos donde falta el dato
   assert.match(html, /<a class="boton boton-dorado" href="\/login">Crear cuenta gratis<\/a>/);
   assert.match(texto, /Con ella ves la dirección, el contacto, las demás fotos y el aviso original/);
   assert.match(html, /class="fic-cerrado muro-sus"/);
-  assert.doesNotMatch(html, /reporte-box|ai-btn|fic-mapa|undefined|NaN/);
+  assert.match(html, /data-nivel="sector"/);
+  assert.match(texto, /El inmueble está dentro del círculo/);
+  assert.doesNotMatch(html, /reporte-box|ai-btn|fic-salida|maps\/search|undefined|NaN/);
   assert.match(texto, /Lo que cuesta comprarlo.*Si lo arriendas/, 'las cuentas sí se pueden hacer');
 });
 
@@ -124,11 +141,13 @@ test('un remate dice cuánto falta, la postura sobre el avalúo y los datos del 
   const texto = dice(html);
   for (const parte of [
     '20 días para la audiencia', 'Casa en Medellín', 'Antioquia', 'Remate judicial', 'Postura mínima $67,2 millones 70% del avalúo',
-    'La audiencia es el 16 de enero de 2027 a las 09:00, presencial.', 'Ver la publicación oficial', 'Avalúo del juzgado, $96 millones', 'Juzgado 1 de ejemplo',
+    'La audiencia es el 16 de enero de 2027 a las 09:00, presencial.', 'La publicación oficial', 'Ver copia exacta de la publicación', 'Avalúo del juzgado, $96 millones', 'Juzgado 1 de ejemplo',
     'EJEMPLO-1', 'Se remata el 100% del inmueble', 'Lo que cuesta registrarlo', 'Con la postura mínima, la compra completa rondaría $68,2 millones',
   ]) assert.ok(texto.includes(parte), `falta «${parte}» en: ${texto}`);
   assert.doesNotMatch(texto, /No se menciona|Demandado|notaría|Si lo arriendas/);
   assert.match(html, /<details class="fic-largo">/, 'un dato de media pantalla se pliega');
+  assert.ok(html.indexOf('fic-publicacion') > html.indexOf('data-mapa'), 'la publicación va después del análisis, los costos y el mapa');
+  assert.doesNotMatch(html, /fic-fija|<a class="boton boton-dorado"/, 'nada invita a saltárselos');
   assert.doesNotMatch(html, /undefined|NaN|\[object/);
 });
 

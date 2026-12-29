@@ -33,20 +33,26 @@
   }
   function accion(p, c) {
     if (p._bloqueada) return llave(p, c);
-    if (!c.aviso) return { nota: `Este aviso no trae un enlace a ${esc(fuente(p.source))}.${loQueQueda(p, c)}` };
-    return {
-      boton: `Ver el aviso en ${esc(fuente(p.source))}`, corto: 'Ver el aviso', href: c.aviso, fuera: true,
-      nota: `En el aviso están el contacto y las condiciones de quien vende.${loQueQueda(p, c)}`,
-    };
+    return { nota: loQueQueda(p, c).trim() };
   }
-  const enlaceDe = ({ boton, corto, href, fuera, baja }, enCorto = false) => {
+  /** El aviso original está al final: lo que Radar sabe del inmueble se lee antes de irse. */
+  function salida(p, c) {
+    if (p._bloqueada) return '';
+    const donde = esc(fuente(p.source));
+    const cuerpo = c.aviso
+      ? `<div><h2 class="titulo-2" id="fic-salida">¿Te interesa este inmueble?</h2>
+          <p>En el aviso están el contacto y las condiciones de quien vende. Se abre en otra pestaña y esta página se queda aquí.</p></div>
+        <a class="boton" href="${esc(c.aviso)}" target="_blank" rel="noopener noreferrer">Ver el aviso en ${donde}</a>`
+      : `<div><h2 class="titulo-2" id="fic-salida">El aviso original</h2><p>Este aviso no trae un enlace a ${donde}.</p></div>`;
+    return `<section class="ancho" aria-labelledby="fic-salida"><div class="fic-salida">${cuerpo}</div></section>`;
+  }
+  const enlaceDe = ({ boton, corto, href }, enCorto = false) => {
     const texto = enCorto && corto ? corto : boton;
-    if (baja) return `<button class="boton boton-dorado" type="button" data-baja-a="${esc(baja)}">${texto}</button>`;
-    return `<a class="boton boton-dorado" href="${esc(href)}"${fuera ? ' target="_blank" rel="noopener noreferrer"' : ''}>${texto}</a>`;
+    return `<a class="boton boton-dorado" href="${esc(href)}">${texto}</a>`;
   };
-  const pide = (a) => `<div class="fic-pide${a.llave ? ' es-llave' : ''}">${a.boton ? enlaceDe(a) : ''}<p>${a.nota}</p></div>`;
-  /** En celular, el precio y la acción se quedan abajo. */
-  const fija = (precio, dice, a) => `<div class="fic-fija"><p><b>${millones(precio)}</b><small>${dice}</small></p>${a.boton ? enlaceDe(a, true) : ''}</div>`;
+  const pide = (a) => (a.boton || a.nota ? `<div class="fic-pide${a.llave ? ' es-llave' : ''}">${a.boton ? enlaceDe(a) : ''}<p>${a.nota}</p></div>` : '');
+  /** En celular, el precio y la acción se quedan abajo. Sin acción no hay barra: le quita sitio a la página. */
+  const fija = (precio, dice, a) => (a.boton ? `<div class="fic-fija"><p><b>${millones(precio)}</b><small>${dice}</small></p>${enlaceDe(a, true)}</div>` : '');
 
   /* ── Las fotos ── */
 
@@ -245,11 +251,11 @@
       ['Comodidades', comodidades], ['Dirección', !p._bloqueada && p.address && esc(p.address)],
     ]);
     return `<section aria-labelledby="fic-que"><h2 class="titulo-2" id="fic-que">Qué se vende</h2>${grandes}${demas}
-      ${p._bloqueada ? cerrado(p, c) : `${descripcion([f.description, f.observaciones].filter(Boolean).join(' '))}${mapa(p)}${herramientas(p, c)}`}</section>`;
+      ${p._bloqueada ? `${cerrado(p, c)}${mapa(p)}` : `${descripcion([f.description, f.observaciones].filter(Boolean).join(' '))}${mapa(p)}${herramientas(p, c)}`}</section>`;
   }
 
   /** Lo que una ficha protegida guarda, en una frase y sin candados. */
-  function cerrado(p, c, que = 'La dirección, el mapa, la descripción del anuncio y el contacto') {
+  function cerrado(p, c, que = 'La dirección, la descripción del anuncio y el contacto') {
     const con = { '/login': 'tu cuenta gratis', '/planes': 'Radar Pro' };
     const { href } = llave(p, c);
     return `<p class="fic-cerrado muro-sus">${que} se abren con <a class="enlace" href="${esc(href)}">${con[href] ?? 'una de tus fichas del mes'}</a>.</p>`;
@@ -257,16 +263,22 @@
 
   /* ── El mapa ── */
 
-  /** Va sin `src` hasta que haya permiso: Google pone sus cookies al cargarlo (`cookies.js`). */
-  function mapa({ address, city, features: f = {} }) {
-    const punto = f?.lat != null && f?.lng != null ? `${f.lat},${f.lng}` : [address, city, (address || city) && 'Colombia'].filter(Boolean).join(', ');
-    if (!punto) return '<p class="nota">Este aviso no publica una dirección que podamos ubicar en el mapa. Verifícala en la fuente original antes de desplazarte.</p>';
-    const src = `https://www.google.com/maps?q=${encodeURIComponent(punto)}&z=16&output=embed`;
+  /** Qué se está viendo en el mapa. `nivel` lo pone el servidor (`ubicacion.ts`). */
+  function loQueMarca(nivel, bloqueada) {
+    if (nivel === 'punto') return 'Es el punto que publica el aviso y puede no ser exacto. Confirma la dirección antes de ir.';
+    if (nivel === 'municipio') return 'El aviso no publica el punto. Este es su municipio.';
+    return bloqueada ? 'El inmueble está dentro del círculo.' : 'El aviso no publica el punto. El círculo marca su sector.';
+  }
+  /** Aquí va el sitio y lo que se dice de él. Las calles las dibuja `mapa.js`. */
+  function mapa(p) {
+    const u = p._ubicacion;
+    if (!u) return '<p class="nota">El aviso no dice en qué municipio está. Pregúntalo antes de desplazarte.</p>';
+    const direccion = [p.address, p.city, 'Colombia'].filter(Boolean).join(', ');
+    const buscar = !p._bloqueada && p.address
+      ? ` <a class="enlace" href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(direccion))}" target="_blank" rel="noopener noreferrer">Buscar la dirección en Google Maps</a>` : '';
     return `<div class="fic-mapa"><h3>Ubicación aproximada</h3>
-      <iframe class="mapframe" loading="lazy" data-mapa-src="${esc(src)}" title="Mapa de la ubicación aproximada"></iframe>
-      <div class="mapa-bloqueado"><p>El mapa lo sirve <strong>Google</strong>, que al cargarlo puede instalar sus cookies y ver tu dirección IP. Como no lo has autorizado, no lo mostramos.</p>
-        <button type="button" class="boton boton-linea boton-chico" data-cargar-mapa>Ver el mapa solo esta vez</button>
-        <button type="button" class="enlace" data-cookie="abrir-preferencias">Cambiar mis preferencias</button></div></div>`;
+      <div class="fic-mapa-caja" data-mapa data-lat="${Number(u.lat)}" data-lng="${Number(u.lng)}" data-nivel="${esc(u.nivel)}"><p class="fic-mapa-fallo">El mapa no cargó. Recarga la página para verlo.</p></div>
+      <p class="nota"><span data-mapa-dice>${loQueMarca(u.nivel, p._bloqueada)}</span>${buscar}</p></div>`;
   }
 
   /* ── El reporte y la opinión de la IA ── */
@@ -372,6 +384,7 @@
         <div class="ancho fic-regla es-silueta" data-fic="regla"><div class="fic-regla-dibujo"></div><dl class="fic-por-m2" data-fic="porM2"></dl></div>
         <div class="ancho fic-nota" data-fic="nota"></div></div>
       ${conCuentas(p, c, { modo: 'compra', valor: p.price, izquierda: loQueSeVende(p, c) })}
+      ${salida(p, c)}
       <section class="ancho home-bloque fic-otras" id="recs-ficha"></section>
       ${fija(p.price, `<span data-fic="enCorto">${que.enCorto}</span>`, a)}`;
   }
@@ -390,6 +403,6 @@
   global.RadarFicha = {
     inmueble, comparacion, tabla, otras, galeria, descripcion, descripcionIncompleta, reporte, textoCupoReportes, dictamen, tituloDueDiligence,
     // Las piezas con las que se arma también la de un remate.
-    esc, numero, llave, loQueQueda, pide, fija, cifras, datos, cerrado, mapa, herramientas, conCuentas,
+    esc, numero, llave, loQueQueda, pide, fija, cifras, datos, cerrado, mapa, loQueMarca, herramientas, conCuentas,
   };
 })(globalThis);

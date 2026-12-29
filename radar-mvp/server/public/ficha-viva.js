@@ -4,7 +4,7 @@
  * Lo que cambia en la ficha después de pintarla: la comparación y el arriendo, que llegan más tarde, y las
  * cuentas que se mueven al escribir.
  *
- * Guion clásico: cuelga de `globalThis` y necesita `ficha.js`, `compra.js` y `regla-viva.js` antes.
+ * Guion clásico: cuelga de `globalThis` y necesita `ficha.js`, `compra.js`, `regla-viva.js` y `mapa.js` antes.
  */
 (function (global) {
   const { pesos } = global.RadarRegla;
@@ -81,7 +81,14 @@
     const respuesta = await pedir().then((r) => (r?.ok && r.market ? r : null), () => null);
     if (!pintada?.isConnected) return;
     pintarComparacion(caja, p, contexto(), respuesta);
+    situar(caja, p, respuesta?.ubicacion);
     otras(caja, respuesta?.recommendations, tarjetaDe);
+  }
+  /** Los avisos vecinos dicen dónde queda el sector del que no publica su punto. */
+  function situar(caja, p, ubicacion) {
+    if (!ubicacion) return;
+    pintar(caja, '[data-mapa-dice]', global.RadarFicha.loQueMarca(ubicacion.nivel, p._bloqueada));
+    global.RadarMapa.situar(caja, ubicacion);
   }
   function otras(caja, sugeridas, tarjetaDe) {
     const cajon = caja.querySelector('#recs-ficha');

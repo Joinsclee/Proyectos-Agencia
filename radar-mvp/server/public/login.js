@@ -68,16 +68,22 @@ function pintarFicha({ kind, id, titulo, visto }) {
 
 const cifra = (n) => n.toLocaleString('es-CO');
 
-/** Colombia con un punto por municipio, y encendidos los que tienen avisos. Sin respuesta se queda la frase. */
+/** Primero un dibujo con un punto por municipio, que sale al instante. Encima, cuando carga, el mapa de verdad. Sin respuesta se queda la frase. */
 async function pintarMapa() {
   try {
     const mapa = await (await fetch('/api/mapa')).json();
     if (!mapa.ok) return;
-    $('entrada-mapa').innerHTML = `<svg viewBox="0 0 ${mapa.ancho} ${mapa.alto}"><path d="${esc(mapa.apagados)}"/><path class="es-encendido" d="${esc(mapa.encendidos)}"/>${
+    $('entrada-dibujo').innerHTML = `<svg viewBox="0 0 ${mapa.ancho} ${mapa.alto}"><path d="${esc(mapa.apagados)}"/><path class="es-encendido" d="${esc(mapa.encendidos)}"/>${
       mapa.nombres.map(({ nombre, x, y }) => `<text x="${x + 9}" y="${y + 5}">${esc(nombre)}</text>`).join('')}</svg>`;
-    if (!mapa.avisos || !mapa.municipios) return;
-    $('entrada-titular').textContent = `${cifra(mapa.avisos)} avisos en ${cifra(mapa.municipios)} municipios`;
-    $('entrada-texto').textContent = 'Cada punto dorado es un municipio con avisos de portales o de bancos.';
+    if (mapa.avisos && mapa.municipios) {
+      $('entrada-titular').textContent = `${cifra(mapa.avisos)} avisos en ${cifra(mapa.municipios)} municipios`;
+      $('entrada-texto').textContent = 'Cada punto dorado es un municipio con avisos de portales o de bancos.';
+    }
+    if (!mapa.luces?.length) return;
+    await RadarMapaAcceso.montar({
+      caja: $('entrada-calles'), boton: $('entrada-pausa'), formulario: $('cuerpo'), luces: mapa.luces, paradas: mapa.recorrido,
+    });
+    $('entrada-texto').textContent = 'Cada luz es un inmueble que pide menos que los parecidos de su sector.';
   } catch { /* El mapa acompaña: sin él se puede entrar igual. */ }
 }
 

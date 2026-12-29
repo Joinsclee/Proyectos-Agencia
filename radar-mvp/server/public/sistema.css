@@ -368,6 +368,12 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 }
 .toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 
+/* ── De quién son los mapas. Va siempre a la vista: es la condición para usarlos. ── */
+
+.sistema .maplibregl-ctrl-attrib { padding: 2px 8px; background: var(--blanco); color: var(--gris); font-family: var(--texto); font-size: var(--t-13); line-height: 1.4; }
+.sistema .maplibregl-ctrl-attrib a { color: inherit; }
+.noche .maplibregl-ctrl-attrib { background: var(--noche); color: var(--claro); }
+
 /* ── Pie ── */
 
 .pie { margin-top: 96px; padding: 52px 0 56px; }

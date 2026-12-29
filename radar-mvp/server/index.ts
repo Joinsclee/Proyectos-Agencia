@@ -22,7 +22,7 @@ import { filasCargadas as filasDemoCargadas } from './demo/cliente-falso.js';
 import { DEMO_ELIGE_QUIEN, MODO_DEMO } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import {
-  queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, ciudadesConAvisos, avisosContados, getProperty, remateBankFacets,
+  queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, ciudadesConAvisos, avisosContados, oportunidadesDelMapa, getProperty, remateBankFacets,
   warmStats, warmZonas, warmMetricas, destacados, warmDestacados,
   type ListQuery,
 } from './queries.js';
@@ -94,6 +94,8 @@ import { checkRateLimit, clientAddress, type RateLimitPolicy } from './rate-limi
 import type { MetaPagina } from './seo.js';
 import { CambioDeConsentimientoSchema } from './consentimiento.js';
 import { mapaDeAvisos } from './mapa.js';
+import { ubicacionDeFicha } from './ubicacion.js';
+import { comprimido } from './estaticos.js';
 import { conPartes } from './partes.js';
 import { env, sinDireccionPublica } from '../lib/env.js';
 import { queFalta, SIN_DIRECCION } from '../lib/que-falta.js';
@@ -452,14 +454,17 @@ async function serveStatic(
       return;
     }
     allowCrossOriginImageEmbedding(res, contentType);
+    const gzip = comprimido(pagina === null ? buf : Buffer.from(pagina, 'utf8'), contentType, res.req?.headers['accept-encoding']);
     // no-cache: el navegador SIEMPRE revalida los estáticos. Evita el bug de
     // assets desincronizados (HTML nuevo + app.js viejo cacheado → pantalla
-    // colgada). En producción se versionarían los assets; aquí no-cache basta.
+    // colgada). Lo de `vendor/` lleva la versión en la ruta: ese no cambia nunca.
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': 'no-cache, must-revalidate',
+      'Cache-Control': rel.startsWith('vendor/') ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate',
+      Vary: 'Accept-Encoding',
+      ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
     });
-    res.end(pagina ?? buf);
+    res.end(gzip ?? pagina ?? buf);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('No encontrado');
   }
@@ -1187,6 +1192,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           cupo: estadoCupo(usuarioFicha?.cupo ?? leerCupo(null), planFicha),
           data: {
             ...redactar(row as any, acceso),
+            _ubicacion: ubicacionDeFicha(row as any, acceso.completa && !acceso.sinExpediente),
             // Para no quitarle el botón del reporte a quien agotó el mes en las que no gastan.
             _reporteSinGastar: reporteSinGastar(usuarioFicha?.cupoReportes ?? leerCupoReportes(null), id, fichaDePago(kind, row)),
           },
@@ -1306,7 +1312,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       }
       if (path === '/api/remate-banks') return sendJSON(res, 200, await remateBankFacets());
       if (path === '/api/mapa') {
-        return sendJSON(res, 200, { ok: true, ...mapaDeAvisos(await ciudadesConAvisos(), avisosContados()) });
+        const [ciudades, oportunidades] = await Promise.all([ciudadesConAvisos(), oportunidadesDelMapa()]);
+        return sendJSON(res, 200, { ok: true, ...mapaDeAvisos(ciudades, avisosContados()), ...oportunidades });
       }
       if (path === '/api/stats') {
         try {

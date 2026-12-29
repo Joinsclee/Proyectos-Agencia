@@ -21,6 +21,7 @@ import { analyzeWithAI, AnalisisIncoherenteError, NoOpenAIKeyError, type AiResul
 import { recommendInZone, type Rec } from './recommend.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
 import { sinDatosPersonales } from './aviso-sin-datos.js';
+import { enSector, puntoPropio, type UbicacionDeFicha } from './ubicacion.js';
 import { createLogger } from '../lib/logger.js';
 
 const log = createLogger('analysis');
@@ -100,6 +101,7 @@ export async function marketOnly(
   verdict?: ReturnType<typeof evaluateBank>;
   parecidos?: Parecidos | null;
   recommendations?: Rec[];
+  ubicacion?: UbicacionDeFicha | null;
 }> {
   if (kind === 'remate') {
     const { data } = await supabase
@@ -130,7 +132,9 @@ export async function marketOnly(
     zone, lat: num(f.lat), lng: num(f.lng),
     minDiscount: verdict.discount_pct ?? num(data.discount_pct) ?? 0,
   });
-  return { ok: true, market, verdict, parecidos, recommendations };
+  // Los bancos no publican el punto. Los avisos de portal de su sector ya están leídos: con ellos se sitúa.
+  const ubicacion = puntoPropio(f) ? null : enSector(zone, pool);
+  return { ok: true, market, verdict, parecidos, recommendations, ubicacion };
 }
 
 /**

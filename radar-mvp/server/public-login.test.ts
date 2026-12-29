@@ -94,10 +94,24 @@ test('quien viene de una ficha la ve al lado, y puede volver a ella', async () =
 test('sin ficha se ve el mapa con sus cifras, y si no se han contado no se dice ninguna', async () => {
   const con = await abrir();
   assert.equal(con.el('entrada-titular').textContent, '137.000 avisos en 140 municipios');
-  assert.match(con.el('entrada-mapa').innerHTML, /<path class="es-encendido" d="M2 2h0"/);
+  assert.match(con.el('entrada-dibujo').innerHTML, /<path class="es-encendido" d="M2 2h0"/);
   for (const respuesta of [{ cuerpo: { ...MAPA, avisos: null } }, { status: 502, cuerpo: '<html>' }]) {
     const sin = await abrir({}, { '/api/mapa': respuesta });
     assert.doesNotMatch(sin.el('entrada-titular').textContent, /\d|null/);
+  }
+});
+
+test('el mapa de verdad se pone encima del dibujo, y si no se puede la página sigue igual', async () => {
+  const conLuces = { cuerpo: { ...MAPA, luces: [[-75.58, 6.24]], recorrido: [{ lat: 6.24, lng: -75.58, titulo: 'Casa en Medellín', precio: 1, rebaja: 30 }] } };
+  for (const falla of [false, true]) {
+    const pedidos: Array<Record<string, any>> = [];
+    const RadarMapaAcceso = { montar: async (que: Record<string, any>) => { pedidos.push(que); if (falla) throw new Error('sin WebGL'); } };
+    const { el } = await abrir({ globales: { RadarMapaAcceso } }, { '/api/mapa': conLuces });
+    assert.equal(pedidos.length, 1);
+    assert.deepEqual([pedidos[0].caja.id, pedidos[0].luces.length, pedidos[0].paradas.length], ['entrada-calles', 1, 1]);
+    assert.equal(el('entrada-titular').textContent, '137.000 avisos en 140 municipios');
+    // Lo que se explica es lo que se ve: luces en el mapa, puntos en el dibujo.
+    assert.match(el('entrada-texto').textContent, falla ? /^Cada punto dorado/ : /^Cada luz/);
   }
 });
 

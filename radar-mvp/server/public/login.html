@@ -25,7 +25,8 @@
       </a>
       <!-- El inmueble que se estaba viendo. Lo pone `login.js`; sin él se queda el mapa. -->
       <div class="entrada-ficha" id="entrada-ficha" hidden></div>
-      <div class="entrada-mapa" id="entrada-mapa" aria-hidden="true"></div>
+      <div class="entrada-mapa" id="entrada-mapa" aria-hidden="true"><div class="entrada-dibujo" id="entrada-dibujo"></div><div class="entrada-calles" id="entrada-calles"></div></div>
+      <button class="entrada-pausa" id="entrada-pausa" type="button" aria-describedby="entrada-texto" hidden><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path class="de-pausar" d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/><path class="de-seguir" d="M8 4.6v14.8L19.4 12z"/></svg><span>Pausar</span></button>
       <p class="titular entrada-titular" id="entrada-titular">Inmuebles de toda Colombia en un solo lugar</p>
       <p class="entrada-texto" id="entrada-texto">Portales, bancos y remates judiciales, comparados con otros de su sector.</p>
     </section>
@@ -86,6 +87,8 @@
   <script src="/tarjetas.js"></script>
   <script src="/sesion.js"></script>
   <script src="/marco.js"></script>
+  <script src="/mapa.js"></script>
+  <script src="/mapa-acceso.js"></script>
   <script src="/login.js"></script>
 </body>
 </html>

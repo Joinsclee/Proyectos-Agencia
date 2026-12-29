@@ -9,7 +9,7 @@ const readProjectFile = (path: string): Promise<string> => (path.startsWith('ser
   : readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
 
 const GUIONES_DE_LA_APP = [
-  'app.js', 'asistente.js', 'compra.js', 'cookies.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js', 'marco.js', 'nombres.js', 'piezas.js', 'regla.js',
+  'app.js', 'asistente.js', 'compra.js', 'cookies.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js', 'mapa.js', 'marco.js', 'nombres.js', 'piezas.js', 'regla.js',
   'regla-viva.js', 'tarjetas.js', 'tour.js', 'visor.js',
 ];
 const guiones = await Promise.all(GUIONES_DE_LA_APP.map(async (archivo) => [archivo, await readProjectFile(`server/public/${archivo}`)] as const));

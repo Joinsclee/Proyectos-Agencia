@@ -176,9 +176,11 @@ export interface OpcionesDePagina {
   guardado?: Record<string, string>;
   /** Qué contesta el servidor a cada ruta. */
   responder?: (ruta: string, peticion: RequestInit) => Respuesta | Promise<Respuesta>;
+  /** Lo que dejó puesto otro guion que aquí no se puede correr: el del mapa necesita un navegador. */
+  globales?: Record<string, unknown>;
 }
 
-export async function abrirPagina({ html, guiones, direccion = '/', token = null, guardado = {}, responder }: OpcionesDePagina) {
+export async function abrirPagina({ html, guiones, direccion = '/', token = null, guardado = {}, responder, globales = {} }: OpcionesDePagina) {
   const registro: Registro = { elementos: new Map(), activo: null, focos: [] };
   const { elementos } = registro;
   const pagina = await leerPublico(html);
@@ -206,6 +208,7 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const cuerpo = crearElemento(registro, 'body');
   Object.defineProperty(documento, 'activeElement', { get: () => registro.activo ?? cuerpo });
   const contexto = vm.createContext({
+    ...globales,
     document: Object.assign(documento, {
       getElementById: (id: string) => elementos.get(id) ?? null,
       querySelector: (selector: string) => escritos.find((uno) => uno.isConnected && cumple(uno, selector)) ?? null,

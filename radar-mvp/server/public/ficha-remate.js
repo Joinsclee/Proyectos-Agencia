@@ -108,7 +108,9 @@
     return lista && `<div id="fic-proceso" tabindex="-1"><h3>Datos del proceso</h3>${lista}</div>`;
   }
   const publicacion = (p) => (p.features?.copia_publicacion
-    ? `<details class="fic-publicacion" id="fic-publicacion"><summary class="enlace">Ver copia exacta de la publicación</summary><p>${esc(p.features.copia_publicacion)}</p></details>` : '');
+    ? `<section class="ancho" aria-labelledby="fic-salida"><div class="fic-salida"><div><h2 class="titulo-2" id="fic-salida">La publicación oficial</h2>
+        <p>Es el aviso del juzgado tal como salió, con las condiciones para participar.</p>
+        <details class="fic-publicacion"><summary class="enlace">Ver copia exacta de la publicación</summary><p>${esc(p.features.copia_publicacion)}</p></details></div></div></section>` : '');
 
   const TERMINOS = [
     ['Postura mínima', 'La cantidad mínima con la que puedes participar. Otros participantes pueden ofrecer más.'],
@@ -128,10 +130,8 @@
 
   function accion(p, c, tapado) {
     if (tapado) return llave(p, { ...c, abre: LO_QUE_ABRE });
-    const nota = `Incluye el juzgado, el radicado y las condiciones para participar.${loQueQueda(p, c)}`;
-    if (p.features?.copia_publicacion) return { boton: 'Ver la publicación oficial', corto: 'Ver la publicación', baja: 'fic-publicacion', nota };
-    if (hayDato(p.court) || hayDato(p.case_number)) return { boton: 'Ver los datos del proceso', corto: 'Ver el proceso', baja: 'fic-proceso', nota };
-    return { nota: `El aviso no trae los datos del proceso.${loQueQueda(p, c)}` };
+    const falta = hayDato(p.court) || hayDato(p.case_number) || p.features?.copia_publicacion ? '' : 'El aviso no trae los datos del proceso.';
+    return { nota: `${falta}${loQueQueda(p, c)}`.trim() };
   }
 
   function pagina(p, c) {
@@ -144,7 +144,7 @@
     const donde = p.department ? `${esc(global.RadarNombres.lugar(p.department))}<small>Remate judicial</small>` : '<small>Remate judicial</small>';
     const abierto = tapado
       ? `${cerrado(p, c, 'Los datos del proceso, la descripción del bien y la publicación oficial')}${p._bloqueada ? '' : `<ul class="fic-acciones">${reporte('remate', p, c)}</ul>`}`
-      : `${proceso(p)}${descripcion(p.description, 'Descripción del bien')}${publicacion(p)}${herramientas(p, c)}`;
+      : `${proceso(p)}${descripcion(p.description, 'Descripción del bien')}${herramientas(p, c)}`;
     return `<div class="noche">
         <section class="fic-abre" aria-labelledby="fic-titulo">${c.fotos.length ? galeria(p, c) : enLugarDeFotos(audiencia)}
           <div class="fic-lee">${esSoloUnaParte(p) ? `<p class="fic-alerta"><strong>Se remata solo el ${esc(numero(p.cuota_parte, 2))}% del bien</strong> No se adjudica la propiedad completa. Lee el aviso con detalle.</p>` : ''}
@@ -157,9 +157,10 @@
       ${conCuentas(p, c, {
         modo: 'remate', valor: p.minimum_bid,
         izquierda: `<section aria-labelledby="fic-que"><h2 class="titulo-2" id="fic-que">Lo que dice el aviso</h2>${senalesDelAviso(p, c.hoy)}${abierto}</section>`,
-        tarde: `${glosario()}${mapa({ address: null, city: p.city })}${global.RadarPiezas.NOTA_DE_REMATES}
+        tarde: `${glosario()}${mapa(p)}${global.RadarPiezas.NOTA_DE_REMATES}
           <p class="nota">Fuente: Rama Judicial de Colombia, aviso de remate publicado por el juzgado.</p>`,
       })}
+      ${tapado ? '' : publicacion(p)}
       ${fija(p.minimum_bid, audiencia.grande.includes('días') ? `Audiencia en ${audiencia.grande.replace(/<\/?small>/g, '')}` : 'Postura mínima', a)}`;
   }
 

@@ -65,6 +65,37 @@ test('sin cuenta, ninguna lista deja salir la hoja ni la fuente de una ficha cer
     'la lista de bancos tiene que incluir alguna a la que se le quitó la hoja');
 });
 
+test('el mapa de «Crea tu cuenta» no enseña el punto exacto ni de qué ficha es', async () => {
+  const { estado, json, texto } = await pedir('/api/mapa');
+  assert.equal(estado, 200);
+  assert.ok(json.luces.length > 5, 'sin luces no se prueba nada');
+  const conPunto = inmuebles.filter((f) => f.features.lat !== null);
+  const exactos = new Set(conPunto.map((f) => `${f.features.lng},${f.features.lat}`));
+  assert.deepEqual([...json.luces, ...json.recorrido.map((p: any) => [p.lng, p.lat])].filter((l) => exactos.has(l.join(','))), []);
+  assert.deepEqual(conPunto.filter((f) => texto.includes(f.id)).map((f) => f.id), []);
+});
+
+/** Las fichas cerradas que haya en una respuesta, estén donde estén. */
+function cerradasEn(valor: any): unknown[] {
+  if (!valor || typeof valor !== 'object') return [];
+  return valor._bloqueada ? [valor] : Object.values(valor).flatMap(cerradasEn);
+}
+
+test('una ficha cerrada no trae el punto exacto: ni en las listas ni al abrirla', async () => {
+  const cerrada = inmuebles.find((f) => f.source === 'fincaraiz' && esDePago(f))!;
+  for (const ruta of ['/api/home', '/api/portal', '/api/bancos?pageSize=48', '/api/todas']) {
+    const filas = JSON.stringify(cerradasEn((await pedir(ruta)).json));
+    assert.notEqual(filas, '[]', `${ruta} no trajo ninguna cerrada: así no prueba nada`);
+    assert.doesNotMatch(filas, /"(lat|lng)":-?\d/, ruta);
+  }
+  const { json } = await pedir(`/api/property?kind=portal&id=${cerrada.id}`);
+  const ficha = json.property ?? json.data ?? json;
+  assert.equal(ficha._ubicacion.nivel, 'sector');
+  assert.notEqual(ficha._ubicacion.lat, cerrada.features.lat);
+  assert.notEqual(ficha._ubicacion.lng, cerrada.features.lng);
+  assert.ok(!JSON.stringify(json).includes(String(cerrada.features.lat)));
+});
+
 test('sin cuenta no sale el expediente de ningún remate, tampoco de los que se ven gratis', async () => {
   const gratis = remates.filter((f) => accesoRemateFicha(f, 'anonimo').completa && f.defendant);
   assert.ok(gratis.length, 'sin remates gratis con expediente no se prueba nada');

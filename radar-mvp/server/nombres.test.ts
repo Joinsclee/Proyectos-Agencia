@@ -158,7 +158,9 @@ test('el correo de alerta, el reporte, el resumen de la cuenta y el título escr
 
 test('un barrio o un departamento que ya trae mayúsculas no se toca', () => {
   assert.equal(nombreDeLugar('PH Torres II'), 'PH Torres II');
-  assert.equal(nombreDeLugar('Verbenal san antonio'), 'Verbenal san antonio');
+  assert.equal(nombreDeLugar('Los andes'), 'Los Andes');
+  assert.equal(nombreDeLugar('San Antonio de prado'), 'San Antonio de prado');
+  assert.equal(nombreDeLugar('Verbenal san antonio'), 'Verbenal San Antonio');
   assert.equal(nombreDeLugar('norte de santander'), 'Norte de Santander');
   assert.equal(nombreDeLugar('atlantico'), 'Atlántico');
   assert.equal(nombreDeLugar('villa nueva'), 'Villa Nueva', 'es un barrio: no se convierte en el municipio');
@@ -223,7 +225,8 @@ test('el ámbito de la comparación nombra la ciudad con su tilde y escribe los 
     nombreDelAmbito({ scope: 'ciudad', city: 'bogota', scope_label: 'bogota (toda la ciudad)' }),
     'Bogotá (toda la ciudad)',
   );
-  assert.equal(nombreDelAmbito({ scope: 'zona', city: 'bogota', scope_label: 'barrio Chapinero' }), 'barrio Chapinero');
+  // Al comparar se dice «sector» y no «barrio» (decisión de Andrés).
+  assert.equal(nombreDelAmbito({ scope: 'zona', city: 'barranquilla', scope_label: 'barrio villa carolina' }), 'sector Villa Carolina');
   assert.equal(nombreDelAmbito({ scope: 'radio', city: 'bogota', scope_label: '1.5 km a la redonda' }), '1,5 km a la redonda');
   assert.equal(nombreDelAmbito(null), '');
 });

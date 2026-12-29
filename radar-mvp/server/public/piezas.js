@@ -22,7 +22,7 @@
   const invitacion = (cupo) => pieza({
     titulo: `Descubre <b>${cupo} oportunidades</b> de inmuebles al mes`,
     texto: 'Con tu cuenta gratis, de cada una ves:',
-    lista: ['La dirección y el mapa', 'El contacto de quien vende', 'El aviso original'],
+    lista: ['La dirección exacta', 'El contacto de quien vende', 'El aviso original'],
     boton: 'Crear cuenta gratis',
     href: '/login',
   });

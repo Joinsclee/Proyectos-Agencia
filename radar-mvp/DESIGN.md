@@ -35,7 +35,20 @@ siempre con la palabra al lado («53% menos»). Nada se dice solo con color.
 - Botones de 48 px; los compactos, 38 en computador y 44 en celular. Nada que se toque baja de 44 en celular.
 - Redondeos de 8 y 6. Una sola sombra, para lo que flota. Sin degradados, sin cajas dentro de cajas, sin iconos de adorno.
 - El foco es un aro de 3 px: morado sobre claro, dorado sobre oscuro.
-- Un momento animado, el de la regla de la portada: menos de dos segundos, una vez, y nada con «reducir movimiento».
+- Dos momentos animados: la regla de la portada (menos de dos segundos, una vez) y el recorrido del mapa de «Crea tu cuenta», que
+  lleva su botón para pararlo y se para solo al escribir. Con «reducir movimiento», ninguno.
+
+## Los mapas
+
+`mapa.js` los dibuja todos con MapLibre (`public/vendor/`, servido por Radar) y las calles de OpenFreeMap, sin llave y sin
+cookies: salen siempre, sin pedir permiso. La línea «© OpenFreeMap OpenMapTiles OpenStreetMap» es obligatoria y va a la vista.
+
+- **De día, en cada ficha**: lavanda y blanco, con un círculo morado. El punto dorado, solo si el aviso publica el sitio. Con el
+  sector, un círculo de 800 m; con el municipio, el mapa sin marca. La nota de debajo dice siempre cuál de los tres es.
+- **De noche, en «Crea tu cuenta»** (`mapa-acceso.js`): una luz por oportunidad. Va en su franja, con las letras sobre fondo liso.
+- **Sin cuenta el punto exacto no sale del servidor.** Una ficha cerrada lleva el centro de su kilómetro (`server/ubicacion.ts`) y
+  cada luz va a medio camino de otra oportunidad cercana (`server/mapa.ts`): así tampoco cae en el mar.
+- Si no llegan las calles, la ficha lo dice y «Crea tu cuenta» se queda en el país. Sin WebGL sale el dibujo de puntos.
 
 ## Lo que decidió Andrés
 
@@ -47,6 +60,9 @@ siempre con la palabra al lado («53% menos»). Nada se dice solo con color.
 - La hoja del banco nunca sale en una lista: solo su foto recortada (`server/foto-banco.ts`), y ante la duda, ninguna.
 - Sin cuenta no se ofrece guardar ni personalizar. Los listados empiezan por el precio menor.
 - Durante el piloto, Pro se anuncia gratis. El recorrido guiado está en pausa.
+
+Y JoinsClee, el 29/12/2026: el mapa se ve en todas las fichas; las cookies se aceptan una vez para todo el sitio; el enlace al
+aviso original va al final de la ficha, una sola vez y en otra pestaña.
 
 ## Antes de dar una pantalla por buena
 

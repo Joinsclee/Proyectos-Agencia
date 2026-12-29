@@ -40,10 +40,33 @@ body > main { flex: 1 0 auto; width: 100%; }
 .entrada .cuenta-marca { position: relative; z-index: 1; display: flex; align-self: flex-start; min-height: 44px; margin: 0; }
 .entrada-titular { position: relative; z-index: 1; max-width: 9.5em; margin-top: auto; color: var(--dorado); font-size: var(--t-44); line-height: 1.02; text-wrap: balance; }
 .entrada-texto { position: relative; z-index: 1; max-width: 46ch; margin-top: 12px; color: var(--claro); font-size: var(--t-19); }
-.entrada-mapa svg { position: absolute; top: 58px; right: -26px; width: auto; max-width: none; height: min(80%, 720px); }
+/* Va de lado a lado entre la marca y la frase. Las letras quedan sobre fondo liso, no sobre las calles. */
+.entrada-mapa { position: relative; flex: 1; min-height: 0; margin: 20px -24px 30px calc(-1 * var(--borde)); background: var(--negro); overflow: hidden; }
+/* El formulario puede ser más alto que la pantalla. El mapa y su frase se quedan enteros a la vista. */
+.entrada-lado:has(.entrada-mapa:not([hidden])) { position: sticky; top: 0; height: 100svh; }
+.entrada-dibujo, .entrada-calles { transition: opacity 0.9s var(--curva); }
+.entrada-calles { position: absolute; inset: 0; opacity: 0; }
+.entrada-calles.es-listo { opacity: 1; }
+.entrada-dibujo:has(+ .es-listo) { opacity: 0; }
+.entrada-dibujo { position: absolute; inset: 0; background: var(--noche); }
+.entrada-dibujo svg { display: block; width: auto; max-width: none; height: 100%; margin-inline: auto; }
 .entrada-mapa path { fill: none; stroke: var(--noche-3); stroke-width: 4; stroke-linecap: round; }
 .entrada-mapa .es-encendido { stroke: var(--dorado); stroke-width: 8; }
 .entrada-mapa text { fill: var(--blanco); stroke: var(--noche); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; font-size: var(--t-13); font-weight: 500; }
+/* Lo que pide una de las luces. */
+.entrada-precio { z-index: 1; padding: 10px 16px 11px; border-radius: var(--r); background: var(--blanco); color: var(--tinta); font-family: var(--texto); font-size: var(--t-15); line-height: 1.3; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .entrada-precio > p { animation: aparece 0.35s var(--curva); } }
+.entrada-precio::after { content: ""; position: absolute; bottom: -7px; left: calc(50% - 8px); border: solid transparent; border-width: 8px 8px 0; border-top-color: var(--blanco); }
+.entrada-precio b { font-size: var(--t-26); font-weight: 600; line-height: 1.1; }
+.entrada-precio .dif { margin-left: 8px; color: var(--morado); font-size: var(--t-19); }
+.entrada-pausa {
+  position: absolute; top: 26px; right: 16px; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px 0 8px;
+  border: 0; border-radius: var(--r); background: none; color: var(--claro); font-size: var(--t-15); font-weight: 500;
+}
+.entrada-pausa:hover { background: var(--encima); color: var(--blanco); }
+.entrada-pausa[hidden], .entrada-pausa .de-seguir, .entrada-pausa.es-pausa .de-pausar { display: none; }
+.entrada-pausa.es-pausa .de-seguir { display: inline; }
+
 .entrada-ficha { margin-bottom: 32px; }
 .entrada-foto { height: clamp(220px, 46svh, 460px); margin: 26px -24px 24px calc(-1 * var(--borde)); }
 .entrada-foto :is(img, .sin-foto) { width: 100%; height: 100%; object-fit: cover; }
@@ -80,6 +103,7 @@ body > main { flex: 1 0 auto; width: 100%; }
 .es-sola .entrada-forma { margin-block: auto; padding: 32px; border-radius: var(--r); background: var(--blanco); }
 #err { margin-top: 20px; }
 .espera { width: 40px; height: 40px; margin-bottom: 20px; border: 4px solid var(--lavanda-2); border-top-color: var(--morado); border-radius: 50%; animation: gira 0.9s linear infinite; }
+@keyframes aparece { from { opacity: 0; } }
 @keyframes gira { to { transform: rotate(360deg); } }
 
 /* ── Tu cuenta ── */
@@ -296,11 +320,13 @@ body > main { flex: 1 0 auto; width: 100%; }
   .acciones-botones { flex-direction: column; gap: 0; }
 
   .entrada:not(.es-sola) { display: block; }
-  .entrada-lado { min-height: 262px; padding: 12px 20px 22px; }
-  .entrada-mapa svg { top: 0; right: -34px; height: 262px; }
+  .entrada-lado { padding: 12px 20px 22px; }
+  .entrada-lado:has(.entrada-mapa:not([hidden])) { position: relative; height: min(56svh, 460px); }
+  .entrada-mapa { margin: 8px -20px 16px; }
+  .entrada-pausa { top: 12px; right: 8px; }
   .entrada-mapa text { display: none; }
-  .entrada-titular { max-width: 8em; font-size: var(--t-26); }
-  .entrada-texto { max-width: 26ch; margin-top: 8px; font-size: var(--t-15); }
+  .entrada-titular { max-width: none; font-size: var(--t-30); }
+  .entrada-texto { max-width: 40ch; margin-top: 8px; font-size: var(--t-15); }
   .entrada-ficha { margin-bottom: 18px; }
   .entrada-foto { height: 180px; margin: 12px -20px 16px; }
   .entrada-ficha .precio b { font-size: var(--t-44); }

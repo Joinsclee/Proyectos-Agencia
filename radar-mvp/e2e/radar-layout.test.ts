@@ -126,12 +126,18 @@ test('el aviso de cookies deja ver el celular y no mueve la página', async () =
     assert.ok(aviso.height <= 82, `El aviso mide ${aviso.height} px en una pantalla de ${width}`);
     assert.ok(Math.abs(aviso.y + aviso.height - barra.y) < 1, 'El aviso va justo encima de la barra de pestañas');
 
-    // El panel toma el foco, y Escape lo devuelve al botón que lo abrió.
-    await page.locator('[data-cookie="config"]').click();
-    assert.equal(await page.locator('#cookie-panel [data-cat="mapas"]').evaluate((e) => e === document.activeElement), true);
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#cookie-panel').count(), 0);
-    assert.equal(await page.locator('[data-cookie="config"]').evaluate((e) => e === document.activeElement), true);
+    // En una ficha cerrada, la barra de abajo es la suya: tampoco lo tapa.
+    await page.goto(await fichaCualquiera((ficha) => Boolean(ficha._bloqueada)), { waitUntil: 'domcontentloaded' });
+    await page.locator('#modal.open .fic-fija').waitFor();
+    await page.waitForFunction(() => {
+      const [aviso, barra] = ['#cookie-banner', '.fic-fija'].map((s) => document.querySelector(s)!.getBoundingClientRect());
+      return Math.abs(aviso!.bottom - barra!.top) < 1;
+    });
+
+    // Se acepta una vez y vale para todo el sitio.
+    await page.locator('[data-cookie="si"]').click();
+    await page.goto(`${baseUrl}/terminos`, { waitUntil: 'load' });
+    assert.equal(await page.locator('#cookie-banner').count(), 0);
 
     await context.close();
   }
@@ -528,6 +534,60 @@ test('lo importante de una ficha se ve sin bajar', async () => {
     }
     await context.close();
   }
+});
+
+const CALLES = 'https://tiles.openfreemap.org/**';
+
+interface FichaDeLista { id: string; _bloqueada?: boolean }
+/** La dirección de la primera ficha de portal que cumpla. */
+async function fichaCualquiera(cumple: (ficha: FichaDeLista) => boolean): Promise<string> {
+  const { data } = await (await fetch(`${baseUrl}/api/portal?pageSize=48`)).json() as { data: FichaDeLista[] };
+  const hallada = data.find(cumple);
+  assert.ok(hallada, 'no hay ninguna ficha así');
+  return `${baseUrl}/?kind=portal&id=${hallada.id}`;
+}
+
+test('la ficha pone el mapa sin pedir permiso, y el enlace al aviso va al final', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  let pedidas = 0;
+  await page.route(CALLES, (route) => { pedidas += 1; return route.abort(); });
+  await page.goto(await fichaCualquiera((ficha) => !ficha._bloqueada), { waitUntil: 'domcontentloaded' });
+  await page.locator('#modal.open h1').waitFor();
+  assert.equal(await page.locator('#cookie-banner').count(), 1, 'nadie ha aceptado nada todavía');
+
+  await page.locator('#modal [data-mapa]').scrollIntoViewIfNeeded();
+  // Aquí no llegan las calles, así que además tiene que decirlo.
+  await page.locator('#modal .fic-mapa-fallo').waitFor({ state: 'visible' });
+  assert.ok(pedidas > 0, 'el mapa no se pidió solo');
+
+  const aviso = page.locator('#modal a[target="_blank"]', { hasText: 'Ver el aviso en' });
+  assert.equal(await aviso.count(), 1);
+  const alto = async (selector: string) => (await page.locator(`#modal ${selector}`).first().boundingBox())!.y;
+  const salida = (await aviso.boundingBox())!.y;
+  for (const antes of ['.fic-lee', '[data-mapa]', '.fic-costos', '.fic-arriendo']) {
+    assert.ok(await alto(antes) < salida, `${antes} va antes del enlace al aviso`);
+  }
+  await context.close();
+});
+
+test('el mapa de «Crea tu cuenta» se puede parar, y se para solo al escribir', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  // Calles de mentira: vacías, para no depender de la red.
+  await page.route(CALLES, (route) => (route.request().url().endsWith('.pbf')
+    ? route.fulfill({ body: '', contentType: 'application/x-protobuf', headers: { 'Access-Control-Allow-Origin': '*' } })
+    : route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }, headers: { 'Access-Control-Allow-Origin': '*' } })));
+  await page.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+  const boton = page.locator('#entrada-pausa');
+  await boton.waitFor({ timeout: 20_000 });
+  assert.equal((await boton.innerText()).trim(), 'Pausar');
+  await boton.click();
+  assert.equal((await boton.innerText()).trim(), 'Seguir');
+  await boton.click();
+  await page.locator('#email').focus();
+  assert.equal((await boton.innerText()).trim(), 'Seguir', 'se mueve al lado de quien escribe');
+  await context.close();
 });
 
 type Cuenta = 'sin cuenta' | 'gratis' | 'pro';

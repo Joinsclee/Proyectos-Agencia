@@ -10,6 +10,7 @@ import { supabase } from '../lib/supabase.js';
 import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES, normalizeCity } from '../lib/types.js';
 import { colapsarRepetidos } from './repetidos.js';
 import { rotarSemanal } from '../engine/rotacion.js';
+import { oportunidadesEnElMapa, SIN_OPORTUNIDADES, type OportunidadConPunto, type OportunidadesEnElMapa } from './mapa.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
 import { claveDeCiudad } from './nombres.js';
 import { evaluarFrescura, type Frescura, type TrabajoCron } from './frescura.js';
@@ -1153,7 +1154,7 @@ function rearmarInmueble(fila: Record<string, any>): FilaInmueble {
 }
 
 /** Inmuebles activos con una rebaja creíble, la mayor primero. */
-const inmueblesRebajados = (desde: number) => supabase.from('inmuebles').select(COLS_DESTACADOS)
+const inmueblesRebajados = (desde: number, columnas: string = COLS_DESTACADOS) => supabase.from('inmuebles').select(columnas)
   .eq('is_active', true)
   .gte('discount_pct', desde)
   .lte('discount_pct', DESCUENTO_MAX)
@@ -1170,17 +1171,17 @@ const inmueblesRebajados = (desde: number) => supabase.from('inmuebles').select(
  * Se desempata por `id` porque la rebaja se repite muchísimo: sin eso la base puede
  * dar la misma fila en dos páginas y saltarse otra.
  */
-async function avisosDePortada(): Promise<FilaInmueble[]> {
-  const pagina = async (desde: number): Promise<FilaInmueble[]> => {
+async function avisosDePortada(columnas: string = COLS_DESTACADOS): Promise<Record<string, any>[]> {
+  const pagina = async (desde: number): Promise<Record<string, any>[]> => {
     const { data } = await conReintentoPorTimeout('destacados/portal', () => (
-      inmueblesRebajados(DESCUENTO_MIN_PORTADA_PORTAL)
+      inmueblesRebajados(DESCUENTO_MIN_PORTADA_PORTAL, columnas)
         .eq('source', 'fincaraiz').eq('is_high', true).not('image_url', 'is', null)
         .order('id').range(desde, desde + FILAS_POR_RESPUESTA - 1)
     ));
-    return ((data ?? []) as Record<string, any>[]).map(rearmarInmueble);
+    return (data ?? []) as unknown as Record<string, any>[];
   };
 
-  const filas: FilaInmueble[] = [];
+  const filas: Record<string, any>[] = [];
   const porTanda = PAGINAS_A_LA_VEZ * FILAS_POR_RESPUESTA;
   for (let desde = 0; desde < POOL_PORTAL; desde += porTanda) {
     const tanda = (await Promise.all(Array.from(
@@ -1213,8 +1214,8 @@ async function traerPoolsDestacados() {
   }
 
   return {
-    portal,
-    bancos: ((bancos.data ?? []) as Record<string, any>[]).map(rearmarInmueble),
+    portal: portal.map(rearmarInmueble),
+    bancos: ((bancos.data ?? []) as unknown as Record<string, any>[]).map(rearmarInmueble),
     remates: ((remates.data ?? []) as Record<string, any>[]).map(sanitizeRemateForDisplay) as FilaRemate[],
   };
 }
@@ -1245,6 +1246,35 @@ export async function destacados(): Promise<Destacados> {
     return destacadosCache.data; // fresco o rancio: se responde ya
   }
   return destacadosInFlight ?? refreshDestacados();
+}
+
+/**
+ * Dónde están las oportunidades de la portada, para el mapa de «Crea tu cuenta».
+ *
+ * Es la única lista que pide el punto, y lo pide aparte: la portada no lo necesita.
+ * De aquí sale ya corrido a otro lugar de su kilómetro y sin el `id` de la ficha, y
+ * solo eso se guarda en memoria. Si no se pudo leer, el mapa sale sin luces.
+ */
+const COLS_DEL_MAPA = 'id, city, zone, type, price, discount_pct, lat:features->lat, lng:features->lng';
+const MAPA_TTL_MS = 60 * 60_000;
+let delMapa: { at: number; data: OportunidadesEnElMapa } | null = null;
+let delMapaInFlight: Promise<OportunidadesEnElMapa> | null = null;
+
+export async function oportunidadesDelMapa(): Promise<OportunidadesEnElMapa> {
+  const vigente = delMapa !== null && Date.now() - delMapa.at < MAPA_TTL_MS;
+  if (!vigente) delMapaInFlight ??= leerOportunidadesDelMapa().finally(() => { delMapaInFlight = null; });
+  return delMapa?.data ?? delMapaInFlight ?? SIN_OPORTUNIDADES;
+}
+
+async function leerOportunidadesDelMapa(): Promise<OportunidadesEnElMapa> {
+  try {
+    const data = oportunidadesEnElMapa(await avisosDePortada(COLS_DEL_MAPA) as OportunidadConPunto[]);
+    delMapa = { at: Date.now(), data };
+    return data;
+  } catch (e) {
+    log.warn(`mapa: sin oportunidades (${e instanceof Error ? e.message : String(e)})`);
+    return delMapa?.data ?? SIN_OPORTUNIDADES;
+  }
 }
 
 function refreshDestacados(): Promise<Destacados> {
