@@ -27,7 +27,8 @@ import {
   type ListQuery,
 } from './queries.js';
 import { parametrosGastos, warmParametrosGastos } from './parametros-gastos.js';
-import { fichasDe } from './destacados.js';
+import { fichasDe, visiblesDe } from './destacados.js';
+import { sinLaQueAbre } from './oportunidad-semanal.js';
 import { IdentidadNoDisponible, registerUser, loginUser, refreshSession } from './auth.js';
 import { solicitarRecuperacion, restablecerPassword, correoDeRecuperacionDisponible } from './recuperar-password.js';
 import { analyzeProperty, marketOnly, rentalOnly } from './analysis.js';
@@ -1314,7 +1315,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         const estadoHome = estadoCupo(cupoHome, planHome);
         const acceso = { desbloqueadas: cupoHome.desbloqueadas, restantes: estadoHome.restantes };
         const seleccion = await destacados();
-        const bloques = seleccion.bloques.map((bloque) => ({
+        const { semanal } = seleccion;
+        const bloques = sinLaQueAbre(seleccion.bloques, semanal?.ficha.id).map((bloque) => ({
           ...bloque,
           grupos: bloque.grupos.map((grupo) => ({
             ...grupo,
@@ -1324,15 +1326,17 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // El mismo resumen comercial del listado, calculado sobre lo que la persona
         // tiene delante en la portada: sirve para el aviso de "esto es lo que no
         // puedes abrir todavía" sin inventar una segunda métrica.
-        const todas = bloques.flatMap((bloque) => fichasDe(bloque as any));
+        const abre = semanal ? redactarMixta([semanal.ficha] as any[], planHome, acceso) : [];
+        const todas = [...abre, ...bloques.flatMap((bloque) => fichasDe(bloque as any))];
         return sendJSON(res, 200, {
           ok: true,
+          semanal: semanal ? { ...semanal, ficha: abre[0] } : null,
           plan: planHome,
           cupo: estadoHome,
           semana: seleccion.semana,
           periodo: seleccion.periodo,
           total: todas.length,
-          visibles: seleccion.visibles,
+          visibles: bloques.reduce((suma, bloque) => suma + visiblesDe(bloque as any), abre.length),
           bloqueo: resumenBloqueo(todas),
           bloques,
         });

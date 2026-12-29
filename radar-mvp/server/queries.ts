@@ -3,6 +3,8 @@
  * con filtros + paginación. A diferencia del HTML estático para GHL, acá no hay
  * topes — se devuelven todos los resultados de cada ciudad, paginados.
  */
+import { compararInmueble, type InmuebleAComparar } from './analysis.js';
+import { elegirOportunidad, sigueValiendo } from './oportunidad-semanal.js';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
 import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES, normalizeCity } from '../lib/types.js';
@@ -1238,12 +1240,33 @@ export async function destacados(): Promise<Destacados> {
 function refreshDestacados(): Promise<Destacados> {
   destacadosInFlight = traerPoolsDestacados()
     .then((pools) => {
-      const data = armarDestacados(pools);
+      const armada = armarDestacados(pools);
+      const data = { ...armada, semanal: sigueValiendo(destacadosCache?.data ?? null, armada) };
       destacadosCache = { at: Date.now(), data };
+      if (!data.semanal) buscarOportunidad(data);
       return data;
     })
     .finally(() => { destacadosInFlight = null; });
   return destacadosInFlight;
+}
+
+/**
+ * Busca por detrás la oportunidad que abre la portada. Medirla trae todos los avisos de su
+ * ciudad, así que nadie espera por ella: hasta que llega, la portada abre con las tarjetas.
+ */
+const DESCANSO_ENTRE_BUSQUEDAS_MS = 60 * 60_000;
+let ultimaBusqueda = 0;
+function buscarOportunidad(data: Destacados): void {
+  // Si ninguna cumplió, no se vuelven a medir las mismas cada diez minutos.
+  if (Date.now() - ultimaBusqueda < DESCANSO_ENTRE_BUSQUEDAS_MS) return;
+  ultimaBusqueda = Date.now();
+  const medir = async (id: string) => {
+    const fila = await getProperty('portal', id) as (FilaInmueble & InmuebleAComparar) | null;
+    return fila && { fila, ...(await compararInmueble(fila)) };
+  };
+  void elegirOportunidad(data.bloques, medir, (m) => log.warn(m)).then((semanal) => {
+    if (semanal && destacadosCache?.data === data) destacadosCache = { ...destacadosCache, data: { ...data, semanal } };
+  });
 }
 
 /** Precalienta la portada al arrancar: es lo primero que verá el primer visitante. */

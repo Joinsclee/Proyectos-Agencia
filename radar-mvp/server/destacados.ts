@@ -24,6 +24,7 @@ import { esPlausible } from '../engine/plausibilidad.js';
 import { rotarSemanal, semanaISO } from '../engine/rotacion.js';
 import { periodoDe } from './cupo.js';
 import { claveDeCiudad } from './nombres.js';
+import type { OportunidadSemanal } from './oportunidad-semanal.js';
 
 export type FuenteDestacado = 'portal' | 'banco' | 'remate';
 
@@ -798,6 +799,8 @@ export interface Destacados {
   total: number;
   /** Las que se pintan antes de que nadie pulse nada. */
   visibles: number;
+  /** La que abre la portada. La pone `queries.ts`: hay que medirla contra la base. */
+  semanal?: OportunidadSemanal | null;
 }
 
 /** Cuántas fichas de un bloque se pintan de entrada. */

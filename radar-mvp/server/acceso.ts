@@ -15,6 +15,7 @@
  * la respuesta y bastaba abrir las herramientas del navegador para leerlos. Lo que
  * el usuario no ha pagado no debe salir del servidor.
  */
+import { porQueNoSeCompara } from './parecidos.js';
 import { clasificar, type CreceTier } from '../engine/crece.js';
 import { estadoCupo, leerCupo, yaDesbloqueada, type Cupo } from './cupo.js';
 import { accesoRemate, origenDemandante, requiereSuscripcionRemate } from '../engine/remates-legal.js';
@@ -214,7 +215,9 @@ const CLAVE_FEATURE_PERMITIDA = new Set(['image_url', 'images', 'photos', 'thumb
  * saltarse la suscripción y llegar al inmueble por fuera: dirección exacta,
  * descripción, enlace y datos de contacto de la fuente.
  */
-export function redactar<T extends Record<string, any>>(row: T, acceso: Acceso): T {
+export function redactar<T extends Record<string, any>>(entera: T, acceso: Acceso): T {
+  const motivo = porQueNoSeCompara(entera);
+  const row: T = motivo ? { ...entera, _sin_comparar: motivo } : entera;
   if (acceso.completa) return { ...row, _acceso: acceso };
   const f = { ...((row.features ?? {}) as Record<string, any>) };
   const hojaReservada = [row.image_url, f.image_url, f.thumbnail, f.images, f.photos].flat().some(traeHoja);
