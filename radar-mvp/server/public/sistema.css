@@ -331,6 +331,8 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
 
 /* ── Ventanas y avisos ── */
 
+/* Con una ventana abierta, rodar mueve la ventana y no la lista de detrás. */
+html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .ventana { width: min(92vw, 520px); max-height: min(86dvh, 760px); padding: 26px; overflow: auto; border: 0; border-radius: var(--r); background: var(--blanco); color: var(--tinta); }
 .ventana-filtros { width: min(92vw, 720px); }
 .ventana::backdrop { background: var(--velo); }
@@ -371,8 +373,8 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
 /* ── Pantallas más angostas ── */
 
 @media (max-width: 1240px) {
-  .tablero-cab, .card.es-fila { grid-template-columns: 96px minmax(0, 3fr) 122px minmax(0, 3fr) 92px 60px; column-gap: 18px; }
-  body:not(.sin-cuenta) .tablero:not(.es-dias) :is(.tablero-cab, .card.es-fila) { grid-template-columns: 96px minmax(0, 3fr) 122px minmax(0, 3fr) 92px 60px 44px; }
+  .tablero-cab, .card.es-fila { grid-template-columns: 96px minmax(0, 3fr) 122px minmax(0, 3fr) 92px 74px; column-gap: 18px; }
+  body:not(.sin-cuenta) .tablero:not(.es-dias) :is(.tablero-cab, .card.es-fila) { grid-template-columns: 96px minmax(0, 3fr) 122px minmax(0, 3fr) 92px 74px 44px; }
   .fila-fuente, .tablero-cab .tablero-fuente { display: none; }
   .es-fila .estrellas + .valor-nombre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .es-fila .valor-nombre { font-size: var(--t-13); }
@@ -390,7 +392,7 @@ body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-t
 @media (max-width: 1000px) {
   .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-template-columns: 96px minmax(0, 1fr) 196px 130px; column-gap: 20px; }
   body:not(.sin-cuenta) .tablero.es-dias :is(.tablero-cab, .card.es-fila) { grid-template-columns: 96px minmax(0, 1fr) 196px 120px 44px; column-gap: 16px; }
-  .tablero-cab, .card.es-fila { grid-template-columns: 84px minmax(0, 1fr) 92px 126px 92px 60px; column-gap: 14px; }
+  .tablero-cab, .card.es-fila { grid-template-columns: 84px minmax(0, 1fr) 92px 126px 92px 74px; column-gap: 14px; }
   body:not(.sin-cuenta) .tablero:not(.es-dias) :is(.tablero-cab, .card.es-fila) { grid-template-columns: 84px minmax(0, 1fr) 84px 110px 88px 56px 44px; column-gap: 12px; }
   .es-fila { padding-block: 10px; }
   .es-fila .card-img-wrap { width: 84px; height: 64px; }
