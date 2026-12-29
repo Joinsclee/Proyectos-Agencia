@@ -206,7 +206,7 @@ const conSesion = (sesion, ruta, opciones = {}) => fetch(ruta, {
  * Entra con lo que trajo la vuelta. Si la cuenta acaba de nacer, antes van las casillas.
  *
  * Si no se puede leer la cuenta, se entra: quien ya la tenía no puede quedarse fuera por eso, y a una nueva se
- * le vuelven a pedir la próxima vez.
+ * las pide la primera página que la lea (`pasarPorLasCasillas`, en `sesion.js`).
  */
 async function entrar(sesion, refresco) {
   const destino = gastarDestino();
@@ -256,6 +256,9 @@ if (token && params.get('type') === 'recovery') {
 } else if (token && proveedor) {
   history.replaceState(null, '', '/auth/callback');
   void entrar(token, params.get('refresh_token'));
+} else if (query.get('aceptar') && localStorage.getItem('radar_token')) {
+  // Ya había entrado: solo le faltan las casillas.
+  void entrar(localStorage.getItem('radar_token'));
 } else if (crudo) {
   fail(crudo);
 } else if (query.get('code')) {

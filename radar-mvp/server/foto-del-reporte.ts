@@ -5,7 +5,7 @@
  * documento porque el portal tarde en contestar.
  */
 import sharp from 'sharp';
-import { fetchConLimite } from '../lib/fetch-con-limite.js';
+import { fetchConLimite, leerConTope } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
 import { fotoRecortada } from './fotos-de-banco.js';
 import { enLinea } from './papel.js';
@@ -57,8 +57,7 @@ const pedir = fetchConLimite(ESPERA_MS, 'El servidor de la foto');
 async function bajar(direccion: string): Promise<Buffer> {
   const respuesta = await pedir(direccion, { redirect: 'error' });
   if (!respuesta.ok) throw new Error(`respondió ${respuesta.status}`);
-  if (Number(respuesta.headers.get('content-length')) > MAX_BYTES) throw new Error('la foto pesa demasiado');
-  return Buffer.from(await respuesta.arrayBuffer());
+  return leerConTope(respuesta, MAX_BYTES, 'la foto');
 }
 
 const log = createLogger('foto-del-reporte');

@@ -186,6 +186,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const escritos = etiquetasDe(pagina).map(({ etiqueta, atributos }) => crearElemento(registro, etiqueta, atributos));
   for (const uno of escritos) if (uno.id) elementos.set(uno.id, uno);
   const peticiones: string[] = [];
+  const destinos: string[] = [];
+  const pestana = new Map<string, string>();
   const pendientes: Array<{ cuando: number; f: () => void; n: number }> = [];
   let reloj = Date.UTC(2026, 11, 27, 15);
 
@@ -212,7 +214,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
       body: cuerpo,
       cookie: '',
     }),
-    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, reload() {} },
+    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, reload() {}, replace(a: string) { destinos.push(a); } },
+    sessionStorage: { getItem: (clave: string) => pestana.get(clave) ?? null, setItem(clave: string, valor: string) { pestana.set(clave, valor); } },
     localStorage: {
       getItem: (clave: string) => almacen.get(clave) ?? null,
       setItem(clave: string, valor: string) { almacen.set(clave, String(valor)); },
@@ -254,6 +257,10 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   };
   return {
     peticiones, asentar,
+    /** A qué páginas mandó, en orden. */
+    destinos,
+    /** Lo guardado solo para esta pestaña. */
+    pestana,
     /** Cada vez que un guion mueve el foco, en orden. */
     focos: registro.focos,
     /** Dónde está el foco ahora. */

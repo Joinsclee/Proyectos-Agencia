@@ -6,7 +6,7 @@
  */
 import type { ServerResponse } from 'node:http';
 import { env } from '../lib/env.js';
-import { fetchConLimite } from '../lib/fetch-con-limite.js';
+import { fetchConLimite, leerConTope } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
 import { MODO_DEMO, supabase } from '../lib/supabase.js';
 import { allowCrossOriginImageEmbedding } from './http-security.js';
@@ -118,8 +118,7 @@ async function descargarHoja(hoja: string): Promise<Buffer> {
   }
   const respuesta = await pedirHoja(hoja, { redirect: 'error' });
   if (!respuesta.ok) throw new Error(`el almacén respondió ${respuesta.status}`);
-  if (Number(respuesta.headers.get('content-length')) > MAX_BYTES) throw new Error('la hoja pesa demasiado');
-  return Buffer.from(await respuesta.arrayBuffer());
+  return leerConTope(respuesta, MAX_BYTES, 'la hoja');
 }
 
 const log = createLogger('fotos-de-banco');

@@ -341,7 +341,7 @@ async function leerLaCuenta() {
   auth.user = guardados.user || null;
   if (!auth.token) return true; // En la demo sin elegir persona no hay más.
   const datos = await pedirALaCuenta('/api/account');
-  if (!datos) return false;
+  if (!datos || RadarSesion.pasarPorLasCasillas(datos.account)) return false;
   ponerLoDeLaCuenta(datos.account);
   return true;
 }

@@ -65,6 +65,27 @@ test('sin cuenta, ninguna lista deja salir la hoja ni la fuente de una ficha cer
     'la lista de bancos tiene que incluir alguna a la que se le quitó la hoja');
 });
 
+test('sin cuenta no sale el expediente de ningún remate, tampoco de los que se ven gratis', async () => {
+  const gratis = remates.filter((f) => accesoRemateFicha(f, 'anonimo').completa && f.defendant);
+  assert.ok(gratis.length, 'sin remates gratis con expediente no se prueba nada');
+  const suyos = gratis.flatMap((f) => [f.defendant, f.trustee, f.case_number, f.matricula_inmobiliaria, f.address, f.source_url, f.description, f.features.copia_publicacion])
+    .filter(Boolean).map((dato) => JSON.stringify(dato));
+  const uno = gratis[0]!;
+  for (const ruta of ['/api/home', '/api/todas?pageSize=100', '/api/remates?pageSize=100', `/api/property?kind=remate&id=${uno.id}`]) {
+    const { texto } = await pedir(ruta);
+    assert.deepEqual(suyos.filter((dato) => texto.includes(dato)), [], ruta);
+  }
+  const { json } = await pedir(`/api/property?kind=remate&id=${uno.id}`);
+  assert.deepEqual([json.data._bloqueada, json.data._acceso.sinExpediente], [undefined, true], 'no se cobra: solo pide cuenta');
+  assert.equal(json.data.minimum_bid, uno.minimum_bid);
+
+  const analisis = await pedir('/api/analyze', { cuerpo: { kind: 'remate', id: uno.id } });
+  assert.deepEqual([analisis.estado, analisis.json.requiere], [401, 'registro'], 'el análisis cita el aviso');
+
+  const conCuenta = await pedir(`/api/property?kind=remate&id=${uno.id}`, { cuenta: 'gratis' });
+  assert.equal(conCuenta.json.data.defendant, uno.defendant);
+});
+
 test('sin cuenta, la ficha de banco cerrada llega sin su hoja y avisa de que existe', async () => {
   const { json, texto } = await pedir(`/api/property?kind=banco&id=${conHoja.id}`);
   assert.equal(json.data._bloqueada, true);

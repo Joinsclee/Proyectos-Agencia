@@ -238,7 +238,7 @@ export async function abrirPanel(red: Red = {}) {
     setTimeout: (reintentar: () => void) => { reintentarLaCuenta = reintentar; },
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
     auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
-    RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {} },
+    RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {}, pasarPorLasCasillas: () => false },
     savedSimulations: new Map(), radarAlert: null, otrasAlertas: 0, guestSimulations: () => [],
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
     favSet: new Set(), TABLA_CRECE: [],

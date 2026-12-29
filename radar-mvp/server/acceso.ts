@@ -53,6 +53,11 @@ export interface Acceso {
    * mil que son gratis para cualquiera.
    */
   desbloqueada?: boolean;
+  /**
+   * Un remate que no se cobra, mirado sin cuenta: se ve la subasta y no el expediente, que trae
+   * nombres, cédulas y teléfonos de terceros. La página ya lo tapaba, pero viajaba igual.
+   */
+  sinExpediente?: true;
 }
 
 const LIBRE: Acceso = { completa: true, motivo: null, avisoRiesgo: false };
@@ -118,7 +123,10 @@ export function accesoRemateFicha(
   const origen = row.origen_demandante === 'bancario' ? 'bancario' : origenDemandante(false);
   const a = accesoRemate(origen, descuento);
   if (requiereSuscripcionRemate(a)) return bloqueo(plan, 'remate', cupo);
-  return { completa: true, motivo: null, avisoRiesgo: a === 'gratis_con_aviso' };
+  return {
+    completa: true, motivo: null, avisoRiesgo: a === 'gratis_con_aviso',
+    ...(plan === 'anonimo' ? { sinExpediente: true as const } : {}),
+  };
 }
 
 /**
@@ -225,18 +233,22 @@ const CLAVE_FEATURE_PERMITIDA = new Set(['image_url', 'images', 'photos', 'thumb
  * porcentaje de descuento, ciudad y unas pocas fotos. Se retira lo que permitiría
  * saltarse la suscripción y llegar al inmueble por fuera: dirección exacta,
  * descripción, enlace y datos de contacto de la fuente.
+ *
+ * A un remate gratuito mirado sin cuenta se le quita lo mismo, pero no queda cerrado: conserva todas
+ * sus fotos y no se le ofrece un plan.
  */
 export function redactar<T extends Record<string, any>>(entera: T, acceso: Acceso): T {
   const motivo = porQueNoSeCompara(entera);
   const foto = fotoDeLaHoja(entera);
   const row: T = { ...entera, ...(motivo ? { _sin_comparar: motivo } : {}), ...(foto ? { _foto_banco: foto } : {}) };
-  if (acceso.completa) return { ...row, _acceso: acceso };
+  if (acceso.completa && !acceso.sinExpediente) return { ...row, _acceso: acceso };
+  const fotos = acceso.completa ? Infinity : FOTOS_BLOQUEADA;
   const f = { ...((row.features ?? {}) as Record<string, any>) };
   const hojaReservada = [row.image_url, f.image_url, f.thumbnail, f.images, f.photos].flat().some(traeHoja);
   // Fotos: solo las primeras, sin el resto de la galería. La hoja del banco se quita
   // ANTES de contar: al revés, una hoja entre las tres primeras dejaría dos fotos.
-  if (Array.isArray(f.images)) f.images = f.images.filter((i) => !traeHoja(i)).slice(0, FOTOS_BLOQUEADA);
-  if (Array.isArray(f.photos)) f.photos = f.photos.filter((i) => !traeHoja(i)).slice(0, FOTOS_BLOQUEADA);
+  if (Array.isArray(f.images)) f.images = f.images.filter((i) => !traeHoja(i)).slice(0, fotos);
+  if (Array.isArray(f.photos)) f.photos = f.photos.filter((i) => !traeHoja(i)).slice(0, fotos);
   if (traeHoja(f.image_url)) delete f.image_url;
   if (traeHoja(f.thumbnail)) delete f.thumbnail;
   delete f.description;
@@ -270,7 +282,7 @@ export function redactar<T extends Record<string, any>>(entera: T, acceso: Acces
     ...(hojaReservada ? { _hoja_reservada: true } : {}),
     ...reservados,
     _acceso: acceso,
-    _bloqueada: true,
+    ...(acceso.completa ? {} : { _bloqueada: true }),
   } as T;
 }
 

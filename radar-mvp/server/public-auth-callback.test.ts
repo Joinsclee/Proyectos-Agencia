@@ -71,12 +71,12 @@ test('antes de pedir la contraseña dice de qué cuenta es', async () => {
   assert.equal((await ponerContrasena({ ok: true })).dice, 'Con esta contraseña entrarás a partir de ahora.');
 });
 
-interface Vuelta { cuenta?: () => Promise<unknown>; destino?: string; guarda?: unknown }
+interface Vuelta { cuenta?: () => Promise<unknown>; destino?: string; guarda?: unknown; search?: string; sesion?: string }
 
 /** Abre la vuelta con esa dirección, y con la marca que deja `login.js` al salir hacia el proveedor si la hubo. */
-async function volver(hash: string, marca: string | null, { cuenta = async () => ({ account: {} }), destino: iba, guarda = { ok: true } }: Vuelta = {}) {
+async function volver(hash: string, marca: string | null, { cuenta = async () => ({ account: {} }), destino: iba, guarda = { ok: true }, search = '', sesion }: Vuelta = {}) {
   const elementos = new Map<string, any>();
-  const guardado = new Map<string, string>();
+  const guardado = new Map<string, string>(sesion ? [['radar_token', sesion]] : []);
   const pestana = new Map<string, string>([...(marca ? [['radar_oauth', marca]] : []), ...(iba ? [['radar_oauth_destino', iba]] : [])] as Array<[string, string]>);
   const mandado: unknown[] = [];
   const elemento = (id: string) => {
@@ -94,9 +94,9 @@ async function volver(hash: string, marca: string | null, { cuenta = async () =>
     document: {
       getElementById: elemento,
     },
-    location: { hash, search: '', replace(a: string) { destino = a; } },
+    location: { hash, search, replace(a: string) { destino = a; } },
     history: { replaceState() {} },
-    localStorage: { setItem(k: string, v: string) { guardado.set(k, v); } },
+    localStorage: { getItem: (k: string) => guardado.get(k) ?? null, setItem(k: string, v: string) { guardado.set(k, v); } },
     sessionStorage: { getItem: (k: string) => pestana.get(k) ?? null, removeItem(k: string) { pestana.delete(k); } },
     fetch: async (ruta: string, { headers, body }: { headers: Record<string, string>; body?: string }) => {
       if (body) mandado.push([ruta, headers.Authorization, JSON.parse(body)]);
@@ -182,6 +182,17 @@ test('quien ya tenía cuenta entra sin que se le pregunte nada, también si no s
     assert.equal(r.destino, '/');
     assert.equal(r.guardado.radar_token, 'la-de-ana');
   }
+});
+
+test('a quien entró sin pasar por las casillas se le piden después, y vuelve a donde estaba', async () => {
+  const r = await volver('', null, { cuenta: nueva, search: '?aceptar=1', sesion: 'la-de-ana', destino: '/cuenta' });
+  assert.deepEqual([r.elemento('form-casillas').hidden, r.destino], [false, '']);
+  r.elemento('acepta-terminos').checked = true;
+  await r.elemento('form-casillas').manejadores.submit({ preventDefault() {} });
+  assert.deepEqual([r.mandado.length, r.destino, r.guardado], [1, '/cuenta', { radar_token: 'la-de-ana' }]);
+
+  const sinSesion = await volver('', null, { cuenta: nueva, search: '?aceptar=1' });
+  assert.equal(sinSesion.elemento('form-casillas').hidden, true);
 });
 
 test('la vuelta nunca lleva fuera de Radar', async () => {

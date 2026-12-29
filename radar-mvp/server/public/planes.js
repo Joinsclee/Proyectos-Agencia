@@ -148,6 +148,7 @@ async function leerLaCuenta() {
   try {
     account = (await leer('/api/account')).account ?? null;
   } catch { /* se distingue aquí abajo */ }
+  RadarSesion.pasarPorLasCasillas(account);
   // Si la sesión ya no valía, al preguntar se ha cerrado. Si sigue abierta, lo que falló fue la lectura.
   planSinComprobar = Boolean(RadarSesion.token()) && !account;
   RadarMarco.pintarCuenta({ usuario: account, cuenta: account });

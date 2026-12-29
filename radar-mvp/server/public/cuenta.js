@@ -282,6 +282,7 @@ async function init() {
   if (response.status === 401) return pedirEntrar();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
+  if (RadarSesion.pasarPorLasCasillas(data.account)) return;
   ponerCuenta(data.account);
   RadarMarco.pintarCuenta({ conSesion: true, usuario: account, cuenta: account });
   decirComoLlega(config);

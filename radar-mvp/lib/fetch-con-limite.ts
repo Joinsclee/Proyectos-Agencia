@@ -28,5 +28,29 @@ export function corteTras(ms: number, servicio: string): AbortSignal {
   return corte.signal;
 }
 
+/**
+ * El cuerpo de una respuesta, hasta `maximo` bytes.
+ *
+ * El `content-length` lo escribe el otro servidor y puede no venir: se cuenta lo que llega y se corta
+ * ahí, sin bajarse el resto.
+ */
+export async function leerConTope(respuesta: Response, maximo: number, que: string): Promise<Buffer> {
+  const pesaDemasiado = () => new Error(`${que} pesa demasiado`);
+  if (Number(respuesta.headers.get('content-length')) > maximo) {
+    await respuesta.body?.cancel();
+    throw pesaDemasiado();
+  }
+  if (!respuesta.body) return Buffer.alloc(0);
+  const trozos: Uint8Array[] = [];
+  let van = 0;
+  // Salir del bucle con un error cancela la descarga.
+  for await (const trozo of respuesta.body as unknown as AsyncIterable<Uint8Array>) {
+    van += trozo.length;
+    if (van > maximo) throw pesaDemasiado();
+    trozos.push(trozo);
+  }
+  return Buffer.concat(trozos);
+}
+
 /** Para mandar correos. Quince segundos: a veces hay una persona esperando en pantalla. */
 export const fetchDeCorreo = fetchConLimite(15_000, 'El proveedor de correo');

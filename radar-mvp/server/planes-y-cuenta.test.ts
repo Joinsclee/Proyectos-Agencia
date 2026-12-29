@@ -143,6 +143,19 @@ const abrirCuenta = async (cambios: Red, mandado: any[] = []) => {
 };
 
 type Cuenta = Awaited<ReturnType<typeof abrirCuenta>>;
+
+test('a quien entró sin aceptar los términos se le mandan las casillas, y como mucho una vez por minuto', async () => {
+  const falta = { '/api/account': () => laCuenta({ needsConsent: true }) };
+  for (const p of [await abrirCuenta(falta), await abrirPlanes(falta)]) {
+    assert.deepEqual(p.destinos, ['/auth/callback?aceptar=1']);
+    assert.ok(p.pestana.get('radar_oauth_destino'), 'para volver a donde estaba');
+    const otraVez = () => p.contexto.RadarSesion.pasarPorLasCasillas({ needsConsent: true });
+    assert.equal(otraVez(), false, 'si allí no se pudo leer la cuenta, no se quedan mandándose una a la otra');
+    await p.avanzar(60_000);
+    assert.equal(otraVez(), true);
+  }
+  assert.deepEqual((await abrirCuenta({})).destinos, []);
+});
 const guardarAlerta = async (p: Cuenta) => {
   await p.el('alert-form').manejadores.submit![0]!({ preventDefault() {} });
   await p.asentar();

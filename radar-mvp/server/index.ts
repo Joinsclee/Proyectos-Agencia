@@ -998,8 +998,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           return sendJSON(res, 404, { ok: false, error: 'No pudimos leer este inmueble. Inténtalo de nuevo en un momento.' });
         }
         const accesoAnalisis = accesoSinGastar(quienAnaliza, body.kind, body.id, filaAnalisis);
-        if (!accesoAnalisis.completa) {
-          const requiere = accesoAnalisis.requiere ?? 'suscripcion';
+        if (!accesoAnalisis.completa || accesoAnalisis.sinExpediente) {
+          const requiere = accesoAnalisis.sinExpediente ? 'registro' : accesoAnalisis.requiere ?? 'suscripcion';
           // 401 cuando falta identificarse: es la señal con la que el navegador
           // renueva una sesión caducada. Con 403, a quien ya pagó y dejó la pestaña
           // abierta una hora se le diría que cree una cuenta.

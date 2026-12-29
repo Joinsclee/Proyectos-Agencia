@@ -135,8 +135,8 @@
   }
 
   function pagina(p, c) {
-    // Lo que se cobra lo decide el servidor, no tener sesión. Sin cuenta, además, no se enseña nada del expediente.
-    const tapado = Boolean(p._bloqueada) || !c.conCuenta;
+    // Lo que se cobra lo decide el servidor, no tener sesión. Sin cuenta, además, no manda nada del expediente.
+    const tapado = Boolean(p._bloqueada || p._acceso?.sinExpediente) || !c.conCuenta;
     const audiencia = cuando(p, c.hoy);
     const a = accion(p, c, tapado);
     const pct = posturaPct(p);
