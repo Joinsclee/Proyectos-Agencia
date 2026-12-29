@@ -92,7 +92,7 @@
       return { ficha, parecidos, medio: v.market_ppm2, propio: v.candidate_ppm2, criterios: v.criteria };
     }
     if (respuesta) {
-      const motivo = v?.datos_implausibles ? 'datos' : Number(p.area_m2) > 0 ? 'parecidos' : 'area';
+      const motivo = p.features?.solo_una_parte ? 'parte' : v?.datos_implausibles ? 'datos' : Number(p.area_m2) > 0 ? 'parecidos' : 'area';
       const ficha = { ...p, crece_tier: null, discount_pct: null, _sin_comparar: motivo };
       return { ficha, motivo, dato: v?.datos_implausibles, mercado: respuesta.market };
     }
@@ -108,6 +108,10 @@
     if (motivo === 'datos') {
       return `${POR_QUE_NO_CUADRA[dato] ?? 'Los datos del aviso no permiten comparar este inmueble.'} Suele ser un error al publicarlo: `
         + 'verifícalo en el aviso original antes de sacar conclusiones.';
+    }
+    if (motivo === 'parte') {
+      return 'El banco informa que tiene solo una parte de este inmueble. El precio puede ser el de esa parte o el del inmueble entero, '
+        + 'así que Radar no lo compara. Pregúntalo antes de hacer cuentas.';
     }
     if (motivo === 'area') return `Este aviso no publica el área, así que no se puede calcular su precio por m² ni compararlo.${referencia(mercado)}`;
     return `Radar no encontró suficientes inmuebles parecidos cerca para comparar este precio.${referencia(mercado)}`;
@@ -234,13 +238,14 @@
       ['Garajes', m.parqueaderos && Number(f.garages)], ['Estrato', Number(f.stratum)],
     ]);
     const demas = datos([
+      ['Área del inmueble entero', f.solo_una_parte && area(f.area_entera)],
       ['Área privada', m.construccion && area(f.m2_private)], ['Piso', m.construccion && f.floor && esc(f.floor)],
       ['Antigüedad', m.construccion && f.antiguedad && esc(f.antiguedad)],
       ['Administración', Number(f.administracion) > 0 && `${pesos(f.administracion)} al mes`],
       ['Comodidades', comodidades], ['Dirección', !p._bloqueada && p.address && esc(p.address)],
     ]);
     return `<section aria-labelledby="fic-que"><h2 class="titulo-2" id="fic-que">Qué se vende</h2>${grandes}${demas}
-      ${p._bloqueada ? cerrado(p, c) : `${descripcion(f.description)}${mapa(p)}${herramientas(p, c)}`}</section>`;
+      ${p._bloqueada ? cerrado(p, c) : `${descripcion([f.description, f.observaciones].filter(Boolean).join(' '))}${mapa(p)}${herramientas(p, c)}`}</section>`;
   }
 
   /** Lo que una ficha protegida guarda, en una frase y sin candados. */

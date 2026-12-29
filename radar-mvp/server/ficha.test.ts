@@ -103,6 +103,10 @@ test('sin parecidos no hay regla ni diferencia, y se dice por qué', () => {
   const sinArea = RadarFicha.comparacion({ ...ABIERTA, area_m2: null }, { ok: true, market: { n: 12, median_total: 300_000_000 }, verdict: null }, { modulos: MODULOS });
   assert.deepEqual([sinArea.regla, sinArea.diferencia], [null, '']);
   assert.match(dice(sinArea.frases), /no publica el área.*precio medio de 12 avisos.*es de \$300 millones/);
+  const parte = { ...ABIERTA, area_m2: null, features: { ...ABIERTA.features, solo_una_parte: true, area_entera: 1_152, observaciones: 'El banco cuenta con el 40% <b>.' } };
+  assert.match(dice(RadarFicha.comparacion(parte, { ok: true, market: {}, verdict: null }, { modulos: MODULOS }).frases), /tiene solo una parte.*Pregúntalo antes de hacer cuentas/);
+  assert.match(dice(RadarFicha.inmueble(parte, contexto())), /Área del inmueble entero 1\.152 m².*El banco cuenta con el 40%/);
+  assert.match(RadarFicha.inmueble(parte, contexto()), /40% &lt;b&gt;/, 'lo que escribe el banco no es HTML');
   const raro = RadarFicha.comparacion(ABIERTA, { ok: true, market: {}, verdict: { datos_implausibles: 'ppm2_bajo' } }, { modulos: MODULOS });
   assert.match(dice(raro.frases), /fuera de lo razonable.*verifícalo en el aviso original/);
 });

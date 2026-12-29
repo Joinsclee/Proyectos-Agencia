@@ -35,6 +35,7 @@
   /** Qué se dice cuando no hay comparación. El motivo lo manda el servidor (`server/parecidos.ts`). */
   const SIN_COMPARAR = new Map([
     ['parecidos', { nombre: 'Sin comparables suficientes', linea: 'Faltan avisos parecidos en su sector' }],
+    ['parte', { nombre: 'Precio por verificar', linea: 'El banco tiene solo una parte' }],
     ['area', { nombre: 'Sin área publicada', linea: 'El aviso no trae el área' }],
     ['datos', { nombre: 'Datos por verificar', linea: 'El área o el precio no cuadran' }],
   ]);

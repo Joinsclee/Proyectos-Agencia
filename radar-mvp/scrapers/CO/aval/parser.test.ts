@@ -69,17 +69,17 @@ test('el texto se guarda entero, también lo que va detrás de una zeta', () => 
   assert.deepEqual([description, observaciones], ['Cocina, zona de ropas y terraza.', 'La venta se realiza como cuerpo cierto.']);
 });
 
-test('si el banco solo vende una parte, no se compara con el mercado: su precio por metro no es el del inmueble', () => {
+test('si el banco solo tiene una parte, no se compara con el mercado: su precio por metro no es el del inmueble', () => {
   for (const cambios of [
     { observaciones: 'El banco solo cuenta con una participación del 40.66% de la totalidad del inmueble.' },
     { descripcion: '6.64% sobre los derechos del 25% sobre 2 lotes.' },
     { descripcion: '1,43% Sobre derechos fiduciarios de los lotes 1a y 1b.' },
   ]) {
     const leida = ficha(cambios);
-    assert.equal(leida.area_m2, null);
-    assert.equal(leida.area_raw, '52.30 m²', 'el dato del banco se conserva');
+    assert.deepEqual([leida.area_m2, leida.solo_una_parte, leida.area_entera], [null, true, 52.3]);
   }
-  assert.equal(ficha({ descripcion: 'Zonas verdes en el 40% del conjunto.' }).area_m2, 52.3);
+  const entera = ficha({ descripcion: 'Zonas verdes en el 40% del conjunto.' });
+  assert.deepEqual([entera.area_m2, entera.solo_una_parte, entera.area_entera], [52.3, false, null]);
 });
 
 test('lo que no es para el Radar se aparta sin ruido; lo que no se entiende, se dice', () => {

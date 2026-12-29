@@ -113,6 +113,8 @@ function toInmueble(fields: AvalFields, imageUrl: string | null, sourcePdfUrl: s
   if (fields.description) features.description = fields.description;
   if (fields.observaciones) features.observaciones = fields.observaciones;
   if (fields.address) features.address_raw = fields.address;
+  if (fields.solo_una_parte) features.solo_una_parte = true;
+  if (fields.area_entera) features.area_entera = fields.area_entera;
 
   return {
     country_code: COUNTRY,

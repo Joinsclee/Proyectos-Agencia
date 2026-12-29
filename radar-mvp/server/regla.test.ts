@@ -40,9 +40,10 @@ test('la valoración sale de la categoría, y lo caro se lee igual en sus cuatro
   }
 });
 
-test('sin comparación se dice cuál de las tres cosas pasó, y no se dibuja una distancia', () => {
+test('sin comparación se dice qué pasó, y no se dibuja una distancia', () => {
   const casos = [
     ['parecidos', 'Sin comparables suficientes', 'Faltan avisos parecidos en su sector'],
+    ['parte', 'Precio por verificar', 'El banco tiene solo una parte'],
     ['area', 'Sin área publicada', 'El aviso no trae el área'],
     ['datos', 'Datos por verificar', 'El área o el precio no cuadran'],
     [undefined, 'Sin comparables suficientes', 'Faltan avisos parecidos en su sector'],

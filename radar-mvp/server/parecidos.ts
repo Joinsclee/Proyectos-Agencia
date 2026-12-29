@@ -45,11 +45,12 @@ export function separarParecidos(veredicto: Verdict): { verdict: Verdict; pareci
 }
 
 /** Por qué una ficha no tiene comparación. */
-export type SinComparar = 'area' | 'datos' | 'parecidos';
+export type SinComparar = 'parte' | 'area' | 'datos' | 'parecidos';
 
 /** `null` si la tiene, o si es un remate, que se mide contra su avalúo. */
 export function porQueNoSeCompara(fila: Record<string, any>): SinComparar | null {
   if (fila.crece_tier || 'minimum_bid' in fila) return null;
+  if (fila.features?.solo_una_parte) return 'parte';
   if (!(Number(fila.area_m2) > 0)) return 'area';
   if (motivoImplausible({ type: fila.type, area_m2: Number(fila.area_m2), price: Number(fila.price) })) return 'datos';
   return 'parecidos';

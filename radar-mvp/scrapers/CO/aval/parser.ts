@@ -8,6 +8,9 @@ export interface AvalFields {
   price_raw: string;          // '$154.000.000' textual
   area_m2: number | null;
   area_raw: string | null;    // '52.30 m²' textual
+  /** El banco solo tiene una parte: `area_m2` queda vacía, para que no se compare, y lo que mide va en `area_entera`. */
+  solo_una_parte: boolean;
+  area_entera: number | null;
   source_id: string;
   city: string;
   zone: string | null;
@@ -46,10 +49,10 @@ const TIPO = new RegExp(`(?<![\\p{L}])(${Object.keys(TIPOS).join('|')})(?:e?s)?(
 const FUERA_DE_COLOMBIA = /[,\-–—]\s*(Ecuador|Panam[aá])\s*$/i;
 
 /**
- * El banco vende solo su parte, o derechos sobre el inmueble. El precio puede ser el de esa parte y el
- * área es la del inmueble entero: un 6,64 % de dos lotes salía con un 99,9 % de descuento.
+ * El banco dice que solo tiene una parte, o derechos. El precio puede ser el de esa parte y el área es la
+ * del inmueble entero: un 6,64 % de dos lotes salía con un 99,9 % de descuento.
  */
-const VENDE_UNA_PARTE = /participaci[oó]n|derechos\s+fiduciarios|\d\s?%\s+sobre/i;
+const SOLO_UNA_PARTE = /participaci[oó]n|derechos\s+fiduciarios|\d\s?%\s+sobre/i;
 
 const seguido = (texto: string): string => texto.replace(/\s+/g, ' ').trim();
 
@@ -87,6 +90,7 @@ export function leerPagina(texto: string): PaginaDeAval {
   if (!price || !type || !codigo) return { que: 'ilegible', linea: `${importe ?? 'sin precio'} · ${ficha}`.slice(0, 120) };
 
   const { area_m2, area_raw } = areaDe(ficha);
+  const solo_una_parte = SOLO_UNA_PARTE.test(texto);
   return {
     que: 'ficha',
     campos: {
@@ -94,8 +98,10 @@ export function leerPagina(texto: string): PaginaDeAval {
       type,
       price,
       price_raw: `$${importe}`,
-      area_m2: VENDE_UNA_PARTE.test(texto) ? null : area_m2,
+      area_m2: solo_una_parte ? null : area_m2,
       area_raw,
+      solo_una_parte,
+      area_entera: solo_una_parte ? area_m2 : null,
       source_id: codigo,
       // «Ciudad - Departamento», «Ciudad – Departamento» o «Ciudad, Departamento».
       city: /^([^,\-–—]+?)\s*[,\-–—]\s*.+$/.exec(ciudad)?.[1]?.trim() ?? ciudad,

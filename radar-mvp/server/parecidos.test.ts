@@ -29,10 +29,11 @@ test('sin parecidos no hay nada que dibujar', () => {
   assert.equal(resumirParecidos(undefined, 1), null);
 });
 
-test('una ficha sin comparación dice cuál de las tres cosas pasó', () => {
+test('una ficha sin comparación dice qué pasó', () => {
   const base = { type: 'apartment', price: 300_000_000, area_m2: 60, crece_tier: null };
   assert.equal(porQueNoSeCompara({ ...base, crece_tier: 'mercado' }), null);
   assert.equal(porQueNoSeCompara({ ...base, area_m2: null }), 'area');
+  assert.equal(porQueNoSeCompara({ ...base, area_m2: null, features: { solo_una_parte: true } }), 'parte');
   assert.equal(porQueNoSeCompara({ ...base, area_m2: 3 }), 'datos');
   assert.equal(porQueNoSeCompara({ ...base, price: 900_000_000_000 }), 'datos');
   assert.equal(porQueNoSeCompara(base), 'parecidos');
