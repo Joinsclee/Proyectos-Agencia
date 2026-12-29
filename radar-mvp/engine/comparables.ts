@@ -361,7 +361,7 @@ export function evaluate(
     const comps = base.filter((comp) => matches(candidate, comp, level, cfg));
     if (comps.length < cfg.minComparables) continue;
 
-    const ppm2s = comps.map((c) => c.ppm2);
+    const ppm2s = comps.map((c) => c.ppm2).sort((a, b) => a - b);
     const clean = trimOutliers(ppm2s); // sin atípicos para percentiles estables
     const market = robustMedian(ppm2s);
     if (!Number.isFinite(market) || market <= 0) continue;

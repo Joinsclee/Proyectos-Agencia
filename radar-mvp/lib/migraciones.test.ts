@@ -12,6 +12,7 @@ import { arrancarPostgres, type PostgresTemporal } from './pruebas/postgres-temp
 
 const PERMISOS = '20261227000001_cerrar_permisos_publicos.sql';
 const LIMPIEZA = '20261227000002_limpieza_por_fuente.sql';
+const CARGA_RAPIDA = '20261229000001_carga_rapida.sql';
 
 const posible = arrancarPostgres(PERMISOS);
 const base = posible as PostgresTemporal;
@@ -79,11 +80,13 @@ describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres
   const ficha = (nombre: string, fuente: string, haceDias: number, activa = true, ciudad = 'cali'): string =>
     `insert into public.inmuebles (country_code, city, source, source_id, source_url, price, is_active, last_seen_at)
       values ('CO', '${ciudad}', '${fuente}', '${nombre}', 'https://example.com/${nombre}', 100, ${activa}, now() - interval '${haceDias} days');`;
-  const limpiar = (tope = 1000): number => Number(base.sql(`select public.purgar_no_vistos(45, ${tope});`, 'service_role'));
+  const limpiarTabla = (tabla: string, tope = 1000): number =>
+    Number(base.sql(`select public.purgar_no_vistos(45, ${tope}, '${tabla}');`, 'service_role'));
+  const limpiar = (tope = 1000): number => limpiarTabla('inmuebles', tope) + limpiarTabla('rental_listings', tope);
   const quedan = (tabla = 'inmuebles'): string =>
     base.sql(`select coalesce(string_agg(source_id, ',' order by source_id), '') from public.${tabla};`);
 
-  before(() => base.aplicar(LIMPIEZA));
+  before(() => { base.aplicar(LIMPIEZA); base.aplicar(CARGA_RAPIDA); });
   beforeEach(() => {
     base.sql('truncate public.inmuebles, public.rental_listings, public.scraping_logs cascade;');
     base.sql('reset role; truncate auth.users cascade;');
@@ -220,9 +223,79 @@ describe('limpieza de fichas caducadas', { skip: posible ? false : 'sin Postgres
     assert.equal(limpiar(2), 0);
   });
 
+  // Buscar en las dos tablas en la misma orden podía pasar de los 30 s y deshacerse entera.
+  test('cada llamada limpia una sola tabla, y otra no se deja', () => {
+    base.sql(cargas('fincaraiz', CADA_SEMANA) + cargas('fincaraiz-arriendo', CADA_SEMANA) + ficha('venta-vieja', 'fincaraiz', 60) + `
+      insert into public.rental_listings (country_code, city, source, source_id, source_url, monthly_rent, last_seen_at)
+      values ('CO', 'cali', 'fincaraiz', 'arriendo-viejo', 'https://example.com/1', 100, now() - interval '60 days');`);
+
+    assert.equal(limpiarTabla('inmuebles'), 1);
+    assert.deepEqual([quedan(), quedan('rental_listings')], ['', 'arriendo-viejo']);
+    assert.equal(limpiarTabla('inmuebles'), 0);
+    assert.equal(limpiarTabla('rental_listings'), 1);
+    assert.throws(() => limpiarTabla('remates'), /remates/);
+  });
+
+  test('el servidor que aún no se ha actualizado puede seguir llamándola como antes', () => {
+    base.sql(cargas('fincaraiz', CADA_SEMANA) + ficha('venta-vieja', 'fincaraiz', 60));
+
+    assert.equal(base.sql('select public.purgar_no_vistos(p_days => 45, p_max => 1000);', 'service_role'), '1');
+  });
+
+  test('si la búsqueda se come el tiempo, borra igualmente un grupo: devolver cero sería decir que acabó', () => {
+    base.sql(cargas('fincaraiz', CADA_SEMANA) + `
+      insert into public.inmuebles (country_code, city, source, source_id, source_url, price, last_seen_at)
+      select 'CO', 'cali', 'fincaraiz', 'v' || n, 'https://example.com/' || n, 100, now() - interval '60 days' from generate_series(1, 1200) n;`);
+    const lenta = base.sql(`select replace(pg_get_functiondef('public.purgar_no_vistos(integer, integer, text)'::regprocedure), '15 seconds', '0 seconds');`);
+    base.sql(`${lenta};`);
+
+    assert.deepEqual([limpiar(), limpiar(), limpiar(), limpiar()], [500, 500, 200, 0]);
+    base.aplicar(CARGA_RAPIDA);
+  });
+
   test('no acepta un plazo que vacíe la base, y nadie más que el servidor puede llamarla', () => {
-    assert.throws(() => base.sql('select public.purgar_no_vistos(3, 1000);', 'service_role'), /mínimo es 15/);
+    assert.throws(() => base.sql(`select public.purgar_no_vistos(3, 1000, 'inmuebles');`, 'service_role'), /mínimo es 15/);
     assert.throws(() => base.sql('select public.purgar_no_vistos(45, 1000);', 'anon'), /permission denied/);
     assert.throws(() => base.sql('select public.purgar_inmuebles_caducados(45);', 'service_role'), /does not exist/);
+  });
+});
+
+describe('guardar sin reescribir', { skip: posible ? false : 'sin Postgres en este equipo' }, () => {
+  const ids = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+  before(() => base.aplicar(CARGA_RAPIDA));
+  beforeEach(() => {
+    base.sql(`truncate public.inmuebles cascade; ${ids.map((id, i) => `
+      insert into public.inmuebles (id, country_code, city, source, source_id, source_url, price, area_m2, features, is_opportunity, discount_pct, cascada_nivel)
+      values ('${id}', 'CO', 'cali', 'fincaraiz', 'f${i}', 'https://example.com/${i}', 100, 50, '{"images": ["a.jpg"]}', true, 20, 'barrio');`).join('')}`);
+  });
+
+  // Con un solo índice que mire una de estas columnas, apuntar que un aviso sigue publicado vuelve a tocar los veintitantos.
+  test('ningún índice mira lo que cambia cada vez que se ve un aviso', () => {
+    const estorban = base.sql(`
+      select coalesce(string_agg(i.indexrelid::regclass || ' (' || a.attname || ')', ', '), '')
+        from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+       where i.indrelid in ('public.inmuebles'::regclass, 'public.rental_listings'::regclass)
+         and a.attname in ('last_seen_at', 'updated_at', 'huella');`);
+
+    assert.equal(estorban, '');
+  });
+
+  test('las valoraciones se guardan en grupo, sin tocar las fotos', () => {
+    const veredictos = JSON.stringify([
+      { id: ids[0], is_opportunity: false, is_high: false, discount_pct: -3.2, crece_index: 1.032, crece_tier: 'justo', cascada_nivel: 'ciudad' },
+      { id: ids[1], is_opportunity: false, is_high: false, discount_pct: null, crece_index: null, crece_tier: null, cascada_nivel: null },
+      { id: 'aaaaaaaa-0000-4000-8000-00000000000f', is_opportunity: true, is_high: true, discount_pct: 50, crece_index: 0.5, crece_tier: 'gema', cascada_nivel: 'barrio' },
+    ]);
+
+    assert.equal(base.sql(`select public.guardar_veredictos('${veredictos}');`, 'service_role'), '2', 'la que ya no existe no se cuenta');
+
+    assert.equal(base.sql(`select string_agg(concat_ws('/', is_opportunity, discount_pct, crece_index, crece_tier, cascada_nivel, features ->> 'images'), ' ' order by source_id)
+      from public.inmuebles;`), 'f/-3.2/1.032/justo/ciudad/["a.jpg"] f/["a.jpg"]');
+  });
+
+  test('solo el servidor puede cambiar valoraciones', () => {
+    for (const papel of ['anon', 'authenticated']) {
+      assert.throws(() => base.sql(`select public.guardar_veredictos('[]');`, papel), /permission denied/);
+    }
   });
 });

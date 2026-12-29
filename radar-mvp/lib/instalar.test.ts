@@ -25,7 +25,7 @@ const TABLAS_Y_VISTAS = [
   'radar_zonas_monitoreadas', 'remates', 'rental_listings', 'scraping_logs',
 ];
 const FUNCIONES = [
-  'apply_wompi_payment_event', 'ciudades_comprobadas', 'mark_stale_inmuebles', 'mark_stale_remates',
+  'apply_wompi_payment_event', 'ciudades_comprobadas', 'guardar_veredictos', 'mark_stale_inmuebles', 'mark_stale_remates',
   'mark_stale_rental_listings', 'purgar_no_vistos',
 ];
 /** Solo las usan los tutores de n8n: van en un archivo aparte. */
@@ -80,7 +80,7 @@ describe('instalación desde cero', { skip: posible ? false : 'sin Postgres en e
     const { codigo, salida } = instalar(instalada);
 
     assert.equal(codigo, 0, salida);
-    assert.match(salida, /Ciudades en venta: 152/);
+    assert.match(salida, /Ciudades en venta: 138/);
     assert.match(salida, /alertas apagado/);
   });
 
@@ -90,7 +90,7 @@ describe('instalación desde cero', { skip: posible ? false : 'sin Postgres en e
 
     assert.equal(codigo, 0, salida);
     assert.equal(instalada.sql(CONFIGURACION), antes);
-    assert.equal(antes, '152 143 304 barranquilla,bogota,bucaramanga,cali,cartagena,medellin '
+    assert.equal(antes, '138 138 276 barranquilla,bogota,bucaramanga,cali,cartagena,medellin '
       + 'alertas:7:false,bancos:7:true,fincaraiz:7:true,motor:1:true,remates:7:true 0.002700/0.010000/0.005000');
     assert.equal(instalada.sql(`select count(*) from public.radar_cron_jobs
       where ultima_corrida is not null or ultimo_estado is not null or corriendo_desde is not null;`), '0');

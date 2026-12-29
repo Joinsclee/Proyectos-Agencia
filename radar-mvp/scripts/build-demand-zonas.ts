@@ -13,8 +13,10 @@
  *      de los bancos se resuelve con el mapa ciudad→depto que ya traen los remates.
  *   2. Slugifica a la convención FincaRaíz: /venta/inmuebles/{ciudad}/{depto}.
  *   3. Valida cada ciudad contra FincaRaíz (pág 1): descarta las que no tienen
- *      inventario suficiente (< MIN_LISTINGS). Si el URL con depto falla, cae a
- *      city-only (/venta/inmuebles/{ciudad}).
+ *      inventario suficiente (< MIN_LISTINGS) y las que el portal no conoce, que
+ *      contesta con los avisos de todo el país. Si el URL con depto falla, cae a
+ *      city-only (/venta/inmuebles/{ciudad}). Si una página no se deja leer, para
+ *      sin escribir nada.
  *   4. Reescribe radar_zonas_monitoreadas (portal=fincaraiz) con la demanda:
  *      property_type='inmuebles' (todos los tipos: casas, lotes, aptos),
  *      operation='venta', city-deep (max_pages acotado por PAGE_CAP).
@@ -26,6 +28,8 @@
 import 'dotenv/config';
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { normalizeCity } from '../lib/types.js';
+import { crearDescarga } from '../scrapers/CO/fincaraiz/descarga.js';
 
 const log = createLogger('demand-zonas');
 const DRY = process.argv.includes('--dry');
@@ -34,8 +38,7 @@ const MIN_LISTINGS = 10;   // ciudades con menos avisos no dan comparables fiabl
 const PAGE_CAP = 120;      // tope de páginas/ciudad (~3.6k avisos): acota mega-ciudades
 const CONC = 8;            // validaciones en paralelo
 const BASE = 'https://www.fincaraiz.com.co';
-const UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const descarga = crearDescarga();
 
 const slug = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -76,22 +79,11 @@ async function pageEach<T>(
 /** Valida una ciudad en FincaRaíz; devuelve {total,lastPage,deptSlug} o null. */
 async function validate(c: Cand): Promise<{ total: number; lastPage: number; deptSlug: string | null } | null> {
   const tryUrl = async (dept: string | null) => {
-    const segs = ['venta', 'inmuebles', c.citySlug, dept].filter(Boolean);
-    try {
-      const r = await fetch(`${BASE}/${segs.join('/')}`, {
-        headers: { 'User-Agent': UA, 'Accept-Language': 'es-CO,es;q=0.9' },
-        signal: AbortSignal.timeout(25000),
-      });
-      if (!r.ok) return null;
-      const m = (await r.text()).match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      if (!m) return null;
-      const sf = JSON.parse(m[1])?.props?.pageProps?.fetchResult?.searchFast;
-      const total = Number(sf?.paginatorInfo?.total ?? 0);
-      const lastPage = Number(sf?.paginatorInfo?.lastPage ?? 0);
-      return total > 0 ? { total, lastPage, deptSlug: dept } : null;
-    } catch {
-      return null;
-    }
+    const url = `${BASE}/${['venta', 'inmuebles', c.citySlug, dept].filter(Boolean).join('/')}`;
+    const pagina = await descarga.pagina(url, 1);
+    if (pagina.estado === 'caida') throw new Error(`No se pudo comprobar ${c.city} en FincaRaíz: las zonas se quedan como estaban`);
+    if (pagina.estado === 'lugar-desconocido' || pagina.total === 0) return null;
+    return { total: pagina.total, lastPage: pagina.lastPage, deptSlug: dept };
   };
   // 1) con departamento (desambigua nombres repetidos). 2) city-only.
   return (c.deptSlug ? await tryUrl(c.deptSlug) : null) ?? (await tryUrl(null));
@@ -108,11 +100,11 @@ async function main() {
     (from) => supabase.from('remates').select('city, department').eq('is_active', true).order('id'),
     (r) => {
       if (!r.city) return;
-      const cs = norm(slug(r.city));
+      const cs = norm(slug(normalizeCity(r.city)));
       if (!cs) return;
       const ds = r.department ? slug(r.department) : null;
       if (ds && !cityDept.has(cs)) cityDept.set(cs, ds);
-      const cur = cands.get(cs) ?? { city: r.city, citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
+      const cur = cands.get(cs) ?? { city: normalizeCity(r.city), citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
       cur.demand++; cur.src.add('remate');
       if (!cur.deptSlug && ds) cur.deptSlug = ds;
       cands.set(cs, cur);
@@ -125,10 +117,10 @@ async function main() {
     (from) => supabase.from('inmuebles').select('city, source').eq('is_active', true).neq('source', 'fincaraiz').order('id'),
     (r) => {
       if (!r.city) return;
-      const cs = norm(slug(r.city));
+      const cs = norm(slug(normalizeCity(r.city)));
       if (!cs) return;
       const ds = cityDept.get(cs) ?? null; // depto resuelto vía mapa de remates
-      const cur = cands.get(cs) ?? { city: r.city, citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
+      const cur = cands.get(cs) ?? { city: normalizeCity(r.city), citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
       cur.demand++; cur.src.add('banco');
       if (!cur.deptSlug && ds) cur.deptSlug = ds;
       cands.set(cs, cur);

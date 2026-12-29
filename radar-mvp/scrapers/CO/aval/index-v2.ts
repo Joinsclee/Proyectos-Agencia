@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { mkdirSync, rmSync, existsSync } from 'node:fs';
 import {
   DESCARGA_MAX_MS,
-  downloadPdf,
+  downloadPdfDirect,
   getPdfPageCount,
   renderPage,
   extractPageText,
@@ -49,16 +49,27 @@ const log = createLogger(SOURCE);
 const WORK_DIR = join(tmpdir(), 'radar-pdf-work', 'aval');
 
 // ────────────────────────────────────────────────────────────
-// PASO 1: Resolver URL del PDF (puede cambiar con la fecha)
+// PASO 1: Encontrar y bajar el PDF (su dirección puede cambiar)
 // ────────────────────────────────────────────────────────────
-async function resolverPdfUrl(): Promise<string | null> {
+/** Lo mínimo que pesa un boletín: el servidor contesta «bien», con cero bytes, a direcciones que no existen. */
+const BOLETIN_MINIMO_BYTES = 50_000;
+
+async function bajarSiSirve(url: string, destino: string): Promise<{ url: string; size: number } | null> {
+  const { ok, size = 0, error } = await downloadPdfDirect(url, destino, LANDING_URL);
+  if (ok && size >= BOLETIN_MINIMO_BYTES) return { url, size };
+  log.warn(`No sirvió como PDF: ${url} (${error ?? `${size} bytes`})`);
+  return null;
+}
+
+/** Deja el boletín en `destino` y dice de dónde salió. */
+export async function descargarBoletin(destino: string): Promise<{ url: string; size: number } | null> {
   // Aval movió el boletín (jul-2026): la landing pasó a renderizarse con
   // JavaScript y dejó de traer el enlace en el HTML. La URL estable actual es la
   // del gestor documental. Se intenta primero esa y, si algún día vuelve a
   // moverse, se cae al enlace de la landing.
   for (const url of CANDIDATOS_PDF) {
-    if (await esPdfValido(url)) return url;
-    log.warn(`No sirvió como PDF: ${url}`);
+    const boletin = await bajarSiSirve(url, destino);
+    if (boletin) return boletin;
   }
   // Respaldo: buscar el enlace dentro del HTML (funciona si vuelven a servirlo así)
   try {
@@ -68,32 +79,10 @@ async function resolverPdfUrl(): Promise<string | null> {
     if (res.ok) {
       const html = await res.text();
       const m = html.match(/https?:\/\/[^"'\s]*\/documents\/[^"'\s]+|\/repositorio\/[^"'\s]*\.pdf/i);
-      if (m) {
-        const url = m[0].startsWith('http') ? m[0] : `https://www.avalvc.com.co${m[0]}`;
-        if (await esPdfValido(url)) return url;
-      }
+      if (m) return await bajarSiSirve(m[0].startsWith('http') ? m[0] : `https://www.avalvc.com.co${m[0]}`, destino);
     }
   } catch (e) { log.warn(`Landing de Aval no respondió: ${e instanceof Error ? e.message : e}`); }
   return null;
-}
-
-/**
- * Valida que la URL entregue un PDF DE VERDAD.
- *
- * No basta con el código 200: el servidor de Aval responde 200 con
- * `content-type: application/pdf` y CERO bytes a cualquier ruta inventada bajo
- * /repositorio — incluida una fecha imposible como 99-99-99. Fiarse del status
- * daría por buena una URL muerta y el scraper fallaría más adelante, lejos de la
- * causa. Se comprueba tamaño y cabecera %PDF.
- */
-async function esPdfValido(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(DESCARGA_MAX_MS) });
-    if (!res.ok) return false;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 50_000) return false;                 // un boletín real pesa megas
-    return buf.subarray(0, 4).toString('latin1') === '%PDF';
-  } catch { return false; }
 }
 
 // ────────────────────────────────────────────────────────────
@@ -143,23 +132,18 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
   };
 
   try {
-    // 1. Resolver URL dinámica
-    log.info('Resolviendo URL del PDF…');
-    const pdfUrl = await resolverPdfUrl();
-    if (!pdfUrl) throw new Error('No se encontró link del PDF en landing');
-    log.info(`PDF URL: ${pdfUrl}`);
-
-    // 2. Limpieza working dir + descarga
+    // 1. Limpieza working dir + descarga
     if (existsSync(WORK_DIR)) rmSync(WORK_DIR, { recursive: true, force: true });
     mkdirSync(WORK_DIR, { recursive: true });
     const pdfPath = join(WORK_DIR, 'aval.pdf');
 
-    const dl = await downloadPdf(pdfUrl, pdfPath, LANDING_URL);
-    if (!dl.ok) throw new Error(`Descarga PDF: ${dl.error}`);
-    result.meta!['pdf_size_mb'] = ((dl.size ?? 0) / 1024 / 1024).toFixed(1);
-    result.meta!['download_via'] = dl.via;
+    const boletin = await descargarBoletin(pdfPath);
+    if (!boletin) throw new Error('No se encontró el PDF, ni en sus direcciones ni en la landing');
+    const pdfUrl = boletin.url;
+    log.info(`PDF: ${pdfUrl}`);
+    result.meta!['pdf_size_mb'] = (boletin.size / 1024 / 1024).toFixed(1);
 
-    // 3. Iterar páginas
+    // 2. Iterar páginas
     const totalPages = getPdfPageCount(pdfPath);
     const limit = opts.maxPages ?? totalPages;
     log.info(`PDF tiene ${totalPages} páginas. Procesando hasta ${limit}.`);

@@ -15,8 +15,8 @@ const ACLARACION = /\([^()]*\)/g;
 /**
  * La ciudad tal como está escrita en los inmuebles.
  *
- * No junta las distintas formas de una ciudad ni corrige faltas: «currumani» existe
- * así en la base y, escrita bien, la alerta no la encontraría.
+ * Es la misma regla con la que se guardan los avisos: corrige las pocas formas mal escritas
+ * que se conocen y no junta las demás.
  */
 export function ciudadParaGuardar(ciudad: string): string {
   return normalizeCity(ciudad.replace(INVISIBLES, '').replace(ACLARACION, ' '));

@@ -123,7 +123,7 @@ Si se acerca a los 500 MB del plan gratuito:
 
 Desactivar una ficha no libera espacio, así que al terminar los bancos se borra lo
 que ya no enseña ninguna fuente (`purgar_no_vistos`, en
-`supabase/migrations/20261227000002_limpieza_por_fuente.sql`). Borra lo que lleva
+`supabase/migrations/20261229000001_carga_rapida.sql`). Borra lo que lleva
 45 días sin verse, y además:
 
 - **Si la ficha sigue activa, su ciudad tiene que haberse leído entera cuatro veces
@@ -140,14 +140,17 @@ que ya no enseña ninguna fuente (`purgar_no_vistos`, en
 - **Lo que alguien guardó no se borra nunca:** favoritos, simulaciones y fichas
   desbloqueadas.
 
-Va por tandas de 1.000. La anterior lo intentaba todo de una vez, tardaba 40 s y la
-base corta al servidor a los 30: estuvo semanas sin borrar nada y nadie lo vio. Ahora,
-si falla, el trabajo `bancos` queda en error.
+La base corta al servidor a los 30 s, así que cada llamada busca lo caducado una vez y
+borra durante 15 s, y se repite hasta que devuelve 0. La primera versión lo intentaba todo
+de una vez y estuvo semanas sin borrar nada; la segunda iba de 1.000 en 1.000, buscaba
+otra vez en cada tanda y el 29/12/2026 se quedó a medias. Si falla, el trabajo `bancos`
+queda en error.
 
 A mano, si hace falta, repitiendo hasta que devuelva 0:
 
 ```bash
-psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45, 1000)"
+psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45, p_tabla => 'inmuebles')"
+psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45, p_tabla => 'rental_listings')"
 ```
 
 Rechaza menos de 15 días, así que un número mal escrito no vacía la tabla. Borrar no
