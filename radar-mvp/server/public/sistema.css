@@ -145,7 +145,6 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 .tabs-inner :is(button, a):hover, .tabs-inner [aria-current] { color: var(--blanco); }
 .tabs-inner [aria-current]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--dorado); }
 .tabs-group .icono { display: none; }
-.boton-mateo .icono { width: 20px; height: 20px; }
 
 /* ── Estrellas, valoración y diferencia ── */
 

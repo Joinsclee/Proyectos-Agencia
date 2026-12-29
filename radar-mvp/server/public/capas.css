@@ -5,6 +5,16 @@
 
 /* ── Mateo ── */
 
+/* Por debajo de las barras del celular (100): si la letra del teléfono las hace crecer, mandan ellas. */
+.mateo-flotante { position: fixed; z-index: 99; right: 20px; bottom: calc(24px + var(--alto-aviso, 0px)); }
+.mateo-flotante .boton { padding: 0 20px 0 17px; box-shadow: var(--sombra); }
+.mateo-flotante .icono { flex: none; width: 23px; height: 23px; }
+/* Con la conversación abierta sobra, y se quedaría encima de ella. */
+body:has(.asis-panel.abierto) .mateo-flotante { visibility: hidden; }
+/* Que al final de la página no tape el pie, ni con el teclado lo que se está recorriendo. */
+body:has(#asistente-btn:not([hidden])) .pie { padding-bottom: 104px; }
+html:has(#asistente-btn:not([hidden])) { scroll-padding-bottom: 96px; }
+
 .asis-panel {
   position: fixed; z-index: 1301; right: 20px; bottom: calc(24px + var(--alto-aviso, 0px)); display: none; flex-direction: column;
   width: min(420px, calc(100vw - 32px)); max-height: min(660px, calc(100vh - 130px - var(--alto-aviso, 0px)));
@@ -78,6 +88,11 @@ body.tour-abierto { overflow: hidden; }
 .tour-globo .tour-progreso { margin-top: 10px; color: var(--gris); font-size: var(--t-13); }
 
 @media (max-width: 760px) {
+  .mateo-flotante { right: 16px; bottom: calc(78px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom)); }
+  /* En la ficha no están las secciones: baja, salvo que ella ponga su propia barra. */
+  body.con-ficha:not(:has(.fic-fija)) .mateo-flotante { bottom: calc(16px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom)); }
+  body:has(#asistente-btn:not([hidden])) .pie { padding-bottom: calc(154px + env(safe-area-inset-bottom)); }
+  html:has(#asistente-btn:not([hidden])) { scroll-padding-bottom: 150px; }
   .asis-panel { right: 8px; bottom: calc(72px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: calc(100dvh - 140px - var(--alto-aviso, 0px)); }
   .asis-hilo { padding: 16px; }
 }
