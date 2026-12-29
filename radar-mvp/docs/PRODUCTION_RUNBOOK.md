@@ -3,7 +3,13 @@
 **Objetivo:** desplegar, verificar, contener incidentes y recuperar el Radar sin
 depender de memoria o improvisación.
 
-**Producción:** `https://joinsclee-radar.juno8i.easypanel.host`
+**Producción:** el dominio de la web. Los comandos de este documento lo leen de `RADAR_URL`:
+
+```bash
+export RADAR_URL='https://<dominio de la web>'
+```
+
+Para montar el Radar desde cero, ver [`INSTALACION.md`](./INSTALACION.md).
 
 ## 1. Servicios y responsabilidades
 
@@ -43,7 +49,7 @@ Condiciones de salida:
 ## 3. Despliegue en EasyPanel
 
 1. Fusionar el PR en `main`.
-2. Abrir `joinsclee / radar`.
+2. Abrir el servicio `radar`.
 3. Pulsar **Implementar** y comprobar que el historial muestra el commit de
    merge con indicador verde.
 4. Esperar a que `/ready` responda `200`.
@@ -109,7 +115,9 @@ de `RADAR_ASISTENTE_SECRETO`. Para ponerlo en marcha, en este orden:
 
 1. Desplegar `radar`. La web empieza a mandar la cabecera; el flujo de antes la ignora.
 2. Con `N8N_API_URL`, `N8N_API_KEY` y `RADAR_ASISTENTE_SECRETO` (el mismo valor que en
-   EasyPanel) en el entorno, crear la credencial y actualizar el flujo:
+   EasyPanel) en el entorno, y además `RADAR_PUBLIC_URL`, `N8N_CREDENCIAL_OPENAI_ID` y los
+   dos `RADAR_TUTOR_*_WEBHOOK` (sin ellos el flujo se sube **sin tutores**), crear la
+   credencial y actualizar el flujo:
 
    ```bash
    npx tsx scripts/n8n-asistente.ts --actualizar
@@ -211,15 +219,15 @@ Para encender el cobro con Wompi, primero con llaves de prueba y después con la
 
 ```bash
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/health
+  "$RADAR_URL/health"
 
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/ready
+  "$RADAR_URL/ready"
 
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/api/config
+  "$RADAR_URL/api/config"
 
-E2E_BASE_URL=https://joinsclee-radar.juno8i.easypanel.host \
+E2E_BASE_URL="$RADAR_URL" \
   npm run test:e2e
 ```
 
@@ -318,7 +326,7 @@ con `pg_restore`, calcula SHA-256 y genera un manifiesto sin credenciales.
 ## 8. Monitor sintético e incidentes
 
 ```bash
-npm run monitor:production
+MONITOR_BASE_URL="$RADAR_URL" npm run monitor:production
 ```
 
 El monitor valida liveness, readiness, que el catálogo se pueda leer, contrato de
@@ -349,7 +357,7 @@ cifras. No pone la revisión en rojo: no es una avería de la web y no se arregl
 desplegando. El aviso lo escribe `scripts/aviso-datos.sh`.
 
 ```bash
-npm run monitor:production -- --datos
+MONITOR_BASE_URL="$RADAR_URL" npm run monitor:production -- --datos
 ```
 
 | Qué falta | Qué mirar |
