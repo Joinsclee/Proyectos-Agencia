@@ -1051,7 +1051,7 @@ async function init() {
   try {
     data = await adminFetch('/api/admin/summary');
   } catch (error) {
-    message.innerHTML = `<h3>Acceso no disponible</h3><p>${esc(error.message)}</p>`;
+    message.innerHTML = `<h2>Acceso no disponible</h2><p>${esc(error.message)}</p>`;
     return;
   }
   document.getElementById('m-users').textContent = data.summary.users.toLocaleString('es-CO');
@@ -1085,7 +1085,7 @@ async function init() {
   const deliveryCopy = data.summary.lastDeliveryAt
     ? `Último procesamiento registrado: ${new Date(data.summary.lastDeliveryAt).toLocaleString('es-CO')}`
     : 'Todavía no hay entregas registradas';
-  message.innerHTML = `<h3>Lectura operativa</h3><p>${deliveryCopy} · corte ${new Date(data.summary.generatedAt).toLocaleString('es-CO')}</p>`;
+  message.innerHTML = `<h2>Lectura operativa</h2><p>${deliveryCopy} · corte ${new Date(data.summary.generatedAt).toLocaleString('es-CO')}</p>`;
 }
 
 document.getElementById('zonas-retry').addEventListener('click', () => { void loadZonas(); });
@@ -1126,5 +1126,5 @@ document.getElementById('commercial-queue-list').addEventListener('click', async
 });
 
 init().catch(() => {
-  document.getElementById('admin-message').innerHTML = '<h3>No se pudo cargar el panel</h3><p>Intenta de nuevo en unos minutos.</p>';
+  document.getElementById('admin-message').innerHTML = '<h2>No se pudo cargar el panel</h2><p>Intenta de nuevo en unos minutos.</p>';
 });

@@ -11,6 +11,24 @@
         ],
         "createdAt": "2026-12-29T03:54:08.482Z",
         "reason": "Claude: es un correo; casi ningún programa de correo carga letras de la web, y DESIGN.md lo dice"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "server/public/index.html"
+        ],
+        "createdAt": "2026-12-29T04:51:28.992Z",
+        "reason": "Claude: secciones a todo el ancho; el margen lo pone .ancho por dentro. Medido el 28/12/2026: 18 px o más a 390 y 64 a 1280"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "server/public/index.html"
+        ],
+        "createdAt": "2026-12-29T04:51:29.013Z",
+        "reason": "Claude: son los puntos de Mateo mientras escribe; con la página en reposo no late nada"
       }
     ]
   }

@@ -11,7 +11,7 @@
 /* El globo con el detalle se coloca respecto a su bloque. */
 .account-card { position: relative; margin-top: 28px; }
 .account-card + .account-card, .zone-summary + .account-card { padding-top: 28px; border-top: 1px solid var(--linea); }
-.account-card h3 { font-size: var(--t-22); }
+.account-card :is(h2, h3) { font-size: var(--t-22); }
 .account-card h4 { font-size: var(--t-17); font-weight: 600; }
 .account-card p { max-width: 75ch; margin-top: 6px; color: var(--gris); }
 .account-card p:is(.mensaje, .param-origen) { margin-top: 16px; }
