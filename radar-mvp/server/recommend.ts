@@ -18,6 +18,7 @@ import { BANK_SOURCES } from '../lib/types.js';
 import { haversineKm } from '../engine/stats.js';
 import { esPlausible } from '../engine/plausibilidad.js';
 import { normCity } from '../engine/zone-comps.js';
+import { hoyEnBogota } from './metricas.js';
 import { esHojaDeBanco } from './acceso.js';
 
 export type RecKind = 'portal' | 'banco' | 'remate';
@@ -46,7 +47,6 @@ const num = (v: unknown): number | null => {
   return typeof n === 'number' && Number.isFinite(n) ? n : null;
 };
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
 
 // Tope de sensatez: un asking-listing >60% bajo el mercado es casi siempre un
 // error de datos del portal (área/precio mal cargado), no una oportunidad real.
@@ -108,7 +108,7 @@ export async function recommendInZone(opts: {
       .order('discount_pct', { ascending: false, nullsFirst: false }).limit(POOL_INM),
     supabase.from('remates')
       .select('id, property_type, city, department, minimum_bid, appraisal_value, minimum_bid_pct, source, image_url, features')
-      .eq('is_active', true).eq('city', city).gte('auction_date', todayISO())
+      .eq('is_active', true).eq('city', city).gte('auction_date', hoyEnBogota())
       .not('appraisal_value', 'is', null).not('minimum_bid', 'is', null)
       .order('minimum_bid_pct', { ascending: true, nullsFirst: false }).limit(POOL_REM),
   ]);

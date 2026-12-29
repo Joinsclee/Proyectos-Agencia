@@ -15,6 +15,7 @@
  */
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { hoyEnBogota } from './metricas.js';
 import { nombreDeCiudad } from './nombres.js';
 
 const log = createLogger('seo');
@@ -93,7 +94,7 @@ function consultaDe(cat: CategoriaSeo, proyeccion: string, opciones?: { count: '
   if (cat.tab === 'remates') {
     return supabase.from('remates').select(proyeccion, opciones)
       .eq('is_active', true).eq('property_type', cat.type)
-      .gte('auction_date', new Date().toISOString().slice(0, 10));
+      .gte('auction_date', hoyEnBogota());
   }
   const q = supabase.from('inmuebles').select(proyeccion, opciones)
     .eq('is_active', true).eq('source', 'fincaraiz').eq('type', cat.type);
