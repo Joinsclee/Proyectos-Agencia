@@ -3,13 +3,12 @@ import { dirname, resolve } from 'node:path';
 import { isEntrypoint } from '../lib/is-main.js';
 import { DATA_PROBES, monitorMarkdown, runProductionMonitor } from '../lib/production-monitor.js';
 
-const DEFAULT_PRODUCTION_URL = 'https://joinsclee-radar.juno8i.easypanel.host';
-
 async function main(): Promise<void> {
+  // Sin dirección por defecto: vigilaría la web de otro y daría por sana la propia.
+  const baseUrl = process.env.MONITOR_BASE_URL ?? process.env.E2E_BASE_URL;
+  if (!baseUrl) throw new Error('Falta MONITOR_BASE_URL con la dirección de la web que hay que vigilar.');
   const report = await runProductionMonitor({
-    baseUrl: process.env.MONITOR_BASE_URL
-      ?? process.env.E2E_BASE_URL
-      ?? DEFAULT_PRODUCTION_URL,
+    baseUrl,
     // Sin `--datos` mira si la web funciona; con él, si lo que enseña está al día.
     probes: process.argv.includes('--datos') ? DATA_PROBES : undefined,
   });

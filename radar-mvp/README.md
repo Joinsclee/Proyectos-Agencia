@@ -5,13 +5,14 @@ para detectar oportunidades de inversión inmobiliaria.
 
 Stack según [Plan de Trabajo Técnico MVP v1.1](../Andres%20Giraldo/Radar_Inmobiliario_Plan_MVP.docx).
 
+**Para instalarlo en un servidor propio, desde cero:
+[docs/INSTALACION.md](docs/INSTALACION.md).** Lo de abajo es para desarrollar.
+
 ## Stack
 
 - **Runtime**: Node 20+ con TypeScript (ESM)
 - **Scraping**: [Firecrawl](https://www.firecrawl.dev/) (Cloud Free tier inicial; self-host OSS disponible)
-- **BD**: Supabase (PostgreSQL) — proyecto de Andrés Giraldo `aspscrnvukrpuhsinswa`
-  (recreado el 20/10/2026; el anterior se borró tras quedar restringido por
-  cuota — ver [scripts/restaurar-base/](scripts/restaurar-base/README.md))
+- **BD**: Supabase (PostgreSQL)
 - **Validación**: zod
 - **Skills Claude Code**: `.claude/skills/radar-scraper-pattern.md`
 
@@ -43,15 +44,9 @@ cp .env.example .env
 
 ## Aplicar schema en Supabase
 
-Para un proyecto NUEVO, no uses esta migración sola: el esquema completo —17
-tablas, 52 índices, RLS y permisos— está en
-[scripts/restaurar-base/](scripts/restaurar-base/README.md), listo para pegar
-en el SQL Editor junto con la migración que cierra la base a la clave pública.
-
-La migración histórica sigue aquí por referencia:
-[supabase/migrations/20260531000001_inmuebles_multipais.sql](supabase/migrations/20260531000001_inmuebles_multipais.sql).
-
-Verifica que aparezcan: tabla `inmuebles`, `precios_mercado`, `scraping_logs` + vistas `oportunidades_publicas` y `oportunidades_stats`.
+En un proyecto nuevo, `bash scripts/instalar/instalar.sh`: ver el paso 3 de
+[la guía de instalación](docs/INSTALACION.md). [scripts/restaurar-base/](scripts/restaurar-base/README.md)
+solo sirve para recuperar una copia antigua.
 
 Para cobrar con Wompi hacen falta sus tres llaves, todas de prueba o todas de
 producción: ver «encender el cobro» en
