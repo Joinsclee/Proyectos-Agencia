@@ -1,0 +1,150 @@
+<div class="pagina" id="inicio">
+  <section class="noche portada" aria-labelledby="pregunta">
+    <header class="barra">
+      <a class="marca" href="https://joinsclee.com" target="_blank" rel="noopener"><img src="{{LOGO}}" width="480" height="129" alt="JoinsClee"></a>
+      <button type="button" class="tema" aria-pressed="false" aria-label="Fondo oscuro en toda la página">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.500 10.500Z"/></svg>
+      </button>
+      <a class="lleno" href="{{AGENDA}}" target="_blank" rel="noopener"><span class="corto">Agendar</span><span class="largo">Agendar una llamada</span></a>
+    </header>
+    <div class="entrada">
+      <h1 id="pregunta">¿Qué negocio tienes?</h1>
+      <p>En JoinsClee hacemos páginas, apps y agentes de IA. Toca tu negocio y mira lo que vería tu cliente en el celular y lo que vería tu equipo.</p>
+    </div>
+    <div class="mesa">
+      <div class="negocios" role="tablist" aria-label="Tipo de negocio" aria-orientation="vertical">{{PESTANAS}}</div>
+      <div class="pares">{{PARES}}</div>
+      <p class="otro">¿No está el tuyo? <a href="{{AGENDA}}" target="_blank" rel="noopener">Cuéntanos qué haces</a></p>
+      <svg class="hilo" aria-hidden="true"><path class="uno" pathLength="1"/><path class="dos" pathLength="1"/></svg>
+    </div>
+  </section>
+
+  <section class="papel radar" id="casos" aria-labelledby="c-radar">
+    <div class="cabeza">
+      <h2 id="c-radar">Casas que cuestan menos que sus vecinas</h2>
+      <div class="cuenta">
+        <p>El Radar de Oportunidades rastrea portales, inmuebles de banco y remates judiciales de Colombia, y señala los que cuestan menos que otros parecidos de su zona. Lo hicimos a medida para Andrés Giraldo y está en uso.</p>
+        <p class="abre"><a class="linea" href="{{URL:sw-radar}}" target="_blank" rel="noopener">Abrir el Radar{{FLECHA}}</a><span>Precio y zona se ven sin cuenta; las fotos piden una gratis</span></p>
+      </div>
+    </div>
+    <div class="plano">
+      <figure class="muro"><div class="hoja"><img data-src="{{MURO}}" width="1900" height="1247" alt="El Radar con ocho inmuebles de distintas ciudades, cada uno con el porcentaje que está por debajo de ofertas similares" decoding="async"><span class="aro" style="{{ARO_MURO}}"></span></div></figure>
+      <figure class="ficha"><img data-src="{{FICHA}}" width="1464" height="828" alt="Una casa de 110 m² en Pereira por 270 millones de pesos, 58 % bajo ofertas similares" decoding="async"><figcaption>La misma casa, en el celular. Captura del 28 de diciembre de 2026.</figcaption></figure>
+      <dl class="datos">
+        <div><dt>De dónde salen</dt><dd>De portales como Fincaraíz, de la cartera de los bancos y de los remates judiciales.</dd></div>
+        <div><dt>Cómo se comparan</dt><dd>Con ofertas similares de su zona. El porcentaje dice cuánto menos cuesta cada inmueble.</dd></div>
+        <div><dt>Qué es gratis</dt><dd>Con una cuenta gratis se abren 20 oportunidades al mes.</dd></div>
+      </dl>
+      <svg class="hilo" aria-hidden="true"><path class="uno" pathLength="1"/></svg>
+    </div>
+    {{VOZ:andres}}
+  </section>
+
+  <section class="noche domingo" aria-labelledby="c-inmo">
+    <div class="turno" data-une>
+      <div class="titular">
+        <h2 id="c-inmo">Domingo, 10:40 de la&nbsp;noche, y&nbsp;alguien contesta</h2>
+        <p>Inmobiliaria 24/7 es nuestro servicio para inmobiliarias. Un agente responde el WhatsApp, otro atiende las llamadas, y tú encuentras la visita agendada. Incluye videos de tus inmuebles y una web con todo tu portafolio.</p>
+        <p class="abre"><a class="linea" href="{{URL:jc-inmo247}}" target="_blank" rel="noopener">Ver Inmobiliaria 24/7{{FLECHA}}</a><span>Conversación de ejemplo</span></p>
+      </div>
+      <figure class="charla"><figcaption>Domingo, 10:40 p. m.</figcaption><div class="vidrio"><ol role="list">{{CONVERSACION}}</ol></div></figure>
+      <figure class="lunes"><figcaption>El lunes, en tu CRM</figcaption><div class="vidrio"><p>Laura</p><dl><div><dt>Busca</dt><dd>Apartamento de 3 habitaciones</dd></div><div><dt>Presupuesto</dt><dd>Hasta $480 millones</dd></div><div><dt>Crédito</dt><dd>Crédito aprobado</dd></div><div class="dato"><dt>Agenda</dt><dd>Visita el martes a las 4:00 p. m.</dd></div></dl></div></figure>
+      <svg class="hilo" aria-hidden="true"><path pathLength="1"/></svg>
+    </div>
+  </section>
+
+  <section class="papel folio" aria-labelledby="c-folio">
+    <div class="dos" data-une>
+      <div class="titular">
+        <h2 id="c-folio">Tú ves la ganancia y tu cliente ve el precio</h2>
+        <p>Con Folio haces la cotización donde llevas tus costos. En tu pantalla está cuánto ganas en cada renglón, y a tu cliente le llega el documento con tu marca.</p>
+        <p class="abre"><a class="linea" href="{{URL:sw-folio}}" target="_blank" rel="noopener">Probar Folio{{FLECHA}}</a><span>Producto propio, con datos de ejemplo</span></p>
+      </div>
+      <figure class="cuentas"><figcaption>Tu pantalla, con el costo y la ganancia</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:folio-mesa}}" width="1400" height="1116" alt="Un kit de cámaras que cuesta 148 dólares, con 25 % de ganancia, a 680.800 pesos. Debajo, la ganancia estimada de la venta: 318.940" decoding="async"><span class="aro" style="{{ARO:folio-mesa}}"></span></div></div></figure>
+      <figure class="papelito"><figcaption>Lo que recibe tu cliente</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:folio-doc}}" width="1284" height="1663" alt="Cotización COT548 con el logo del negocio y el mismo kit a 680.800 pesos" decoding="async"><span class="aro" style="{{ARO:folio-doc}}"></span></div></div></figure>
+      <svg class="hilo" aria-hidden="true"><path pathLength="1"/></svg>
+    </div>
+    <p class="llamado"><b>¿Tu negocio cotiza de otra forma?</b> <a class="linea" href="{{AGENDA}}" target="_blank" rel="noopener">Agendar una llamada</a></p>
+  </section>
+
+  <section class="noche campus" aria-labelledby="c-campus">
+    <div class="titular">
+      <h2 id="c-campus">Pides más citas y cinco agentes lo preparan</h2>
+      <p>El Campus JoinsClee es un curso escrito para tu IA. Tu Claude, ChatGPT o Gemini lo estudia, instala lo que necesita y te lo deja montado en tu cuenta.</p>
+      <p class="abre"><a class="linea" href="{{URL:jc-campus}}" target="_blank" rel="noopener">Ver el Campus{{FLECHA}}</a><span>La página abre sin cuenta</span></p>
+    </div>
+    <div class="encargo">
+      <p class="pide">Quiero más citas<br>para la próxima semana</p>
+      <ul class="agentes" role="list">{{AGENTES}}</ul>
+      <p class="apruebas">Tú revisas y apruebas.</p>
+    </div>
+  </section>
+
+  <section class="papel visita" aria-labelledby="c-casa">
+    <div class="titular">
+      <h2 id="c-casa">La visita llega con su código a la portería</h2>
+      <p>En Casa Club, Ana registra desde su celular a Camilo, que viene a almorzar a la Casa 3. Él muestra el código, la portería lo escribe y la administración ve la visita.</p>
+    </div>
+    <div class="corredor" tabindex="0" role="group" aria-label="Las tres pantallas de la visita">
+      <div class="tira" data-une>
+        <figure><figcaption><b>Ana</b> comparte el código</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:casa-casa}}" width="780" height="1280" alt="Celular de Ana: visita de Camilo Herrera hoy, código 482 915" decoding="async"><span class="aro" style="{{ARO:casa-casa}}"></span></div></div></figure>
+        <figure><figcaption><b>La portería</b> lo escribe</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:casa-garita}}" width="780" height="1280" alt="Portería: código 482915 válido, Camilo Herrera va a la Casa 3" decoding="async"><span class="aro" style="{{ARO:casa-garita}}"></span></div></div></figure>
+        <figure><figcaption><b>La administración</b> la ve</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:casa-admin}}" width="780" height="1280" alt="Administración: lista de visitas con Camilo Herrera de primero, registrado por Ana Beltrán" decoding="async"><span class="aro" style="{{ARO:casa-admin}}"></span></div></div></figure>
+        <svg class="hilo" aria-hidden="true"><path pathLength="1"/></svg>
+      </div>
+    </div>
+    <p class="abre"><a class="linea" href="{{URL:casa-club}}" target="_blank" rel="noopener">Probar Casa Club{{FLECHA}}</a><span>Producto propio, con datos de ejemplo</span></p>
+  </section>
+
+  <section class="noche universo" aria-labelledby="c-lina">
+    <div class="titular">
+      <h2 id="c-lina">Cuánta soda, cuánta agua y a qué precio vender</h2>
+      <p>Universo Lina Toro es el portal de su comunidad de jabonería. Tiene seis herramientas para calcular, formular y poner precio a lo que cada quien hace en su taller.</p>
+      <p class="abre"><a class="linea" href="{{URL:sw-lina}}" target="_blank" rel="noopener">Ir al portal{{FLECHA}}</a><span>Pide cuenta de la comunidad</span></p>
+    </div>
+    <ul class="herramientas" role="list">{{HERRAMIENTAS}}</ul>
+    <div class="receta" data-une="abajo">
+      <figure><figcaption>Pones los aceites de tu receta</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:lina-aceites}}" width="904" height="744" alt="Receta de ejemplo: 300 g de aceite de oliva, 150 g de coco y 50 g de ricino, 500 g en total" decoding="async"><span class="aro" style="{{ARO:lina-aceites}}"></span></div></div></figure>
+      <figure class="resultado"><figcaption>Te dice cuánta soda y cuánta agua</figcaption><div class="vidrio"><div class="hoja"><img data-src="{{CASO:lina-lejia}}" width="1036" height="524" alt="Resultado: 72 g de soda, 145 g de agua, 717 g de receta" decoding="async"><span class="aro" style="{{ARO:lina-lejia}}"></span></div></div></figure>
+      <svg class="hilo" aria-hidden="true"><path pathLength="1"/></svg>
+    </div>
+    {{VOZ:lina}}
+  </section>
+
+  <section class="noche gente" aria-labelledby="c-gente">
+    <div class="titular">
+      <h2 id="c-gente">Lo que hicimos para ellos</h2>
+      <p>Los canales que acompañamos suman más de 158.000 suscriptores y 7 millones de visualizaciones, con cifras de septiembre de 2026.</p>
+    </div>
+    <ul class="clientes" role="list">{{CLIENTES}}</ul>
+    <div class="voces">{{VOZ:nico}}{{VOZ:lanzamientos}}</div>
+    <p class="llamado"><b>¿Quieres algo así para lo tuyo?</b> <a class="linea" href="{{AGENDA}}" target="_blank" rel="noopener">Agendar una llamada</a></p>
+  </section>
+
+  <section class="papel catalogo" id="catalogo" aria-labelledby="c-cat">
+    <div class="cabeza">
+      <h2 id="c-cat">Busca algo parecido a lo tuyo</h2>
+      <div class="cuenta"><p>{{TRABAJOS}} páginas, apps, herramientas, demos y prototipos, y {{CANALES}} canales que acompañamos. La mayoría se abre sin cuenta.</p><label class="busca"><span class="fuera">Buscar en el catálogo</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM15.500 15.500 20 20"/></svg><input type="search" placeholder="Taller, reservas, jabones" autocomplete="off" spellcheck="false" enterkeyhint="search"></label></div>
+    </div>
+    <div class="mandos">
+      <div class="filtros" role="group" aria-label="Tipo de trabajo">{{FILTROS}}</div>
+    </div>
+    <p class="fuera" role="status"></p>
+    <div class="indice">
+      <ul class="lista" role="list">{{FILAS}}</ul>
+      <figure class="vista" aria-hidden="true"><p><b></b><span></span></p></figure>
+      <svg class="hilo" aria-hidden="true"><path pathLength="1"/></svg>
+      <p class="nada" hidden>No tenemos nada con ese nombre. <a href="{{AGENDA}}" target="_blank" rel="noopener">Cuéntanos qué buscas</a></p>
+      <button type="button" class="linea mas">Ver los {{RESTO}} que faltan</button>
+    </div>
+  </section>
+
+  <section class="noche cierre" aria-labelledby="c-fin">
+    <h2 id="c-fin">Cuéntanos qué negocio tienes</h2>
+    <p>En 30 minutos miramos tu caso por Google Meet y te decimos por dónde empezar. La llamada es gratis.</p>
+    <p class="dos-vias"><a class="lleno" href="{{AGENDA}}" target="_blank" rel="noopener">Agendar una llamada</a><a class="linea" href="{{WHATSAPP}}" target="_blank" rel="noopener">Escribir por WhatsApp</a></p>
+    <footer><img data-src="{{LOGO}}" width="480" height="129" alt="JoinsClee"><p>Portafolio actualizado en diciembre de 2026</p></footer>
+  </section>
+</div>
+<dialog class="cine" aria-label="Video"><button type="button" class="cierra" aria-label="Cerrar el video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="pantalla"></div><p><a href="#" target="_blank" rel="noopener">Abrir en Loom</a></p></dialog>
+<a class="lleno flotante" href="{{AGENDA}}" target="_blank" rel="noopener"><span class="corto">Agendar</span><span class="largo">Agendar una llamada</span></a>

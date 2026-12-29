@@ -1,0 +1,340 @@
+{
+ "agenda": "https://link.joinsclee.com/widget/booking/3hKXQigGvOJj2cWZTlzf",
+ "negocios": [
+  {
+   "id": "taller",
+   "pieza": "demo-app-taller",
+   "nombre": "Taller mecánico",
+   "demo": "Taller Hermanos Ríos",
+   "estado": "Demo con datos de ejemplo",
+   "nota": "Marta agenda el cambio de aceite desde su celular. La cita entra en la lista de recepción con la placa y la hora.",
+   "alt_cliente": "Celular de la clienta: su próxima cita es el jueves 10 de diciembre a las 2:00 p. m.",
+   "alt_equipo": "Lista de citas del taller, con la de Marta Gómez a las 2:00 p. m."
+  },
+  {
+   "id": "consulta",
+   "pieza": "demo-app-terapeuta",
+   "nombre": "Consultorio",
+   "demo": "Consulta Laura",
+   "estado": "Demo con datos de ejemplo",
+   "nota": "Camila ve su cita del martes a las 9:00. En la agenda del consultorio está a la misma hora y también por confirmar.",
+   "alt_cliente": "Celular de la paciente: próxima cita el martes 15 de diciembre a las 9:00 a. m., por confirmar",
+   "alt_equipo": "Agenda de la semana del consultorio, con Camila Ortiz el martes a las 9:00 a. m."
+  },
+  {
+   "id": "gimnasio",
+   "pieza": "demo-app-gimnasio",
+   "nombre": "Gimnasio",
+   "demo": "Gimnasio Cumbre",
+   "estado": "Demo con datos de ejemplo",
+   "nota": "A Valentina se le vence el plan el miércoles. Ella lo ve en su celular y recepción lo ve en la lista de miembros.",
+   "alt_cliente": "Celular de la clienta del gimnasio: plan mensual que vence el miércoles 16 de diciembre",
+   "alt_equipo": "Lista de miembros del gimnasio, con Valentina Rojas por vencer el 16 de diciembre"
+  },
+  {
+   "id": "inmobiliaria",
+   "pieza": "proto-accion",
+   "nombre": "Inmobiliaria",
+   "demo": "Acción Inmobiliaria",
+   "estado": "Prototipo con datos de ejemplo",
+   "nota": "El comprador ve la casa de La Calera, referencia LC-01. La oficina ve quién quiere visitarla y qué falta confirmar.",
+   "alt_cliente": "Celular del comprador: casa contemporánea en La Calera, referencia LC-01",
+   "alt_equipo": "Oficina de la inmobiliaria: Carolina Restrepo, LC-01, pendiente de confirmación"
+  },
+  {
+   "id": "arquitectura",
+   "pieza": "demo-app-arquitectos",
+   "nombre": "Arquitectura",
+   "demo": "Estudio Valeria",
+   "estado": "Demo con datos de ejemplo",
+   "nota": "Andrea ve que su obra va en el 83 %. El estudio ve la misma cifra y que le falta un pago por cobrar.",
+   "alt_cliente": "Celular de la clienta: obra gris con un avance del 83 %",
+   "alt_equipo": "Tabla de proyectos del estudio, con la casa de Andrea al 83 % y un hito por cobrar"
+  },
+  {
+   "id": "autoescuela",
+   "pieza": "proto-autogiron",
+   "nombre": "Escuela de conducción",
+   "demo": "CEA Autogirón",
+   "estado": "Prototipo con datos de ejemplo",
+   "nota": "Marcela pregunta por el curso de moto y el asistente le responde. La conversación ya está en la bandeja del equipo.",
+   "alt_cliente": "Chat de WhatsApp simulado entre Marcela y el asistente de la escuela",
+   "alt_equipo": "Bandeja de conversaciones de la escuela, con la de Marcela arriba"
+  },
+  {
+   "id": "conjunto",
+   "pieza": "casa-club",
+   "nombre": "Conjunto residencial",
+   "demo": "Casa Club",
+   "estado": "Producto propio, con datos de ejemplo",
+   "nota": "El 1 de enero la casa club ya está tomada. El residente ve el día en rojo y la administración, quién la reservó.",
+   "alt_cliente": "Celular del residente: calendario de enero con el día 1 no disponible",
+   "alt_equipo": "Reservas de enero, con la casa club confirmada para el 1 de enero"
+  },
+  {
+   "id": "glamping",
+   "pieza": "proto-glamping",
+   "nombre": "Glamping",
+   "demo": "Glamping La Finca",
+   "estado": "Prototipo con datos de ejemplo",
+   "nota": "Preguntan por el 8 y el 9 de enero. El agente responde por WhatsApp y señala esas noches en el calendario.",
+   "alt_cliente": "Chat simulado: preguntan por el 8 y el 9 de enero",
+   "alt_equipo": "Calendario de los dos contenedores, con el 8 y el 9 de enero señalados"
+  }
+ ],
+ "clientes": [
+  {
+   "foto": "andresyt-96.jpg",
+   "n": "Andrés Giraldo",
+   "q": "Sistema CRECE, inversión inmobiliaria",
+   "hicimos": "El Radar de Oportunidades, un validador, cinco simuladores de inversión y tres páginas.",
+   "url": "https://sistemacrece.com",
+   "ver": "página",
+   "piezas": [
+    "sw-radar",
+    "sw-crece-diagnostico",
+    "sw-crece-mejorar-vender",
+    "sw-crece-alquilar-vender",
+    "sw-crece-cesion",
+    "sw-crece-credito-venta",
+    "sw-crece-planos-alquilar",
+    "fn-crece",
+    "fn-crece-ventas",
+    "fn-crece-1a1"
+   ]
+  },
+  {
+   "foto": "lina-96.jpg",
+   "n": "Lina Toro",
+   "q": "SAVIAS, jabonería de autor",
+   "hicimos": "El portal de su comunidad, con seis herramientas, y la página donde se inscriben.",
+   "url": "https://savias.club/cursos-y-comunidad-page",
+   "ver": "página",
+   "piezas": [
+    "sw-lina",
+    "fn-savias"
+   ]
+  },
+  {
+   "foto": "paulina-96.jpg",
+   "n": "Paulina Valencia",
+   "q": "Barco de Papel, enfoque y hábitos",
+   "hicimos": "La app Mi Barco, la Rueda de la Vida, una matriz para ordenar el día y tres páginas.",
+   "url": "https://paulinavalencia.com/barco-550173",
+   "ver": "página",
+   "piezas": [
+    "sw-barco",
+    "sw-rueda",
+    "sw-matriz",
+    "fn-paulina",
+    "fn-paulina-conferencista",
+    "fn-paulina-vip"
+   ]
+  },
+  {
+   "foto": "huerta-96.png",
+   "n": "Iván Castrillón",
+   "q": "La Huerta, hotel y laboratorio",
+   "hicimos": "El portal de La Huerta LAB, siete lecciones en video para una finca y las páginas del hotel.",
+   "url": "https://lahuertahotel.com.co/",
+   "ver": "página",
+   "piezas": [
+    "sw-ivan",
+    "fn-huerta-finca",
+    "fn-huerta-b2b",
+    "fn-huerta-b2c"
+   ]
+  },
+  {
+   "foto": "daniel-96.jpg",
+   "n": "Daniel Felipe Medina",
+   "q": "YouTube para vender",
+   "hicimos": "El canal más grande que acompañamos: 107 K suscriptores en septiembre de 2026.",
+   "url": "https://www.youtube.com/@danielfelipemedina/videos",
+   "ver": "canal",
+   "piezas": [
+    "yt-daniel"
+   ]
+  },
+  {
+   "foto": "nico-96.jpg",
+   "n": "Nico CMW",
+   "q": "IA aplicada y agentes",
+   "hicimos": "Un lanzamiento de unos tres meses y, después, un embudo que vende durante todo el año.",
+   "url": "https://www.youtube.com/@nicocmw/videos",
+   "ver": "canal",
+   "piezas": [
+    "yt-nico"
+   ]
+  },
+  {
+   "foto": "andy-96.jpg",
+   "n": "Andy Molina",
+   "q": "Ovejas Voladoras",
+   "hicimos": "Las páginas de registro y los recursos de su programa Vuela.",
+   "url": "https://www.youtube.com/@andymolinab",
+   "ver": "canal",
+   "piezas": []
+  }
+ ],
+ "testimonios": {
+  "andres": {
+   "id": "db966e3e406f48bea9bb14b6dc2c7d44",
+   "foto": "andres-min.jpg",
+   "n": "Andrés Giraldo",
+   "q": "Inversión inmobiliaria",
+   "dice": "Tengo más de 50 años, no tenía redes sociales, para mí no era fácil entrar en este mundo.",
+   "d": "1:16"
+  },
+  "lina": {
+   "id": "834e4afc86894ef0986bc91a5e4a6f15",
+   "foto": "comunidad-min.jpg",
+   "n": "Lina Toro",
+   "q": "SAVIAS",
+   "dice": "Hoy en día mi comunidad está en una plataforma mucho mejor organizada.",
+   "d": "1:30"
+  },
+  "nico": {
+   "id": "4166de74e3644fe49df35ef038f35525",
+   "foto": "nico-min.jpg",
+   "n": "Nico",
+   "q": "Sobre su lanzamiento, de unos tres meses",
+   "dice": "Salí muy contento de la experiencia.",
+   "d": "1:26"
+  },
+  "lanzamientos": {
+   "id": "ef4f7bc1dbce45ecb10c65d7b8b676f2",
+   "foto": "cristian-min.jpg",
+   "n": "Cliente de lanzamientos",
+   "q": "Sobre el trabajo con Cristian",
+   "dice": "Con Cristian los lanzamientos comenzaron a ir muy bien.",
+   "d": "0:55"
+  }
+ },
+ "primeras": [
+  "sw-cebra",
+  "jc-agencia-2",
+  "proto-accion",
+  "narri4",
+  "fn-huerta-b2c",
+  "sw-tvs-btl",
+  "proto-edge",
+  "sw-barco",
+  "demo-chapa-pintura",
+  "fn-paulina-conferencista",
+  "demo-restaurante",
+  "proto-perfect",
+  "sw-rueda",
+  "historia-arquitectura"
+ ],
+ "agentes": [
+  [
+   "iris",
+   "Iris",
+   "Prepara un video con tu servicio más pedido"
+  ],
+  [
+   "faro",
+   "Faro",
+   "Monta tus anuncios y se queda a la espera de tu aprobación"
+  ],
+  [
+   "teo",
+   "Teo",
+   "Deja lista la página con el botón de agendar"
+  ],
+  [
+   "nora",
+   "Nora",
+   "Monta tu agente de WhatsApp para que conteste y agende"
+  ],
+  [
+   "bruno",
+   "Bruno",
+   "Organiza tu CRM para que cada cita tenga su recordatorio"
+  ]
+ ],
+ "herramientas_lina": [
+  [
+   "Calculadora de precios",
+   "Ingredientes, tiempo y margen"
+  ],
+  [
+   "Saponificación",
+   "Grasas, soda y agua de cada receta"
+  ],
+  [
+   "CreaPrecio",
+   "Rentabilidad en segundos"
+  ],
+  [
+   "FitoMatch",
+   "La planta para cada fórmula"
+  ],
+  [
+   "Formulador",
+   "Paso a paso, hasta el PDF"
+  ],
+  [
+   "SkinSolver",
+   "Productos según el problema de piel"
+  ]
+ ],
+ "whatsapp": "https://wa.me/573249604444?text=Hola%2C%20vi%20el%20portafolio%20y%20quiero%20contarles%20de%20mi%20negocio.",
+ "conversacion": [
+  [
+   "Laura",
+   "Hola, ¿todavía está el apartamento de tres habitaciones?"
+  ],
+  [
+   "Agente",
+   "Hola, Laura. Sí, sigue disponible. ¿Lo buscas para vivir o para invertir?"
+  ],
+  [
+   "Laura",
+   "Para vivir, nos mudamos en marzo."
+  ],
+  [
+   "Agente",
+   "Qué bueno. Para no hacerte perder tiempo, ¿hasta cuánto piensan invertir? ¿Ya tienen el crédito aprobado?"
+  ],
+  [
+   "Laura",
+   "Hasta 480 millones, y sí, ya está aprobado."
+  ],
+  [
+   "Agente",
+   "Entonces les sirve, cuesta 465. El martes te lo pueden mostrar a las 10:00 a. m. o a las 4:00 p. m. ¿Cuál te sirve?"
+  ],
+  [
+   "Laura",
+   "A las 4."
+  ],
+  [
+   "Agente",
+   "Listo, martes a las 4:00 p. m. Te mando la ubicación."
+  ]
+ ],
+ "sinonimos": {
+  "Consultorio": "psicología psicóloga psicólogo terapia terapeuta",
+  "Estudio de arquitectura": "arquitecto arquitecta obra construcción",
+  "Escuela de conducción": "autoescuela licencia conducir",
+  "Latonería y pintura": "chapa carros choque",
+  "Taller mecánico": "mecánico carros motos",
+  "Inmobiliaria": "finca raíz apartamento casa arriendo",
+  "Corretaje inmobiliario": "inmobiliaria finca raíz",
+  "Lina Toro": "jabones cosmética",
+  "Restaurante": "comida",
+  "Glamping": "hotel cabaña hospedaje reservas",
+  "La Huerta Hotel": "hotel hospedaje",
+  "Estudio contable": "contador contadora contabilidad impuestos",
+  "Fisioterapia": "fisioterapeuta terapia",
+  "Centro médico": "médico doctor doctora consultorio citas",
+  "Tienda online": "tienda virtual ecommerce",
+  "Imprenta": "litografía impresos",
+  "Distribuidora": "mayorista",
+  "Gimnasio": "gym entrenador",
+  "Salón de eventos": "bodas fiestas",
+  "Mantenimiento": "equipos técnicos"
+ }
+}

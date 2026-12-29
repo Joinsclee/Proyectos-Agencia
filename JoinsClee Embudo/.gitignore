@@ -1,0 +1,13 @@
+# Este repositorio es público: lo interno del portafolio se queda en la Mac
+sala-de-maquinas-*.html
+portafolio/PRODUCT.md
+portafolio/respaldo-*/
+portafolio/capturas/originales/
+portafolio/capturas/caso-clee.webp
+portafolio/capturas/caso-noche.webp
+portafolio/.impeccable/
+
+# Se generan solos
+portafolio/__pycache__/
+portafolio/vista-previa.html
+portafolio/publicado-*.html

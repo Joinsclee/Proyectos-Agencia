@@ -1,0 +1,160 @@
+{
+ "_nota": "Medidas en px de pantalla. ventana = x, y de la esquina; aro = x, y, ancho y alto del dato que se marca en ámbar.",
+ "cliente": {
+  "ancho": 390,
+  "alto": 630,
+  "salida": 640
+ },
+ "equipo": {
+  "ancho": 1000,
+  "alto": 600,
+  "salida": 1500
+ },
+ "muro": {
+  "ancho": 1280,
+  "alto": 840,
+  "salida": 1900
+ },
+ "piezas": {
+  "consulta": {
+   "cliente": {
+    "ventana": [0, 214],
+    "aro": [22, 496, 346, 130]
+   },
+   "equipo": {
+    "ventana": [95, 130],
+    "aro": [380, 419, 241, 113],
+    "entra": "arriba"
+   }
+  },
+  "taller": {
+   "cliente": {
+    "ventana": [0, 165],
+    "aro": [22, 586, 340, 62]
+   },
+   "equipo": {
+    "ventana": [95, 268],
+    "aro": [108, 732, 720, 104]
+   }
+  },
+  "gimnasio": {
+   "cliente": {
+    "ventana": [0, 214],
+    "aro": [22, 488, 346, 107]
+   },
+   "equipo": {
+    "ventana": [95, 130],
+    "aro": [112, 376, 912, 42]
+   },
+   "equipo_movil": {
+     "ventana": [12, 366],
+     "medida": [366, 278],
+     "aro": [20, 505, 350, 56]
+    }
+  },
+  "inmobiliaria": {
+   "cliente": {
+    "ventana": [0, 128],
+    "aro": [26, 362, 338, 108]
+   },
+   "equipo": {
+    "ventana": [250, 180],
+    "aro": [266, 676, 280, 90]
+   },
+   "equipo_movil": {
+     "ventana": [8, 288],
+     "medida": [374, 348],
+     "aro": [27, 376, 336, 62]
+    }
+  },
+  "arquitectura": {
+   "cliente": {
+    "ventana": [0, 214],
+    "aro": [22, 484, 346, 92]
+   },
+   "equipo": {
+    "ventana": [95, 138],
+    "aro": [122, 366, 830, 48]
+   },
+   "equipo_movil": {
+     "ventana": [12, 350],
+     "medida": [366, 308],
+     "aro": [36, 515, 318, 30]
+    }
+  },
+  "autoescuela": {
+   "cliente": {
+    "ventana": [0, 76],
+    "aro": [238, 410, 144, 46]
+   },
+   "equipo": {
+    "ventana": [245, 20],
+    "aro": [250, 248, 356, 118]
+   }
+  },
+  "conjunto": {
+   "cliente": {
+    "ventana": [0, 0],
+    "aro": [221, 243, 52, 54]
+   },
+   "equipo": {
+    "ventana": [150, 148],
+    "aro": [184, 654, 740, 56]
+   }
+  },
+  "glamping": {
+   "cliente": {
+    "ventana": [0, 150],
+    "aro": [76, 274, 280, 106]
+   },
+   "equipo": {
+    "ventana": [440, 200],
+    "aro": [778, 498, 152, 54],
+    "entra": "arriba"
+   }
+  }
+ },
+ "radar": {
+  "muro": {
+   "ventana": [80, 100],
+   "aro": [98, 192, 306, 366]
+  }
+ },
+ "casos": {
+  "folio-mesa": {
+   "medida": [700, 558],
+   "aro": [551, 55, 122, 34],
+   "salida": 1400
+  },
+  "folio-doc": {
+   "medida": [427, 553],
+   "aro": [19, 202, 389, 22],
+   "salida": 1284
+  },
+  "casa-casa": {
+   "medida": [390, 640],
+   "aro": [84, 136, 108, 40],
+   "salida": 780
+  },
+  "casa-garita": {
+   "medida": [390, 640],
+   "aro": [33, 73, 324, 88],
+   "salida": 780
+  },
+  "casa-admin": {
+   "medida": [390, 640],
+   "aro": [24, 50, 136, 40],
+   "salida": 780
+  },
+  "lina-aceites": {
+   "medida": [452, 372],
+   "aro": [236, 319, 72, 38],
+   "salida": 904
+  },
+  "lina-lejia": {
+   "medida": [518, 262],
+   "aro": [25, 14, 146, 120],
+   "salida": 1036
+  }
+ }
+}
