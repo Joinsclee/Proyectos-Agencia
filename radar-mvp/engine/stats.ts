@@ -5,9 +5,16 @@
  * un promedio simple distorsionaría.
  */
 
-/** Ordena ascendente sin mutar el input. */
+/**
+ * De menor a mayor, sin mutar el input. Si ya viene ordenado lo devuelve tal cual: valorar
+ * una ficha pasa los mismos precios por aquí diez veces, y ordenarlos cuesta bastante más
+ * que comprobarlo. Quien tenga una lista larga, que la traiga ordenada.
+ */
 function sorted(xs: number[]): number[] {
-  return [...xs].sort((a, b) => a - b);
+  for (let i = 1; i < xs.length; i += 1) {
+    if (xs[i - 1] > xs[i]) return [...xs].sort((a, b) => a - b);
+  }
+  return xs;
 }
 
 /** Mediana. Robusta (breakdown 50%) frente al promedio. */

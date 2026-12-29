@@ -212,24 +212,31 @@ function poolDesde(rows: Row[]): Comp[] {
   return pool;
 }
 
+type Veredicto = { row: Row; v: Verdict };
+
+/** Cada orden toca una decena de índices por fila, y la base corta a los 30 s. */
+const VEREDICTOS_POR_GRUPO = 200;
+
 /**
- * Persiste el veredicto. Como ya NO cargamos features (proyección ligera), hay
- * que cuidar no pisarlo al escribir:
- *  - FincaRaíz (87K filas): solo columnas is_opportunity/discount_pct. NO se
- *    toca features (conserva las fotos). market.* no aplica a su autoanálisis.
- *  - Bancos (~430): merge de features.market re-leyendo SU fila (barato).
+ * Guarda de una vez el veredicto de un grupo de avisos del portal. Solo escribe las columnas
+ * del veredicto: `features` no se toca, que ahí están las fotos. `market.*` no aplica a su
+ * autoanálisis.
  */
-async function persist(row: Row, v: Verdict): Promise<boolean> {
-  if (row.source === 'fincaraiz') {
-    const { error } = await supabase
-      .from('inmuebles')
-      .update({ is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct,
-                crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel })
-      .eq('id', row.id);
-    if (error) { log.error(`persist ${row.id}: ${error.message}`); return false; }
-    return true;
-  }
-  // Banco: re-leer features actuales para no perder fotos/descripción al mergear.
+async function guardarGrupo(grupo: Veredicto[]): Promise<boolean> {
+  const { data, error } = await supabase.rpc('guardar_veredictos', {
+    p_veredictos: grupo.map(({ row, v }) => ({
+      id: row.id, is_opportunity: v.is_opportunity, is_high: v.is_high, discount_pct: v.discount_pct,
+      crece_index: v.crece_index, crece_tier: v.crece_tier, cascada_nivel: v.cascada_nivel,
+    })),
+  });
+  if (error) { log.error(`grupo de ${grupo.length} veredictos: ${error.message}`); return false; }
+  if (data !== grupo.length) log.warn(`${data} de ${grupo.length} veredictos: los demás avisos ya no están en la base`);
+  return true;
+}
+
+/** Guarda el veredicto de una ficha de banco, con su detalle de mercado dentro de `features`. */
+async function guardarBanco({ row, v }: Veredicto): Promise<boolean> {
+  // Re-leer features actuales para no perder fotos/descripción al mergear.
   // Si no se pueden leer, no se escribe: guardar solo `market` borraría todo lo
   // demás. La corrida de mañana lo vuelve a intentar.
   const { data, error: errorAlLeer } = await supabase.from('inmuebles').select('features, last_seen_at').eq('id', row.id).single();
@@ -260,18 +267,24 @@ async function persist(row: Row, v: Verdict): Promise<boolean> {
   return guardada.length > 0;
 }
 
-type Veredicto = { row: Row; v: Verdict };
-
-/** Corre updates en lotes con concurrencia limitada. Devuelve los que no se guardaron. */
-async function persistAll(items: Veredicto[]): Promise<Veredicto[]> {
+/** Guarda por tandas de `tamano`, y dentro de cada una lo que diga `guardar`. Devuelve los que no entraron. */
+async function porTandas(items: Veredicto[], tamano: number, guardar: (tanda: Veredicto[]) => Promise<Veredicto[]>): Promise<Veredicto[]> {
   const fallidos: Veredicto[] = [];
-  const CONC = 20;
-  for (let i = 0; i < items.length; i += CONC) {
-    const slice = items.slice(i, i + CONC);
-    const res = await Promise.all(slice.map(({ row, v }) => persist(row, v)));
-    fallidos.push(...slice.filter((_, j) => !res[j]));
-  }
+  for (let i = 0; i < items.length; i += tamano) fallidos.push(...await guardar(items.slice(i, i + tamano)));
   return fallidos;
+}
+
+/** Devuelve los que no se guardaron. */
+async function persistAll(items: Veredicto[]): Promise<Veredicto[]> {
+  const delPortal = items.filter(({ row }) => row.source === 'fincaraiz');
+  const deBancos = items.filter(({ row }) => row.source !== 'fincaraiz');
+  return [
+    ...await porTandas(delPortal, VEREDICTOS_POR_GRUPO, async (grupo) => (await guardarGrupo(grupo) ? [] : grupo)),
+    ...await porTandas(deBancos, 20, async (tanda) => {
+      const guardadas = await Promise.all(tanda.map(guardarBanco));
+      return tanda.filter((_, i) => !guardadas[i]);
+    }),
+  ];
 }
 
 export async function run(opts: Opts = parseArgs()) {
@@ -362,6 +375,7 @@ export async function run(opts: Opts = parseArgs()) {
     const same = (row.is_opportunity ?? false) === v.is_opportunity
       && (row.is_high ?? false) === v.is_high
       && (row.crece_tier ?? null) === (v.crece_tier ?? null)
+      && (row.cascada_nivel ?? null) === (v.cascada_nivel ?? null)
       && Math.round((row.crece_index ?? -1) * 100) === Math.round((v.crece_index ?? -1) * 100)
       && Math.round((row.discount_pct ?? -999) * 10) === Math.round((v.discount_pct ?? -999) * 10);
     return !same;
