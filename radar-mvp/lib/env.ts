@@ -163,3 +163,8 @@ export const env = (() => {
   }
   return parsed.data;
 })();
+
+/** ¿Está publicado sin saber su dirección? No impide arrancar: la web funciona, los enlaces que manda no. */
+export function sinDireccionPublica(produccion = process.env.NODE_ENV === 'production', direccion = env.APP_BASE_URL): boolean {
+  return produccion && ['localhost', '127.0.0.1'].includes(new URL(direccion).hostname);
+}

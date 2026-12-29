@@ -60,10 +60,10 @@ export async function registerUser(input: unknown): Promise<AuthResult> {
           + 'y si olvidaste la contraseña, puedes recuperarla.',
       };
     }
-    log.error(`register ${email}: ${error.message}`);
+    log.error(`registro de ${email.slice(0, 3)}***: ${error.message}`);
     return { ok: false, error: 'No se pudo crear la cuenta. Intenta de nuevo.' };
   }
-  log.info(`Nuevo registro: ${email}`);
+  log.info(`Nuevo registro: ${data.user!.id.slice(0, 8)}`);
   return { ok: true, user: { id: data.user!.id, email, name } };
 }
 

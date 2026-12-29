@@ -452,3 +452,11 @@ test('reporte: un crece_tier desconocido no inventa categoría', () => {
   });
   assert.equal(d.crece, null);
 });
+
+test('si la consulta de comparables falló, el reporte no dice que no los hubo', () => {
+  const html = construirReporte(datos({ comparables: null, mercadoSinConsultar: true }));
+
+  assert.doesNotMatch(html, /No hubo suficientes avisos comparables/);
+  assert.match(html, /No pudimos consultar los avisos comparables/);
+  assert.match(html, /Descárgalo otra vez en unos minutos/);
+});

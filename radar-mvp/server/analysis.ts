@@ -19,6 +19,7 @@ import {
 import { analyzeWithAI, AnalisisIncoherenteError, NoOpenAIKeyError, type AiResult, type AiPropertyFacts } from './ai.js';
 import { recommendInZone, type Rec } from './recommend.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
+import { sinDatosPersonales } from './aviso-sin-datos.js';
 import { createLogger } from '../lib/logger.js';
 
 const log = createLogger('analysis');
@@ -346,7 +347,8 @@ async function analyzeRemate(id: string, refresh: boolean): Promise<AnalyzeResul
     avaluo_cop: num(safeData.appraisal_value), postura_cop: num(safeData.minimum_bid),
     postura_pct: num(safeData.minimum_bid_pct), banco_demandante: f.is_bank_plaintiff === true,
   };
-  const avisoText = (f.copia_publicacion as string | null) ?? safeData.description ?? undefined;
+  const aviso = (f.copia_publicacion as string | null) ?? safeData.description;
+  const avisoText = aviso ? sinDatosPersonales(aviso) : undefined;
 
   try {
     const ai = await analyzeWithAI(facts, market, avisoText);

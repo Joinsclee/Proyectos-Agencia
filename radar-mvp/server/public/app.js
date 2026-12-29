@@ -4397,7 +4397,8 @@ function reporteSection(kind, p) {
     </div></div>`;
   }
   const estado = auth.account?.cupoReportes || null;
-  const agotado = !!estado && !estado.ilimitado && Number(estado.restantes ?? 0) <= 0;
+  const agotado = !!estado && !estado.ilimitado && Number(estado.restantes ?? 0) <= 0 && !p._reporteSinGastar;
+  const cupo = p._reporteSinGastar && !estado?.ilimitado ? 'Este no gasta de tus reportes del mes.' : textoCupoReportes(estado);
   const accion = agotado
     ? `<a class="reporte-cta" href="/planes">Ver el plan sin límite</a>`
     : `<button class="reporte-cta" type="button" data-reporte-kind="${esc(kind)}" data-reporte-id="${esc(p.id)}">
@@ -4407,7 +4408,7 @@ function reporteSection(kind, p) {
     <h3>Reporte descargable</h3>
     <p class="reporte-txt">${textoDelReporte(kind)} Se descarga como archivo y se guarda como PDF al imprimirlo.</p>
     ${accion}
-    <p class="reporte-hint" data-reporte-cupo aria-live="polite">${esc(textoCupoReportes(estado))}</p>
+    <p class="reporte-hint" data-reporte-cupo aria-live="polite">${esc(cupo)}</p>
   </div></div>`;
 }
 

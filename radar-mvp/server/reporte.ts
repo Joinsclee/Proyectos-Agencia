@@ -193,6 +193,8 @@ export interface DatosReporte {
   crece: { lectura: string; desviacion: string | null; estrellas: number } | null;
   caracteristicas: Array<{ etiqueta: string; valor: string }>;
   comparables: ComparablesReporte | null;
+  /** La consulta falló: no se sabe si hay comparables, que no es lo mismo que no haberlos. */
+  mercadoSinConsultar?: boolean;
   arriendo: ArriendoReporte | null;
   remate: RemateReporte | null;
   direccion: string | null;
@@ -316,6 +318,7 @@ export function datosDeInmueble(args: {
   kind: 'portal' | 'banco' | 'remate';
   fila: Record<string, any>;
   comparables: ComparablesReporte | null;
+  mercadoSinConsultar?: boolean;
   arriendo: ArriendoReporte | null;
   plan: 'free' | 'suscrito';
   generadoEn?: Date;
@@ -383,6 +386,7 @@ export function datosDeInmueble(args: {
     // Mismo criterio que las características: no se imprime como criterio de
     // comparación algo que el tipo de inmueble no puede tener. «Sin parqueadero»
     // bajo un lote afirma que comparamos terrenos por su garaje.
+    mercadoSinConsultar: args.mercadoSinConsultar,
     comparables: comparables
       ? { ...comparables, criterios: criteriosDelTipo(comparables.criterios, tipo) }
       : null,
@@ -419,7 +423,11 @@ const fila = (etiqueta: string, valor: string): string =>
 const seccion = (titulo: string, cuerpo: string): string =>
   cuerpo ? `<section><h2>${escaparHtml(titulo)}</h2>${cuerpo}</section>` : '';
 
-function bloqueComparables(c: ComparablesReporte | null): string {
+function bloqueComparables(c: ComparablesReporte | null, sinConsultar = false): string {
+  if (!c && sinConsultar) {
+    return `<p class="nota">No pudimos consultar los avisos comparables al generar este reporte.
+      Descárgalo otra vez en unos minutos: el mismo inmueble no gasta otro.</p>`;
+  }
   if (!c || !c.n) {
     return `<p class="nota">No hubo suficientes avisos comparables publicados en la zona para estimar
       un precio de mercado fiable. Suele pasar con lotes, bodegas y municipios pequeños: en esos casos
@@ -644,7 +652,7 @@ export function construirReporte(datos: DatosReporte): string {
         se lleva es la comparación de precio. */ ''}
   ${esRemate ? seccion('Datos de la subasta', bloqueRemate(datos.remate)) : ''}
   ${seccion('Características', caracteristicas)}
-  ${seccion('Respaldo de la conclusión', bloqueComparables(datos.comparables))}
+  ${seccion('Respaldo de la conclusión', bloqueComparables(datos.comparables, datos.mercadoSinConsultar))}
   ${seccion('Estimación del valor de arrendamiento', bloqueArriendo(datos.arriendo))}
   ${seccion('Identificación del inmueble', identificacion)}
 

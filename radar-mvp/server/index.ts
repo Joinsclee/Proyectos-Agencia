@@ -33,7 +33,7 @@ import { solicitarRecuperacion, restablecerPassword, correoDeRecuperacionDisponi
 import { analyzeProperty, marketOnly, rentalOnly } from './analysis.js';
 import { MENSAJE_ANALISIS_CERRADO, puedeForzarAnalisis } from './analysis-access.js';
 import { consumirCupo, estadoCupo, leerCupo } from './cupo.js';
-import { estadoCupoReportes, leerCupoReportes } from './cupo-reportes.js';
+import { estadoCupoReportes, leerCupoReportes, reporteSinGastar } from './cupo-reportes.js';
 import {
   MENSAJE_RECHAZO,
   construirReporte,
@@ -88,7 +88,7 @@ import {
 } from './http-security.js';
 import { estadoDelCatalogo } from './estado-catalogo.js';
 import { checkRateLimit, clientAddress, type RateLimitPolicy } from './rate-limit.js';
-import { env } from '../lib/env.js';
+import { env, sinDireccionPublica } from '../lib/env.js';
 import {
   alertDispatchEnabled,
   emailDeliveryReady,
@@ -104,7 +104,7 @@ import {
 } from './payments.js';
 
 const log = createLogger('server');
-const PORT = Number(process.env.PORT ?? 8787);
+const PORT = Number(process.env.PORT || 8787);
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /**
@@ -119,6 +119,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
  * para siempre y cualquier monitor daria el servicio por caido.
  */
 let serviceReady = Boolean(process.env.VERCEL);
+const AVISO_SIN_DIRECCION = 'Falta APP_BASE_URL: los enlaces de los correos y la vuelta del pago llevan a localhost';
 let shuttingDown = false;
 
 /**
@@ -308,6 +309,11 @@ async function gastarCupoSiHaceFalta(
   return { desbloqueada: consumo.permitido, restantes: estadoCupo(consumo.cupo, 'free').restantes };
 }
 
+/** ¿Esta ficha está cerrada para el plan gratuito, o el Radar se la enseña a cualquiera? */
+function fichaDePago(kind: 'portal' | 'banco' | 'remate', fila: any): boolean {
+  return !(kind === 'remate' ? accesoRemateFicha(fila, 'free') : accesoInmueble(fila.crece_tier, 'free')).completa;
+}
+
 /**
  * Evidencia de mercado que acompaña al reporte.
  *
@@ -317,17 +323,21 @@ async function gastarCupoSiHaceFalta(
  * dos. Los comparables salen del veredicto cuando existe (es lo que sostiene el
  * descuento) y del resumen de mercado cuando no.
  *
- * Es best-effort a propósito: si Supabase va lento o la ciudad no tiene baseline,
- * el reporte sale igual diciendo que no hubo comparables suficientes. Negarle al
- * usuario un reporte que ya pagó porque una consulta auxiliar falló sería peor
- * que entregarlo con una sección menos.
+ * Es best-effort a propósito: si Supabase va lento, el reporte sale igual y dice que
+ * no se pudieron consultar. Negarle al usuario un reporte que ya pagó porque una
+ * consulta auxiliar falló sería peor que entregarlo con una sección menos.
  */
 async function evidenciaParaReporte(
   kind: 'portal' | 'banco' | 'remate',
   id: string,
-): Promise<{ comparables: ComparablesReporte | null; arriendo: ArriendoReporte | null }> {
+): Promise<{ comparables: ComparablesReporte | null; mercadoSinConsultar: boolean; arriendo: ArriendoReporte | null }> {
+  let mercadoSinConsultar = false;
   const [mercado, arriendo] = await Promise.all([
-    marketOnly(kind, id).catch(() => null),
+    marketOnly(kind, id).catch((causa) => {
+      log.error(`reporte de ${id}: no se pudo consultar el mercado: ${String(causa)}`);
+      mercadoSinConsultar = true;
+      return null;
+    }),
     // Los remates no tienen mercado de arriendo asociado en el motor.
     kind === 'remate' ? Promise.resolve(null) : rentalOnly(kind, id).catch(() => null),
   ]);
@@ -369,6 +379,7 @@ async function evidenciaParaReporte(
   const r = arriendo?.rental_market ?? null;
   return {
     comparables,
+    mercadoSinConsultar,
     arriendo: r && r.available && r.median_monthly_rent != null
       ? {
         canonMediano: r.median_monthly_rent,
@@ -571,6 +582,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // Se cuenta, pero no cambia el código: sacar de servicio la única réplica por un
         // tropiezo de la base dejaría sin web también lo que no la necesita.
         catalogo: ready ? await estadoDelCatalogo() : undefined,
+        aviso: sinDireccionPublica() ? AVISO_SIN_DIRECCION : undefined,
       });
     }
     if (path.startsWith('/api/')) {
@@ -1099,9 +1111,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // abierta para todos no puede gastar cupo de reportes, o el usuario del
         // plan gratuito quema sus 20 descargas en fichas que nunca estuvieron
         // cerradas.
-        const esDePago = !(kind === 'remate'
-          ? accesoRemateFicha(fila as any, 'free')
-          : accesoInmueble((fila as any).crece_tier, 'free')).completa;
+        const esDePago = fichaDePago(kind, fila);
 
         const cupoReportes = usuario.cupoReportes ?? leerCupoReportes(null);
         let decision = decidirReporte({ plan, acceso, cupo: cupoReportes, id, esDePago });
@@ -1133,6 +1143,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           kind,
           fila: redactar(fila as any, acceso),
           comparables: evidencia.comparables,
+          mercadoSinConsultar: evidencia.mercadoSinConsultar,
           arriendo: evidencia.arriendo,
           plan: plan === 'suscrito' ? 'suscrito' : 'free',
         });
@@ -1219,7 +1230,11 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           kind,
           plan: planFicha,
           cupo: estadoCupo(usuarioFicha?.cupo ?? leerCupo(null), planFicha),
-          data: redactar(row as any, acceso),
+          data: {
+            ...redactar(row as any, acceso),
+            // Para no quitarle el botón del reporte a quien agotó el mes en las que no gastan.
+            _reporteSinGastar: reporteSinGastar(usuarioFicha?.cupoReportes ?? leerCupoReportes(null), id, fichaDePago(kind, row)),
+          },
         });
       }
       // Los listados se filtran según el plan ANTES de salir del servidor: lo que
@@ -1585,6 +1600,7 @@ await prepararDemo();
 server.listen(PORT, () => {
   serviceReady = true;
   log.info(`Radar local en http://localhost:${PORT}`);
+  if (sinDireccionPublica()) log.error(AVISO_SIN_DIRECCION);
   log.info('API: /health · /ready · /api/home · /api/portal · /api/bancos · /api/remates · /api/facets · /api/stats');
   // Primero las estadísticas y la portada (es lo primero que se pide al entrar),
   // luego los comparables de las ciudades grandes.

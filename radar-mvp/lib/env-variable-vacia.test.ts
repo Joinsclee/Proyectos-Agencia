@@ -94,3 +94,10 @@ test('una variable opcional con valor inválido SÍ impide arrancar', () => {
   assert.equal(r.ok, false, 'arrancó con un remitente inválido');
   assert.match(r.salida, /incompleta/);
 });
+
+test('publicado sin decir su dirección se avisa, y en el equipo de quien programa no', async () => {
+  const { sinDireccionPublica } = await import('./env.js');
+  assert.equal(sinDireccionPublica(true, 'http://localhost:8787'), true);
+  assert.equal(sinDireccionPublica(true, 'https://radar.ejemplo.co'), false);
+  assert.equal(sinDireccionPublica(false, 'http://localhost:8787'), false);
+});

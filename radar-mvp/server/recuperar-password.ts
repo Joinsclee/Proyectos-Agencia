@@ -64,7 +64,8 @@ export async function solicitarRecuperacion(input: unknown): Promise<ResultadoSo
 
   if (!correoDeRecuperacionDisponible()) {
     log.error(`no hay correo configurado: la recuperación de ${email.slice(0, 3)}*** no salió`);
-    return RESPUESTA_NEUTRA;
+    // Es igual para todos y no se ha mirado ninguna cuenta: decirlo no delata a nadie.
+    return { ok: false, error: 'Ahora mismo no podemos enviar correos. Inténtalo más tarde o escríbenos.' };
   }
 
   try {
@@ -75,6 +76,7 @@ export async function solicitarRecuperacion(input: unknown): Promise<ResultadoSo
     });
     // Aquí es donde Supabase delata si la cuenta existe. Se traga a propósito.
     if (error || !data?.properties?.action_link) {
+      if (error && (error.status ?? 500) >= 500) log.error(`Supabase no generó el enlace de recuperación: ${error.message}`);
       log.info(`recuperación pedida para una dirección sin cuenta o no generable`);
       return RESPUESTA_NEUTRA;
     }
