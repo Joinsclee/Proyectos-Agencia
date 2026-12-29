@@ -232,12 +232,12 @@ test('si no se puede cargar la cuenta al entrar, no se enseña a la persona como
   await pagina.cargar();
 
   assert.doesNotMatch(pagina.barra(), /Ingresar/);
-  assert.match(pagina.barra(), /Cerrar sesión/);
+  assert.match(pagina.barra(), /Tu cuenta/);
 
   contestar = () => Response.json({ ok: true, user: { name: 'Ana Prueba' }, favorites: [], account: {} });
   pagina.pasan(5_000);
   await turno();
-  assert.match(pagina.barra(), /Ana Prueba/);
+  assert.equal(pagina.deQuien(), 'Ana Prueba');
 });
 
 test('la cuenta que no carga se vuelve a pedir unas pocas veces, cada vez más espaciadas', async () => {

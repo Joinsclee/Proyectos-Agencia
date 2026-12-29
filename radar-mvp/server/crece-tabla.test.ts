@@ -19,12 +19,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { clasePorTier } from '../engine/crece.js';
+import vm from 'node:vm';
+import { clasePorTier, clasificar } from '../engine/crece.js';
 import { TIERS_FILTRABLES } from './queries.js';
 
 /** La tabla que declara el cliente, leída de su propio archivo. */
 async function tablaDelCliente(): Promise<Array<{ tier: string; lectura: string; estrellas: number; huecas: number }>> {
-  const app = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+  const app = await readFile(new URL('./public/regla.js', import.meta.url), 'utf8');
   const inicio = app.indexOf('const TABLA_CRECE = [');
   assert.notEqual(inicio, -1, 'el cliente ya no declara TABLA_CRECE');
   const bloque = app.slice(inicio, app.indexOf('];', inicio));
@@ -80,5 +81,18 @@ test('tabla CRECE: el filtro no ofrece categorías por encima del mercado', asyn
     );
     // …pero el motor tiene que seguir sabiendo clasificarla.
     assert.ok(clasePorTier(tier), `el motor dejó de conocer ${tier}, que sigue siendo parte del veredicto`);
+  }
+});
+
+test('mueve el precio: cada paso del control dice la categoría que daría el motor', async () => {
+  const contexto = vm.createContext({});
+  for (const guion of ['nombres.js', 'regla.js', 'mueve.js']) {
+    vm.runInContext(await readFile(new URL(`./public/${guion}`, import.meta.url), 'utf8'), contexto);
+  }
+  const { RadarMueve: { lectura }, RadarRegla: { valoracion } } = contexto;
+  // Se compara lo que se lee: por encima del mercado la tarjeta junta los grados del motor en un solo nombre.
+  const nombre = (tier: string): string => valoracion({ crece_tier: tier }).nombre;
+  for (let precio = 90; precio <= 390; precio += 5) {
+    assert.equal(nombre(lectura(precio).tier), nombre(clasificar(precio / 300).tier), `$${precio} millones`);
   }
 });

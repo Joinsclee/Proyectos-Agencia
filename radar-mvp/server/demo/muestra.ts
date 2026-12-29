@@ -23,7 +23,8 @@ const DIA_MS = 86_400_000;
 const HORA_MS = 3_600_000;
 const FOTOS = 'https://fotos.radar.example';
 const FUENTE = 'https://avisos.radar.example';
-const HOJAS = 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf';
+/** Donde «están» las hojas de los bancos de la demo. Las dibuja `hojas-de-muestra.ts`. */
+export const HOJAS = 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf';
 
 interface Ciudad { nombre: string; departamento: string; lat: number; lng: number; ppm2: number; barrios: string[] }
 
@@ -49,6 +50,7 @@ const CIUDADES_RARAS = ['santiago de cali', 'bogota d.c.', 'villa nueva', 'curru
   'vereda vanguardia', 'palermo vereda oriente', 'pitalito (huila)\u200b', 'jamundi -'];
 
 const AVISOS_POR_CIUDAD = 40;
+const AVISOS_DEL_BARRIO_GRANDE = 44;
 
 /** Índice de precio de las diez primeras de cada ciudad: de −58% a −22%. */
 const INDICES_DE_PAGO = [0.42, 0.46, 0.5, 0.54, 0.58, 0.62, 0.66, 0.7, 0.73, 0.78];
@@ -160,12 +162,21 @@ function avisosDePortal(ahora: Date): Fila[] {
     }, ahora);
     return { ...base, ...cambios(base) };
   };
+  // Un barrio con muchos avisos: la portada solo abre con una oportunidad de veinte parecidos o más.
+  // De cuatro en cuatro para que compartan estrato y parqueadero con la primera de Medellín.
+  const [conMuchos] = CIUDADES;
+  const deUnBarrio = Array.from({ length: AVISOS_DEL_BARRIO_GRANDE }, (_, i) => inmueble({
+    n: 6_101 + i * 4, ciudad: conMuchos.nombre, tipo: 'apartment', ppm2Base: conMuchos.ppm2,
+    indice: INDICES_RESTO[(i * 7) % INDICES_RESTO.length] + (i % 5) * 0.02, fuente: 'fincaraiz',
+    ...enCiudad(conMuchos, i), barrio: conMuchos.barrios[0],
+  }, ahora));
   const sinVeredicto = {
     is_opportunity: false, is_high: false, discount_pct: null, crece_index: null, crece_tier: null, cascada_nivel: null,
   };
   return [
     ...deCiudad,
     ...raras,
+    ...deUnBarrio,
     suelto(6_001, (b) => ({ image_url: null, features: { ...b.features, images: [] } })),
     suelto(6_002, () => ({ area_m2: null, price_per_m2: null, ...sinVeredicto })),
     suelto(6_003, () => ({ price: 2_985_000_000, area_m2: 412, price_per_m2: 7_245_146, ...sinVeredicto })),

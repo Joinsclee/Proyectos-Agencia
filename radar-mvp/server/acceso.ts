@@ -165,6 +165,17 @@ const traeHoja = (imagen: unknown): boolean => (imagen && typeof imagen === 'obj
   ? Object.values(imagen).some((valor) => esHojaDeBanco(valor))
   : esHojaDeBanco(imagen));
 
+/** Los bancos de cuyas hojas sabemos sacar la foto. */
+const HOJA_CON_FOTO = /\/inmuebles-pdf\/(?:bbva|aval)\//i;
+
+/**
+ * La dirección de la foto recortada de la hoja. Se entrega con la ficha cerrada y con la abierta: es
+ * solo la foto, sin nada de lo impreso. Que la hoja no traiga ninguna se sabe al pedirla.
+ */
+export function fotoDeLaHoja(row: { id?: unknown; image_url?: unknown }): string | null {
+  return typeof row.image_url === 'string' && HOJA_CON_FOTO.test(row.image_url) && row.id ? `/img/banco/${row.id}` : null;
+}
+
 /** Cuántas fotos se entregan en una ficha bloqueada (la spec dice 3). */
 const FOTOS_BLOQUEADA = 3;
 
@@ -217,7 +228,8 @@ const CLAVE_FEATURE_PERMITIDA = new Set(['image_url', 'images', 'photos', 'thumb
  */
 export function redactar<T extends Record<string, any>>(entera: T, acceso: Acceso): T {
   const motivo = porQueNoSeCompara(entera);
-  const row: T = motivo ? { ...entera, _sin_comparar: motivo } : entera;
+  const foto = fotoDeLaHoja(entera);
+  const row: T = { ...entera, ...(motivo ? { _sin_comparar: motivo } : {}), ...(foto ? { _foto_banco: foto } : {}) };
   if (acceso.completa) return { ...row, _acceso: acceso };
   const f = { ...((row.features ?? {}) as Record<string, any>) };
   const hojaReservada = [row.image_url, f.image_url, f.thumbnail, f.images, f.photos].flat().some(traeHoja);

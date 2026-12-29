@@ -255,15 +255,16 @@ test('remates: sin ninguno se dice que no hay, y no se culpa a los filtros', asy
   assert.equal(aviso({ seccion: 'remates', alReves: [], conFiltros: true, remates: 0 }).titulo, sinRemates.titulo);
 });
 
-test('una lista vacía por los filtros sigue diciendo que son los filtros', async () => {
+test('una lista vacía por los filtros dice que son los filtros, y sin filtros no los culpa', async () => {
   const aviso = await funcionDe('app.js', 'avisoDeListaVacia');
-  for (const caso of [
-    { seccion: 'remates', alReves: [], conFiltros: true, remates: 12 },
-    { seccion: 'remates', alReves: [], conFiltros: true, remates: undefined },
-    { seccion: 'portal', alReves: [], conFiltros: false, remates: 0 },
-  ]) {
-    assert.deepEqual([aviso(caso).titulo, aviso(caso).detalle], ['Sin resultados', 'Ajusta los filtros para ver más.']);
+  for (const remates of [12, undefined]) {
+    const { titulo, detalle } = aviso({ seccion: 'remates', alReves: [], conFiltros: true, remates });
+    assert.equal(titulo, 'Ningún inmueble cumple todo eso');
+    assert.match(detalle, /Los filtros que pusiste siguen puestos/);
   }
+  const sinFiltros = aviso({ seccion: 'portal', alReves: [], conFiltros: false, remates: 0 });
+  assert.equal(sinFiltros.titulo, 'Sin resultados');
+  assert.doesNotMatch(sinFiltros.detalle, /filtro/);
   assert.equal(aviso({ seccion: 'remates', alReves: ['postura'], conFiltros: true, remates: 0 }).titulo, 'El filtro está al revés');
 });
 

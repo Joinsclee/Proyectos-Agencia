@@ -113,6 +113,18 @@ test('comparador: sin foto sale un dibujo, nunca una imagen rota ni la hoja del 
   assert.doesNotMatch(conFoto.columnas[1], /<img|inmuebles-pdf/);
 });
 
+test('comparador: de la hoja del banco se enseña la foto recortada, y el dibujo si no traía', async () => {
+  const deBanco = { ...CASA, _kind: 'banco', source: 'aval', _foto_banco: '/img/banco/1', image_url: 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf/aval/1.jpg' };
+  const { pagina, columnas } = await comparar(deBanco, CASA);
+  assert.match(columnas[0], /<img[^>]+src="[^"]*\/img\/banco\/1"/);
+  assert.doesNotMatch(columnas[0], /inmuebles-pdf/);
+  const imagen = (naturalWidth: number) => ({ naturalWidth, matches: () => true, dataset: { dibujo: 'banco' }, outerHTML: '<img>' });
+  const [hueco, foto] = [imagen(1), imagen(640)];
+  for (const target of [hueco, foto]) for (const manejador of pagina.el('comparison').manejadores.load ?? []) manejador({ target });
+  assert.match(hueco.outerHTML, /<svg/);
+  assert.equal(foto.outerHTML, '<img>', 'una foto de verdad se queda');
+});
+
 test('comparador: si la foto ya no existe, el dibujo ocupa su sitio', async () => {
   const { pagina } = await comparar({ ...CASA, image_url: 'https://fotos.radar.example/borrada.jpg' }, CASA);
   const foto = { matches: (s: string) => s === 'img.compare-thumb', dataset: { dibujo: 'portal' }, outerHTML: '<img class="compare-thumb">' };

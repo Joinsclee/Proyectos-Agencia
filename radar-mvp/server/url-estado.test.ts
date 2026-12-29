@@ -216,7 +216,9 @@ test('todo filtro que se pinta en pantalla tiene nombre en la dirección', async
   const ids = new Set<string>();
   for (const m of app.matchAll(/id="(f-[A-Za-z]+)"/g)) ids.add(m[1]);
   for (const m of app.matchAll(/\bfLista\('([A-Za-z]+)'/g)) ids.add(`f-${m[1]}`);
-  for (const m of app.matchAll(/\bfRange\('([A-Za-z]+)'/g)) {
+  // El de dinero cambia de nombre según la sección, y viaja en una lista con sus rótulos.
+  for (const m of app.matchAll(/\bfRange\('([A-Za-z]+)'|\['(price|bid)',/g)) {
+    m[1] ??= m[2];
     ids.add(`f-${m[1]}Min`);
     ids.add(`f-${m[1]}Max`);
   }

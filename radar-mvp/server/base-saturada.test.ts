@@ -225,8 +225,8 @@ for (const [cual, servidorDice] of Object.entries({
       trozo('async function loadGuardados(', 'function renderPager('),
     ].join('\n'), {
       servidorDice, state: { loadSeq: 0 }, corazones, confirmados: [], auth: { token: 'la-sesion-de-ana' },
-      setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {}, renderCards() {},
-      emptyState: (_icono: string, titulo: string) => titulo, botonReintentar: () => 'Reintentar',
+      setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {},
+      limpiarAlrededor() {}, pintarFichas() {}, ultimoAviso: null, emptyState: (titulo: string) => titulo, botonReintentar: () => 'Reintentar',
     });
     await sinColgarse(contexto.loadGuardados());
 

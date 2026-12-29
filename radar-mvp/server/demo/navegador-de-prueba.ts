@@ -27,12 +27,13 @@ const PAGINAS = {
       nombres,
       sesion,
       trozo('const mismoLugar', '/** La zona solo aporta'),
-      trozo('const RADAR_SETUP_DISMISSED_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
-      trozo('function consumoDelPlan', 'function conectarMenuDeCuenta'),
+      trozo('const GUEST_SIMULATIONS_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
+      trozo('function consumoDelPlan', 'function montarMenuDeFormacion'),
       trozo('function aplicarVisibilidadDeCuenta', 'function updateFavCount'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
       trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
       trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
+      trozo('const enfocarEnMiRadar', "$('radar-setup').addEventListener('change'"),
       escucha("$('radar-setup').addEventListener('click'"),
       trozo('window.__recalcGastos', '// ── Análisis preliminar automático'),
       trozo('async function loadGuardados', 'function renderPager'),
@@ -103,16 +104,18 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       /** Las veces que el teclado vuelve a la ventana. */
       let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
-      const [barra, miRadar, ventana] = [caja(), caja(), caja()];
+      const [consumo, barra, miRadar, ventana] = [caja(), caja(), caja(), caja()];
       /** Donde salen los guardados, o lo que se dice si no hay. */
-      const listado = { grid: { innerHTML: '' }, pager: { innerHTML: '' }, empty: { innerHTML: '', style: {} } };
+      const listado = { grid: { innerHTML: '' }, legend: { innerHTML: '' }, empty: { innerHTML: '', hidden: true } };
       /** Las calculadoras de las fichas abiertas. */
       const calculadoras: object[] = [];
       const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
       const elementos: Record<string, object> = {
+        'consumo-slot': consumo,
         authbar: barra,
         'radar-setup': {
           addEventListener: escuchando(miRadar),
+          querySelector: () => null,
           get innerHTML() { return miRadar.innerHTML; },
           set innerHTML(html: string) { miRadar.innerHTML = html; pintadas += 1; },
         },
@@ -147,16 +150,16 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         historial: { capaActual: () => capa },
         showModal: (cual: string) => { capa = { ficha: null, ventana: cual }; },
         closeModal: () => { capa = null; },
-        ic: () => '', esc: String, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
+        ic: () => '', icono: () => '', esc: String, ultimoAviso: null, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
         renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }), renderRentalYield: () => '',
         showToast: (texto: string) => { avisos.push(texto); },
-        emptyState: (_: string, titulo: string) => titulo,
-        renderCards: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
+        emptyState: (titulo: string) => titulo,
+        pintarFichas: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
         __radarAsistente: { iniciar: () => { alAsistente += 1; } },
         aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
-          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'setResultText',
+          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'setResultText', 'limpiarAlrededor', 'setFiltersOpen',
           'renderLoadingSkeletons', 'clearLoadingSkeletons', 'botonReintentar',
         ].map((f) => [f, () => {}])),
       });
@@ -286,7 +289,9 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         /** Lo que se lee en la tarjeta de Mi Radar. */
         tarjeta: () => textoDe(miRadar.innerHTML),
         /** Lo que se lee en la barra de la cuenta. */
-        barra: () => textoDe(barra.innerHTML),
+        barra: () => textoDe(`${consumo.innerHTML} ${barra.innerHTML}`),
+        /** El nombre que sale al pasar por encima de «Tu cuenta». */
+        deQuien: () => / title="([^"]*)"/.exec(barra.innerHTML)?.[1],
         /** Cuántas veces se ha pintado Mi Radar. Cada una quita el foco de lo que se estuviera usando en él. */
         pintadas: () => pintadas,
       };

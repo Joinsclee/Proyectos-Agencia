@@ -1436,6 +1436,10 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       res.end(esMapa ? await sitemapXml(base) : robotsTxt(base));
       return;
     }
+    if (path.startsWith('/img/banco/')) {
+      const { servirFotoDeBanco } = await import('./fotos-de-banco.js');
+      return await servirFotoDeBanco(res, path.slice('/img/banco/'.length));
+    }
     if (path === '/login') return await serveStatic(res, '/login.html');
     if (path === '/auth/callback') return await serveStatic(res, '/auth-callback.html');
     if (path === '/planes') return await serveStatic(res, '/planes.html');

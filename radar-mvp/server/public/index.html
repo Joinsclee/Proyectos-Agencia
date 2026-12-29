@@ -17,13 +17,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <!-- `styles.css` guarda lo que todavía no pasó al sistema: la ficha y el asistente. -->
+  <link rel="stylesheet" href="/sistema.css">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/listados.css">
   <link rel="stylesheet" href="/cookies.css">
 </head>
 <body>
   <!-- El destino cambia con la pestaña (app.js): saltar a `#results` estando en la
        portada dejaría el foco en una región oculta, que es peor que no tener el enlace. -->
-  <a class="skip-link" id="skip-link" href="#home">Saltar a los destacados</a>
+  <a class="skip-link" id="skip-link" href="#home">Saltar al contenido</a>
   <!--
     Iconos: un sprite SVG en vez de emoji. Los emoji los dibuja el sistema
     operativo (se ven distintos en Mac, Windows y Android), no heredan el color
@@ -80,6 +83,19 @@
       <symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="M12 7.25C12.4142 7.25 12.75 7.58579 12.75 8V13C12.75 13.4142 12.4142 13.75 12 13.75C11.5858 13.75 11.25 13.4142 11.25 13V8C11.25 7.58579 11.5858 7.25 12 7.25Z" fill="currentColor"/><path d="M12 17C12.5523 17 13 16.5523 13 16C13 15.4477 12.5523 15 12 15C11.4477 15 11 15.4477 11 16C11 16.5523 11.4477 17 12 17Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M8.2944 4.47643C9.36631 3.11493 10.5018 2.25 12 2.25C13.4981 2.25 14.6336 3.11493 15.7056 4.47643C16.7598 5.81544 17.8769 7.79622 19.3063 10.3305L19.7418 11.1027C20.9234 13.1976 21.8566 14.8523 22.3468 16.1804C22.8478 17.5376 22.9668 18.7699 22.209 19.8569C21.4736 20.9118 20.2466 21.3434 18.6991 21.5471C17.1576 21.75 15.0845 21.75 12.4248 21.75H11.5752C8.91552 21.75 6.84239 21.75 5.30082 21.5471C3.75331 21.3434 2.52637 20.9118 1.79099 19.8569C1.03318 18.7699 1.15218 17.5376 1.65314 16.1804C2.14334 14.8523 3.07658 13.1977 4.25818 11.1027L4.69361 10.3307C6.123 7.79629 7.24019 5.81547 8.2944 4.47643ZM9.47297 5.40432C8.49896 6.64148 7.43704 8.51988 5.96495 11.1299L5.60129 11.7747C4.37507 13.9488 3.50368 15.4986 3.06034 16.6998C2.6227 17.8855 2.68338 18.5141 3.02148 18.9991C3.38202 19.5163 4.05873 19.8706 5.49659 20.0599C6.92858 20.2484 8.9026 20.25 11.6363 20.25H12.3636C15.0974 20.25 17.0714 20.2484 18.5034 20.0599C19.9412 19.8706 20.6179 19.5163 20.9785 18.9991C21.3166 18.5141 21.3773 17.8855 20.9396 16.6998C20.4963 15.4986 19.6249 13.9488 18.3987 11.7747L18.035 11.1299C16.5629 8.51987 15.501 6.64148 14.527 5.40431C13.562 4.17865 12.8126 3.75 12 3.75C11.1874 3.75 10.4379 4.17865 9.47297 5.40432Z" fill="currentColor"/></symbol>
       <symbol id="i-magnifier" viewBox="0 0 24 24"><g transform="scale(1.33333)"><path d="M15.75 15.75L11.6386 11.6386" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M7.75 13.25C10.7875 13.25 13.25 10.7875 13.25 7.75C13.25 4.7125 10.7875 2.25 7.75 2.25C4.7125 2.25 2.25 4.7125 2.25 7.75C2.25 10.7875 4.7125 13.25 7.75 13.25Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g></symbol>
     </defs>
+    <!-- Los del sistema visual: rellenos, y con la clase `icono`. -->
+    <symbol id="s-inicio" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21Zm0 2.6a7.9 7.9 0 0 1 4.6 1.5l-3.3 3.3a3.4 3.4 0 1 0 1.8 1.8l3.3-3.3A7.9 7.9 0 1 1 12 4.1Z"/></symbol>
+    <symbol id="s-portales" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2 1.8 10.3l1.7 2L5 11.1V21h5.2v-6h3.6v6H19v-9.9l1.5 1.2 1.7-2L12 2Z"/></symbol>
+    <symbol id="s-bancos" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.8 2 7.2v2.6h20V7.2L12 1.8ZM4 11.6h3V18H4v-6.4Zm6.5 0h3V18h-3v-6.4Zm6.5 0h3V18h-3v-6.4ZM2 19.6h20v2.6H2v-2.6Z"/></symbol>
+    <symbol id="s-remates" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m13.6 1.8 6.9 6.9-2 2-1-.4-3.9 3.9 7.7 7.7-2.4 2.4-7.7-7.7-1.7 1.7.4 1-2 2-6.9-6.9 2-2 1 .4 6.8-6.8-.4-1 2-2Z"/></symbol>
+    <symbol id="s-lupa" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.5 2a8.5 8.5 0 1 0 5.2 15.2l4.7 4.7 1.8-1.8-4.7-4.7A8.5 8.5 0 0 0 10.5 2Zm0 2.6a5.9 5.9 0 1 1 0 11.8 5.9 5.9 0 0 1 0-11.8Z"/></symbol>
+    <symbol id="s-abajo" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 16.9 3.8 8.7l1.9-1.9 6.3 6.3 6.3-6.3 1.9 1.9L12 16.9Z"/></symbol>
+    <symbol id="s-filtros" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 5h20v2.6H2V5Zm4 5.7h12v2.6H6v-2.6Zm4 5.7h4V19h-4v-2.6Z"/></symbol>
+    <symbol id="s-persona" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.2a4.7 4.7 0 1 0 0 9.4 4.7 4.7 0 0 0 0-9.4Zm0 11.6c-5 0-8.8 2.9-8.8 7.1V22h17.6v-1.1c0-4.2-3.8-7.1-8.8-7.1Z"/></symbol>
+    <symbol id="s-lista" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 4.3h4.4v4.4H2V4.3Zm7 .9h13v2.6H9V5.2ZM2 9.8h4.4v4.4H2V9.8Zm7 .9h13v2.6H9v-2.6ZM2 15.3h4.4v4.4H2v-4.4Zm7 .9h13v2.6H9v-2.6Z"/></symbol>
+    <symbol id="s-fotos" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 3h9v8H2V3Zm11 0h9v8h-9V3ZM2 13h9v8H2v-8Zm11 0h9v8h-9v-8Z"/></symbol>
+    <symbol id="s-charla" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.5C6 2.5 1.5 6.4 1.5 11.2c0 2.6 1.3 4.9 3.4 6.5L4 22l4.9-2.5c1 .2 2 .4 3.1.4 6 0 10.5-3.9 10.5-8.7S18 2.5 12 2.5Z"/></symbol>
+    <symbol id="s-cerrar" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m5.6 3.8 6.4 6.4 6.4-6.4 1.8 1.8-6.4 6.4 6.4 6.4-1.8 1.8-6.4-6.4-6.4 6.4-1.8-1.8 6.4-6.4-6.4-6.4 1.8-1.8Z"/></symbol>
   </svg>
 
   <!-- La navegación va ARRIBA DEL TODO, antes de la portada.
@@ -87,240 +103,75 @@
        morado, así que la primera pantalla empezaba por un titular y cuatro
        cifras y había que rodar para encontrar por dónde entrar. Puesta arriba,
        el visitante ve desde el primer píxel las tres secciones del producto. -->
-  <!--
-    DOS BARRAS, no una.
-
-    Arriba, lo de la CUENTA: perfil, planes, entrar o salir. El cliente lo justificó
-    por costumbre y tiene razón: «siempre uno ve que lo del perfil y todo eso siempre
-    está arriba del todo… el ingreso, eso siempre dejarlo aquí».
-
-    Abajo del hero, la NAVEGACIÓN. También suyo: «esa barra… preferiría bajarla y
-    ponerla donde dicen 1.717, 66, porque realmente son como accesos rápidos». Al
-    lado de las cifras es donde se buscan, y de paso el hero recupera el sitio que le
-    quitaba una barra de pestañas justo encima del título.
-  -->
-  <nav class="cuenta-bar" aria-label="Tu cuenta">
-    <div class="cuenta-inner">
-      <!-- La esquina superior izquierda es del PRODUCTO, no del socio.
-           Estaban los dos juntos, y de ahí salió la objeción que lo movió: si el
-           logotipo de Andrés Giraldo va a ser el botón que lleva a su formación,
-           no puede vivir donde todo el mundo espera que un clic devuelva al
-           inicio. «Ya está muy tomado el hecho de que si usted aprieta el logo,
-           lo que le va a cargar es la página principal.» Así que el Radar se
-           queda aquí y la marca del socio se va al otro extremo, junto al resto
-           de botones, donde sí puede llevar a otro sitio sin sorprender. -->
-      <a class="cuenta-marca" href="/" aria-label="Radar CRECE · ir al inicio">
-        <img class="marca-radar" src="/radar/radar-crece-blanco.png" alt="" width="256" height="244">
-        <span class="marca-nombre">Radar CRECE</span>
-        <!-- Sello de versión beta, pedido en la reunión: «es importante porque
-             eso nos valida los posibles detalles que surjan». No es un adorno:
-             es lo que convierte un fallo en algo esperado en vez de en una
-             decepción, y lo que hace que alguien se moleste en reportarlo en vez
-             de irse callado.
-             Pegado al nombre del producto y no flotando en una esquina. Flotando
-             taparía contenido en móvil y competiría con el botón del asistente;
-             aquí se lee como parte del nombre, que es lo que es. -->
-        <span class="sello-beta" title="Estamos afinando el Radar con las primeras personas que lo usan">beta</span>
-      </a>
-      <div class="nav-right" id="nav-right">
-        <!-- Sin la palabra «Guardados»: el corazón ya la dice, y en una barra que
-             ha perdido el nombre del usuario y dos enlaces, el texto era lo único
-             que quedaba compitiendo con la marca. El nombre sigue existiendo para
-             quien no ve el icono, en `aria-label` y en el título. -->
-        <button class="tab-btn tab-fav" data-tab="guardados" aria-label="Guardados" title="Guardados"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg> <span class="tab-count" id="c-guardados">0</span></button>
-        <!-- Siempre visible: quien cierra el tutorial tiene que poder volver a él
-             sin buscarlo. Es el requisito del onboarding, no un adorno. -->
-        <!-- Aquí estaba «Ver tutorial». Retirado por decisión del cliente junto con
-             el arranque automático: el recorrido entero queda en pausa hasta tener
-             feedback de usuarios reales. El código sigue en el repo (tour.js y
-             `abrirOnboarding` en app.js), así que reactivarlo es devolver este
-             botón y su `<script>`. -->
-        <span class="nav-sep" aria-hidden="true"></span>
-        <!-- El consumo del plan sale del `authbar` y pasa a tener sitio propio,
-             ANTES de la comunidad. Rendido dentro del authbar quedaba entre el
-             icono de comunidad y el de la cuenta, separando las dos cosas que
-             tienen que leerse juntas. Aquí queda: cupo · comunidad · cuenta. -->
-        <span id="consumo-slot"></span>
-        <!-- La comunidad. Solo icono, como Guardados y como la cuenta: en una
-             barra con dos logotipos, cada palabra suelta compite con ellos.
-             Nace oculto y lo enciende `/api/config` si hay URL configurada — un
-             icono que lleva a ninguna parte es peor que no tener icono. -->
-        <a class="auth-icono comunidad" id="comunidad-link" href="#" target="_blank" rel="noopener noreferrer"
-           aria-label="Comunidad" title="Comunidad" hidden>
-          <svg class="ic" aria-hidden="true"><use href="#i-comunidad"/></svg>
+  <!-- Dos barras: arriba la cuenta, debajo las secciones. En celular las secciones bajan al borde de la pantalla. -->
+  <header class="cabecera noche sistema">
+    <nav class="cuenta-bar" aria-label="Tu cuenta">
+      <div class="cuenta-inner ancho">
+        <a class="cuenta-marca" href="/" aria-label="Radar CRECE, ir al inicio">
+          <img class="marca-radar" src="/radar/radar-crece-blanco.png" alt="" width="256" height="244">
+          <span class="marca-nombre">Radar CRECE</span>
+          <!-- Con el sello, un fallo es algo esperado y se reporta. Va pegado al nombre porque es parte de él. -->
+          <span class="sello-beta" title="Estamos afinando el Radar con las primeras personas que lo usan">beta</span>
         </a>
-        <div class="authbar" id="authbar"></div>
-        <!-- «Aprende con Andrés Giraldo»: el último de la fila, a propósito.
-             La herramienta se usa sola; esto es la puerta a lo que Andrés enseña,
-             y va después de todo lo que sirve para usar el Radar.
-             El logotipo hace de botón porque es lo más tangible del socio en la
-             pantalla, y porque el nombre solo no dice a qué lleva: quien llega
-             sin conocerle ve «Andrés Giraldo» y no sabe si es un señor que montó
-             una plataforma o alguien que enseña de esto. «Aprende con» lo dice.
-             Nace oculto hasta que haya al menos un destino configurado: un menú
-             que se abre y no ofrece nada es peor que ningún menú. -->
-        <div class="menu-cuenta" id="aprende-wrap">
-          <button class="aprende-btn" id="aprende-btn" aria-haspopup="true" aria-expanded="false"
-                  aria-label="Aprende con Andrés Giraldo" hidden>
-            <span class="aprende-eyebrow">Aprende con</span>
-            <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
+        <div class="nav-right" id="nav-right">
+          <span id="consumo-slot"></span>
+          <!-- Nace oculto: lo enciende `/api/config` cuando hay a dónde ir. -->
+          <a class="cuenta-enlace" id="comunidad-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
+          <button class="tab-btn tab-fav" data-tab="guardados" type="button" aria-label="Guardados" hidden>
+            <svg class="corazon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.600 4.200 12.900a5.100 5.100 0 0 1 7.200-7.200l.6.6.6-.6a5.100 5.100 0 0 1 7.200 7.200L12 20.600Z"/></svg>
+            <span>Guardados <span id="c-guardados">0</span></span>
           </button>
-          <!-- La marca del socio SIN menú, para cuando no hay destinos configurados.
-               La primera versión escondía el bloque entero si faltaban las URLs, y
-               eso borraba a Andrés Giraldo de todo el producto — que es justo lo
-               contrario del punto 7 del informe, cuyo objetivo es que para tráfico
-               frío quede claro de quién es la herramienta. El menú es opcional; la
-               marca no. Y reservar el sitio desde el primer pintado evita además
-               que la barra dé un salto de 200 px cuando responde `/api/config`. -->
-          <span class="aprende-marca" id="aprende-marca">
-            <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
-          </span>
-          <div class="menu-cuenta-panel" id="aprende-menu" hidden></div>
+          <div class="authbar" id="authbar"></div>
+          <!-- La marca de Andrés se ve siempre. Con destinos configurados, además abre el menú. -->
+          <div class="aprende" id="aprende-wrap">
+            <button class="aprende-btn" id="aprende-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="aprende-menu" hidden>
+              <span class="aprende-eyebrow">Aprende con</span>
+              <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
+              <svg class="icono" aria-hidden="true"><use href="#s-abajo"/></svg>
+            </button>
+            <span class="aprende-marca" id="aprende-marca">
+              <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
+            </span>
+            <div class="aprende-menu" id="aprende-menu" hidden></div>
+          </div>
         </div>
       </div>
-    </div>
-  </nav>
+    </nav>
 
-  <header class="hero">
-    <div class="hero-content">
-      <!-- Decía «sin límites» a cuatrocientos píxeles de un banner que ofrece 20
-           fichas al mes. La contradicción aparece en el primer scroll y es justo
-           donde nace la sospecha de «me van a cobrar sin avisar». Lo que no tiene
-           límite es mirar; abrir fichas sí lo tiene. -->
-      <!-- El titular y el distintivo se retiran por decisión del cliente.
-           «Radar de Oportunidades Inmobiliarias» repetía lo que ya dicen la
-           marca de la barra superior y la propia pestaña del navegador, y
-           ocupaba la altura que hace falta para que se vea un inmueble sin
-           desplazar — que es el punto 1 del informe.
-           «Datos actualizados cada semana» iba junto a los tres contadores y se
-           entendía con ellos; al quitarlos dejó de tener a qué referirse, así
-           que la frescura se dice ahora una sola vez, en la franja blanca. -->
-      <!-- «su zona» y no «su propio barrio»: la comparación cubre 1,5 km a la redonda,
-           que en una ciudad colombiana son cinco o seis barrios. Prometer el barrio es
-           prometer una precisión que el dato no tiene, y el cliente ya lo señaló. -->
-      <!-- «portales inmobiliarios» y no «portal abierto»: quien nunca ha invertido
-           entiende «portal abierto» como una oficina pública o como la parte gratis
-           del sitio. Los bloques de la portada ya dicen «portales» desde el 1 de
-           agosto; el titular era de los sitios donde quedaba la jerga vieja. -->
-      <!-- La bajada intentaba explicar fuentes, funcionamiento y método de
-           comparación en una sola frase, y el resultado era que había que
-           interpretarla antes de ver un solo inmueble. El cliente la recortó él
-           mismo hasta esto: qué hay y de dónde sale. El método —contra qué se
-           compara— ya se explica en cada ficha, que es donde importa.
-
-           La otra mitad del punto 1 —«no se alcanza a ver una tarjeta completa
-           antes del primer desplazamiento»— NO está cerrada, y conviene que este
-           comentario no diga lo contrario. Medido a 1440x900 con el titular ya
-           en su tamaño definitivo: la primera tarjeta empieza en 770 px y se ve
-           el 37% de ella. Recortar el aviso de cupo la sube al 69%; verla entera
-           pide además sacar el buscador de la portada, y eso ya es decisión de
-           producto, no de maquetación. -->
-      <!-- Esto ES el titular desde que se retiró el h1 anterior, así que se
-           escribe como tal: `<h1>` y tamaño de título. Se había quedado con el
-           cuerpo de una bajada, que es lo que el cliente señaló —«se puede
-           quedar un poco más en grande, a modo de título»—.
-
-           Y arregla de paso algo que no se ve: la portada se había quedado SIN
-           NINGÚN h1. Para un buscador esa etiqueta es la que dice de qué va la
-           página, y acabábamos de montar todo el bloque de SEO sobre una portada
-           que no declaraba su propio tema. -->
-      <h1 class="hero-titulo"><span class="gold">Oportunidades Inmobiliarias</span> de portales, bancos y remates judiciales en Colombia.</h1>
-      <!-- Aquí estaban los tres contadores. Se retiran del todo por decisión del
-           cliente: primero se propuso bajarlos a la franja blanca y, al mirarlo,
-           «si no nos parece demasiado relevante a ninguno, hasta eliminémoslo».
-           Ocupaban la altura que hacía falta para que se viera una tarjeta, y
-           eran además una de las tres formas de cambiar de fuente que el propio
-           informe pide reducir a una (punto 6). Las cifras siguen en /api/stats
-           para el panel de administración y el monitor. -->
-    </div>
+    <nav class="tabs-bar" aria-label="Secciones principales">
+      <div class="tabs-inner ancho">
+        <!-- «Todas las fuentes» no tiene botón: se llega buscando. Mientras se ve, ninguna queda marcada. -->
+        <div class="tabs-group" id="tabs">
+          <button class="tab-btn active" data-tab="home" type="button" aria-current="page"><svg class="icono" aria-hidden="true"><use href="#s-inicio"/></svg>Inicio</button>
+          <button class="tab-btn" data-tab="portal" type="button"><svg class="icono" aria-hidden="true"><use href="#s-portales"/></svg>Portales</button>
+          <button class="tab-btn" data-tab="bancos" type="button"><svg class="icono" aria-hidden="true"><use href="#s-bancos"/></svg>Inmuebles de banco</button>
+          <button class="tab-btn" data-tab="remates" type="button"><svg class="icono" aria-hidden="true"><use href="#s-remates"/></svg>Remates judiciales</button>
+        </div>
+        <!-- Solo con cuenta y con el asistente configurado. Ver `asistente.js`. -->
+        <button class="boton-mateo" id="asistente-btn" type="button" hidden aria-expanded="false" aria-controls="asistente-panel">
+          <svg class="icono" aria-hidden="true"><use href="#s-charla"/></svg>
+          <span class="solo-computador">Pregúntale a Mateo</span><span class="solo-celular">Asistente Mateo</span>
+        </button>
+      </div>
+    </nav>
   </header>
 
-  <nav class="tabs-bar" aria-label="Secciones principales">
-    <div class="tabs-inner">
-      <div class="tabs-group" id="tabs">
-        <!-- La portada es la primera pantalla del producto: entra seleccionada. -->
-        <button class="tab-btn active" data-tab="home" aria-current="page"><svg class="ic"><use href="#i-radar"/></svg> Inicio</button>
-        <!-- Portal va SIN cifra, y es deliberado. El titular dice «20.185 oportunidades
-             en portales» y aquí salía «108.060»: dos números para lo mismo a cuatro
-             centímetros, sin nada que explicara la diferencia —uno cuenta los avisos
-             publicados y el otro los que pasan el umbral de oportunidad—. Ver ambos
-             sin poder reconciliarlos hace dudar de todas las cifras del producto, que
-             es justo lo que este producto vende. Bancos y Remates conservan la suya
-             porque ahí el titular y la pestaña sí cuentan lo mismo. -->
-        <!-- «Todas» NO tiene botón aquí, y es a propósito.
-             Es el defecto del desplegable del buscador, así que ponerla también
-             en esta barra la convertía en el quinto destino de una fila que ya
-             tiene cuatro, y devolvía a la pantalla el problema que el desplegable
-             viene a quitar: dos controles para elegir lo mismo. La sección existe
-             —`state.tab = 'todas'`, `/api/todas`— y se llega a ella buscando; lo
-             que no existe es una segunda puerta. Que no quede ninguna pestaña
-             marcada mientras se ven resultados combinados es correcto: no se está
-             en ninguna de las tres, se está viendo las tres. -->
-        <button class="tab-btn" data-tab="portal"><svg class="ic"><use href="#i-home"/></svg> Portales</button>
-        <!-- Sin contador. Las cifras de inventario viven en el resumen del Inicio y
-             solo ahí: repetidas en la barra de secciones eran las mismas tres
-             cifras dichas dos veces en la misma pantalla, y en cuanto una de las
-             dos se calculaba distinto —que fue lo que pasó con Portal— la
-             discrepancia quedaba a la vista sin que nadie pudiera explicarla.
-             «Guardados» sí conserva el suyo: cuenta lo que hizo el usuario, no
-             el inventario, y no lo dice ningún otro sitio. -->
-        <button class="tab-btn" data-tab="bancos"><svg class="ic"><use href="#i-bank"/></svg> Inmuebles de banco</button>
-        <button class="tab-btn" data-tab="remates"><svg class="ic"><use href="#i-scale"/></svg> Remates judiciales</button>
-      </div>
-    </div>
-  </nav>
-
   <!--
-    EL BUSCADOR. Va DEBAJO de la barra de navegación y encima de los listados:
-    barra de cuenta → navegación → buscador → listados. El cliente lo pidió en ese
-    orden y tiene sentido leído de arriba abajo: primero dónde estoy, después qué
-    busco, después lo que hay.
-
-    Solo vive en la pestaña Inicio; lo apaga `aplicarVistaDePestana` en app.js.
-    En Portal, Bancos o Remates la persona ya está dentro de una fuente y tiene el
-    panel de filtros delante: repetir arriba tres de esos filtros no añade nada.
-
-    Pedido en la reunión: el cliente quiere entrar como se entra a un portal
-    inmobiliario —una caja destacada arriba— en vez de bajar hasta la columna de
-    filtros para empezar. Los listados no se mueven: siguen debajo.
-
-    Ofrece SOLO lo que el servidor sabe filtrar de verdad: dónde buscar, ciudad,
-    tipo de inmueble y un tope de precio. Un campo bonito que el backend ignora
-    devuelve resultados que contradicen lo que la persona acaba de pedir, y eso
-    se lee como que el buscador está roto.
-
-    No es una segunda búsqueda: escribe en el MISMO panel de filtros de abajo y
-    pide el mismo listado por la misma ruta, así que el muro de pago sigue siendo
-    el de siempre. Por eso lo elegido aquí aparece allí, y lo que se toque allí
-    vuelve aquí: una sola verdad de qué está filtrado.
+    El buscador vive solo en Inicio. Ofrece lo que el servidor sabe filtrar y escribe en los mismos
+    controles que los listados: una sola verdad de qué está filtrado. Ver `buscadorPrincipal` en app.js.
   -->
-  <section class="buscador" id="buscador" aria-labelledby="buscador-titulo">
-    <form class="buscador-caja" id="buscador-form" role="search">
-      <!-- Título y modalidades comparten renglón. Cada fila que se ahorra aquí es
-           una fila que ganan las tarjetas: el producto son los inmuebles, y el
-           buscador tiene que caber en la misma pantalla que ellos. -->
-      <div class="buscador-sup">
-        <h2 class="buscador-titulo" id="buscador-titulo">Encuentra tu próxima oportunidad</h2>
-        <!-- La frescura se dice UNA vez y aquí. Estaba arriba, junto a los tres
-             contadores, y se entendía con ellos: «datos actualizados» se leía
-             como «esas cifras son de esta semana». Sin cifras a las que
-             referirse quedaba flotando, así que baja al sitio donde alguien
-             está a punto de buscar, que es cuando importa saber de cuándo es
-             lo que va a ver. -->
-        <span class="buscador-frescura"><span class="live-dot"></span> Información actualizada semanalmente</span>
+  <section class="portada noche sistema" id="buscador" aria-label="Buscar inmuebles">
+    <div class="ancho">
+      <div class="hero">
+        <h1 class="hero-titulo"><span class="gold">Oportunidades Inmobiliarias</span> de portales, bancos y remates judiciales en Colombia.</h1>
+        <p class="frescura">Información actualizada semanalmente</p>
       </div>
-      <!-- Reusan la clase `.f` del panel de filtros a propósito: mismo alto, misma
-           flecha del desplegable y mismo anillo de foco. Son el mismo control. -->
-      <div class="buscador-campos">
-        <!-- La fuente es un campo más, no una decisión previa.
-             Eran tres píldoras en su propia fila, que además repetían los mismos
-             tres nombres de la barra de pestañas ochenta píxeles más arriba: el
-             segundo control para lo mismo que el punto 6 del informe pide reducir
-             a uno. Y la mayoría no necesita contestar esa pregunta —quien busca
-             «apartamento en Bogotá hasta 300 millones» no está pensando en si
-             vende una inmobiliaria, un banco o un juzgado—, así que el defecto es
-             buscar en las tres a la vez. -->
-        <div class="f b-campo">
+      <form class="buscador-caja" id="buscador-form" role="search">
+        <button class="buscador-abrir" id="buscador-abrir" type="button">
+          <span><b>Buscar en todas las fuentes</b><small>Ciudad, tipo de inmueble y precio</small></span>
+          <svg class="icono" aria-hidden="true"><use href="#s-lupa"/></svg>
+        </button>
+        <div class="b-campo">
           <label for="b-fuente">Buscar en</label>
           <select id="b-fuente">
             <option value="todas" selected>Todas las fuentes</option>
@@ -329,88 +180,84 @@
             <option value="remates">Remates judiciales</option>
           </select>
         </div>
-        <div class="f b-campo b-campo-ancho">
+        <div class="b-campo">
           <label for="b-city">Ciudad</label>
           <select id="b-city" data-lista="ciudades" data-todas="Todas las ciudades"><option value="">Todas las ciudades</option></select>
         </div>
-        <div class="f b-campo">
+        <div class="b-campo">
           <label for="b-type">Tipo de inmueble</label>
           <select id="b-type" data-lista="tipos" data-todas="Todos los tipos"><option value="">Todos los tipos</option></select>
         </div>
-        <div class="f b-campo">
+        <div class="b-campo">
           <label for="b-price" id="b-price-label">Precio máximo (millones)</label>
-          <!-- Sin `step`: con `step="10"` el navegador daba por inválido cualquier
-               cifra que no fuera múltiplo de diez —185, 255, 123— y el formulario
-               NO se enviaba. Pulsar «Buscar» no hacía nada y el único aviso era un
-               globo del navegador, en inglés. Los campos de precio del panel
-               lateral nunca tuvieron `step` y aceptan cualquier número: esto era
-               una restricción nueva que solo sufría el buscador. -->
+          <!-- Sin `step`: con él, el navegador rechazaba 185 o 255 y «Buscar» no hacía nada. -->
           <input type="number" id="b-price" min="0" inputmode="numeric" placeholder="Ej. 300">
         </div>
-        <button class="buscador-cta" type="submit">
-          <svg class="ic" aria-hidden="true"><use href="#i-magnifier"/></svg> Buscar
-        </button>
-      </div>
-      <!-- Decía «la vía es afinar, no pasar páginas» y las secciones tienen hasta
-           40 páginas navegables: el mensaje contradecía a la propia app en la
-           pantalla siguiente. Ahora describe lo que de verdad pasa. -->
-      <!-- Se recorta a lo que hay que hacer. La frase anterior explicaba además
-           cuántos resultados se muestran y qué significa el contador — y ese
-           contador acaba de desaparecer del encabezado, así que la mitad del
-           texto describía algo que ya no está. -->
-      <p class="buscador-nota">Filtra por ciudad o precio para acercarte a lo que buscas.</p>
-    </form>
+        <button class="boton buscador-cta" type="submit">Buscar</button>
+      </form>
+    </div>
   </section>
 
-  <div class="legend" id="legend"></div>
+  <main class="home sistema" id="home" tabindex="-1"></main>
 
-  <section class="radar-setup" id="radar-setup" aria-label="Personaliza tu Radar" aria-live="polite"></section>
+  <main class="sistema" id="search-workspace" hidden>
+    <header class="listado-cab ancho" id="listado-cab">
+      <div>
+        <h1 class="titular" id="listado-titulo">Portales</h1>
+        <p id="listado-intro"></p>
+      </div>
+    </header>
 
-  <!-- Portada: bloques de destacados. Cada bloque lleva escrito su criterio, para
-       que "destacado" no sea una palabra sino una regla que se pueda discutir. -->
-  <section class="home" id="home" aria-label="Destacados del Radar" tabindex="-1"></section>
-
-  <div class="search-workspace" id="search-workspace" hidden>
     <section class="controls" aria-label="Filtros de búsqueda">
-      <div class="controls-mobilebar">
-        <button class="filters-toggle" id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters-panel">
-          <svg class="ic"><use href="#i-filter"/></svg>
-          Filtros
+      <div class="controls-inner ancho" id="filters">
+        <div class="filtros-barra" id="filtros-barra"></div>
+        <button class="filters-toggle" id="filters-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filters-panel">
+          <svg class="icono" aria-hidden="true"><use href="#s-filtros"/></svg>
+          <span class="solo-computador">Más filtros</span><span class="solo-celular">Filtros</span>
           <span class="filter-count" id="filter-count" hidden>0</span>
         </button>
-        <span class="mobile-count" id="mobile-count" aria-live="polite">Buscando…</span>
-      </div>
-      <div class="controls-inner" id="filters-panel">
-        <div class="controls-heading">
-          <span>Refina tu búsqueda</span>
-          <h2>Filtrar resultados</h2>
-        </div>
-        <div class="filters-row" id="filters"></div>
-        <div class="results-info"><span id="count" aria-live="polite">—</span><button class="btn-clear" id="clear">Limpiar filtros</button></div>
+        <div class="orden" id="filtros-orden"></div>
+        <fieldset class="vistas" id="vistas">
+          <legend class="sr-only">Cómo ver los resultados</legend>
+          <label><input type="radio" name="vista" value="fotos" checked>Fotos</label>
+          <label><input type="radio" name="vista" value="lista">Lista</label>
+        </fieldset>
+        <button class="vista-una" id="vista-una" type="button" aria-label="Ver en lista"><svg class="icono" aria-hidden="true"><use href="#s-lista"/></svg></button>
+
+        <dialog class="ventana ventana-filtros" id="filters-panel" aria-labelledby="filtros-titulo">
+          <button class="ventana-cerrar" type="button" data-cerrar-ventana aria-label="Cerrar los filtros"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
+          <h2 id="filtros-titulo">Filtros</h2>
+          <div class="filtros-campos" id="filtros-campos"></div>
+          <section class="radar-setup" id="radar-setup" aria-label="Personaliza tu Radar" aria-live="polite"></section>
+          <div class="filtros-pie">
+            <button class="enlace" type="button" data-quitar-filtros>Quitar filtros</button>
+            <button class="boton" type="button" data-cerrar-ventana id="ver-resultados">Ver inmuebles</button>
+          </div>
+        </dialog>
       </div>
     </section>
 
-    <div class="results-column">
-      <main class="content" id="results" tabindex="-1">
-        <!-- Lo que el plan actual deja fuera, con las cifras de esta búsqueda. -->
-        <div id="aviso-bloqueo" aria-live="polite"></div>
-        <!-- Municipios del mismo mercado que la ciudad filtrada. En Colombia el
-             área metropolitana ES el mercado, y un filtro por ciudad exacta
-             esconde justo la mitad donde suele estar el precio. -->
-        <div class="vecinas" id="vecinas" hidden></div>
-        <div class="cards-grid" id="grid"></div>
-        <div class="loading" id="loading" role="status" style="display:none;">Cargando…</div>
-        <div class="empty" id="empty" style="display:none;">
-          <div class="empty-icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-magnifier"/></svg></div>
-          <div class="h">Sin resultados</div>
-          <div>Ajusta los filtros para ver más.</div>
-        </div>
-      </main>
+    <div class="ancho" id="results" tabindex="-1">
+      <h2 class="sr-only">Resultados</h2>
+      <div class="resultados">
+        <div><span id="count" aria-live="polite">Buscando…</span><button class="enlace" id="clear" type="button" data-quitar-filtros hidden>Quitar filtros</button></div>
+        <div class="leyenda" id="legend"></div>
+      </div>
+      <!-- Lo que le queda del mes a una cuenta, encima de los resultados. -->
+      <div id="aviso-bloqueo" aria-live="polite"></div>
+      <!-- Municipios del mismo mercado que la ciudad filtrada. -->
+      <div class="vecinas" id="vecinas" hidden></div>
+      <div class="cards-grid" id="grid"></div>
+      <div class="sr-only" id="loading" role="status"></div>
+      <div class="empty" id="empty" hidden></div>
       <nav class="pager" id="pager" aria-label="Paginación de resultados"></nav>
+      <div id="listado-pie"></div>
     </div>
-  </div>
+  </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <dialog class="ventana sistema" id="estrellas-ventana" aria-labelledby="estrellas-titulo"></dialog>
+
+  <div class="toast" id="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Detalle del inmueble" aria-hidden="true">
     <div class="modal-box">
@@ -419,17 +266,7 @@
     </div>
   </div>
 
-  <!-- Asistente. Empieza oculto y solo aparece si hay sesión y el workflow está
-       configurado: para un visitante anónimo no existe. -->
-  <button class="asis-btn" id="asistente-btn" hidden aria-expanded="false"
-          aria-controls="asistente-panel" aria-label="Abrir el asistente del Radar">
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M12 3c4.97 0 9 3.36 9 7.5 0 4.14-4.03 7.5-9 7.5-1.02 0-2-.14-2.91-.4L5 20l.9-3.15C4.11 15.5 3 13.13 3 10.5 3 6.36 7.03 3 12 3z"/>
-      <circle cx="8.5" cy="10.5" r="1.15"/><circle cx="12" cy="10.5" r="1.15"/><circle cx="15.5" cy="10.5" r="1.15"/>
-    </svg>
-    <span class="asis-btn-punto" aria-hidden="true"></span>
-  </button>
-
+  <!-- Asistente. Lo abre «Pregúntale a Mateo», en la barra de secciones. -->
   <section class="asis-panel" id="asistente-panel" role="dialog" aria-modal="false"
            aria-label="Asistente del Radar" aria-hidden="true">
     <header class="asis-cab">
@@ -457,52 +294,29 @@
     <p class="asis-pie">Documentos e imágenes hasta 10 MB · PDF, Word, texto, JPG, PNG</p>
   </section>
 
-  <!--
-    Aviso sobre el origen de los datos.
-
-    Lo pidió el cliente después de topar con un enlace que devolvía 404: el aviso se
-    había bajado del portal y el Radar seguía mostrándolo. La vigencia es de 30 días
-    y en ese plazo un inmueble barato se vende, así que va a pasar. Decirlo por
-    delante es más honesto que dejar que el usuario lo descubra pulsando.
-
-    Al final de la página y en tono discreto, no como advertencia: es una condición
-    de cómo funciona el producto, no una disculpa.
-  -->
-  <!--
-    Bloque de enlaces por categoría y ciudad.
-
-    Lo inyecta el servidor (server/seo.ts) en este punto exacto. No se pinta desde
-    app.js a propósito: un rastreador no ejecuta la aplicación, así que un enlace
-    que solo existe tras correr JavaScript, para Google no existe — y el objetivo
-    entero del bloque es que descubra las combinaciones de ciudad y tipo que hoy
-    no enlaza nadie.
-
-    Va ANTES del aviso legal, que es el orden que pidió el cliente y el que usan
-    los portales: primero los enlaces, que son navegación y sirven para seguir
-    buscando; y el aviso legal cerrando la página, que es donde se espera y donde
-    no interrumpe nada.
-
-    Las ciudades salen del inventario real, no de una lista fija: la propuesta
-    original enlazaba a Cali en las cuatro columnas y Cali no tiene ni una casa ni
-    un apartamento en remate.
-  -->
-  <!--SEO-ENLACES-->
-
-  <footer class="pie-legal">
-    <p>Los inmuebles que ves aquí provienen de <strong>portales y fuentes públicas</strong>
-    (FincaRaíz, carteras de bancos y remates judiciales). El Radar los recopila, los compara
-    y te los muestra, pero <strong>no los vende ni los intermedia</strong>.</p>
-    <p>La información puede cambiar o dejar de estar publicada en su fuente original en
-    cualquier momento: un aviso puede venderse o retirarse antes de que lo veas aquí.
-    Verifica siempre en el aviso original antes de tomar una decisión.</p>
-    <p>Las cifras y valoraciones son <strong>estimaciones estadísticas orientativas</strong>
-    sobre precios de oferta publicados, no avalúos ni recomendaciones de inversión.</p>
-    <p class="pie-enlaces"><a href="/planes">Planes</a>
-      <a href="/terminos">Términos de uso y política de datos</a>
-      <!-- Poder cambiar de opinión es parte del consentimiento: sin una vía de
-           vuelta, el primer clic es definitivo y eso ya no es una elección. -->
-      <a href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a>
-      <a id="ayuda-pie" hidden>Ayuda</a></p>
+  <footer class="pie noche sistema">
+    <div class="ancho">
+      <!-- Lo pone el servidor (`server/seo.ts`) y no app.js: un buscador no ejecuta la página, y estos
+           enlaces existen para que encuentre las ciudades. -->
+      <!--SEO-ENLACES-->
+      <div class="pie-legal">
+        <h2>De dónde sale lo que ves</h2>
+        <div class="pie-texto">
+          <p>Los inmuebles que ves aquí provienen de <strong>portales y fuentes públicas</strong>
+          (FincaRaíz, carteras de bancos y remates judiciales). El Radar los recopila, los compara
+          y te los muestra, pero <strong>no los vende ni los intermedia</strong>.</p>
+          <p>La información puede cambiar o dejar de estar publicada en su fuente original en
+          cualquier momento: un aviso puede venderse o retirarse antes de que lo veas aquí.
+          Verifica siempre en el aviso original antes de tomar una decisión.</p>
+          <p>Las cifras y valoraciones son <strong>estimaciones estadísticas orientativas</strong>
+          sobre precios de oferta publicados, no avalúos ni recomendaciones de inversión.</p>
+          <p class="pie-enlaces"><a class="enlace" href="/planes">Planes</a>
+            <a class="enlace" href="/terminos">Términos de uso y política de datos</a>
+            <a class="enlace" href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a>
+            <a class="enlace" id="ayuda-pie" hidden>Ayuda</a></p>
+        </div>
+      </div>
+    </div>
   </footer>
 
   <!-- Memoria de la ficha que el usuario dejó a medias al irse a registrarse o a
@@ -516,6 +330,12 @@
   <script src="/historial.js"></script>
   <!-- Cómo se leen ciudades, tipos y fuentes. app.js la usa desde su primera línea. -->
   <script src="/nombres.js"></script>
+  <!-- La regla de precios, las tarjetas y lo que se mueve en Inicio. -->
+  <script src="/regla.js"></script>
+  <script src="/tarjetas.js"></script>
+  <script src="/piezas.js"></script>
+  <script src="/regla-viva.js"></script>
+  <script src="/mueve.js"></script>
   <!-- De quién es la sesión y lo guardado. Antes que app.js, que lee lo guardado al cargar. -->
   <script src="/sesion.js"></script>
   <script src="/app.js"></script>

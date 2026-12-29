@@ -18,8 +18,8 @@ test('desde el pie de cualquier página se llega a Planes y a los términos, sin
   assert.ok(paginas.includes('index.html') && paginas.includes('login.html'));
   for (const pagina of paginas) {
     const [pie = ''] = /<footer[\s\S]*<\/footer>/.exec(await leerPublico(pagina)) ?? [];
-    assert.match(pie, /<a href="\/planes">Planes<\/a>/, `${pagina}: sin Planes en el pie`);
-    assert.match(pie, /<a href="\/terminos">Términos/, `${pagina}: sin los términos en el pie`);
+    assert.match(pie, /<a [^>]*href="\/planes">Planes<\/a>/, `${pagina}: sin Planes en el pie`);
+    assert.match(pie, /<a [^>]*href="\/terminos">Términos/, `${pagina}: sin los términos en el pie`);
   }
 });
 

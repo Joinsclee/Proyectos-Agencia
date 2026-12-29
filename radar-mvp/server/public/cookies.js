@@ -166,7 +166,7 @@
     var sobreBarra = !!barra && getComputedStyle(barra).position === 'fixed';
     aviso.classList.toggle('sobre-barra', sobreBarra);
     aviso.style.bottom = sobreBarra ? barra.getBoundingClientRect().height + 'px' : '';
-    // La leen `.asis-btn` y `.asis-panel` en styles.css.
+    // La leen los avisos cortos y el panel del asistente.
     document.body.style.setProperty('--alto-aviso', aviso.getBoundingClientRect().height + 'px');
   }
 

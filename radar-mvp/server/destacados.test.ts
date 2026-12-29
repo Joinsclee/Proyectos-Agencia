@@ -317,6 +317,17 @@ test('fuentes: los remates se ordenan por riesgo jurídico, no por descuento', (
   assert.deepEqual(orden, ['banco-pronto', 'banco-tarde', 'particular-pronto']);
 });
 
+test('remates: se eligen por riesgo jurídico y se enseñan por fecha, como dice su texto', () => {
+  const remates = [
+    remate({ id: 'banco-tarde', origen_demandante: 'bancario', auction_date: '2026-09-01' }),
+    remate({ id: 'particular', origen_demandante: 'particular_otro', auction_date: '2026-08-10' }),
+    remate({ id: 'banco-pronto', origen_demandante: 'bancario', auction_date: '2026-08-05' }),
+  ].map(sellarRemate);
+  const con = (porFuenteTop: number) => bloqueDeFuente('remate', remates, 0, { ...TAMANOS, porFuenteTop, poolSemana: 3 } as unknown as typeof TAMANOS);
+  assert.deepEqual(fichasDe(con(3)).map((f) => f.id), ['banco-pronto', 'particular', 'banco-tarde']);
+  assert.match(con(3).criterio, /empezando por la audiencia más próxima/);
+});
+
 // ─────────────────────────────  que no se repita  ─────────────────────────────
 //
 // Nueve de los diez avisos que abrían la portada decían 54%: la consulta traía los

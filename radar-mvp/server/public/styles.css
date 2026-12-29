@@ -1,17 +1,6 @@
 /* Radar local — identidad visual igual a RadarMVP.html */
 
 :root { --pp: #613174; --gold: #F1C901; --pp-dark: #4a2560; --red: #dc2626; --green: #16a34a; --orange: #ea580c; }
-* { box-sizing: border-box; }
-html { color-scheme: light; scroll-behavior: smooth; }
-.skip-link { position: fixed; top: 8px; left: 8px; z-index: 2000; min-height: 44px; padding: 10px 14px; border-radius: 8px;
-  display: inline-flex; align-items: center;
-  background: #fff; color: var(--pp-dark); font-weight: 800; text-decoration: none;
-  transform: translateY(-150%); transition: transform .12s ease; }
-.skip-link:focus { transform: translateY(0); }
-:where(a, button, input, select, [role="button"], .card):focus-visible {
-  outline: 3px solid var(--gold);
-  outline-offset: 3px;
-}
 
 /* ───── ICONOS ─────
    Trazo, currentColor y tamaño relativo a la tipografía: el mismo icono sirve en
@@ -22,104 +11,9 @@ html { color-scheme: light; scroll-behavior: smooth; }
 .ic-reicon { fill: currentColor; stroke: none; }
 .ic-lg { width: 1.9em; height: 1.9em; stroke-width: 1.5; }
 .ic-xl { width: 3.2em; height: 3.2em; stroke-width: 1.2; }
-body { margin: 0; font-family: 'Barlow Semi Condensed', sans-serif; background: #f7f4fa; color: #1a1a1a; }
+/* Lo que todavía no pasó a `sistema.css` cuenta con la letra y el renglón que trae el navegador. */
+#modal, #asistente-panel, .tour-globo { font-family: 'Barlow Semi Condensed', sans-serif; font-size: 1rem; line-height: normal; color: #1a1a1a; }
 
-/* ───── HERO ───── */
-.hero {
-  background: linear-gradient(135deg, #0f0a14 0%, #1e0a2e 40%, #2d1044 70%, #1a0528 100%);
-  color: #fff; padding: 44px 24px 26px; text-align: center; position: relative; overflow: hidden;
-}
-.hero::before {
-  content: ''; position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 30% 40%, rgba(97,49,116,0.35) 0%, transparent 60%),
-              radial-gradient(ellipse at 70% 60%, rgba(241,201,1,0.08) 0%, transparent 50%);
-  pointer-events: none;
-}
-.hero-content { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #15803d; box-shadow: 0 0 0 0 rgba(21,128,61,0.6); animation: pulse 2s infinite; }
-@keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(21,128,61,0.6)} 70%{box-shadow:0 0 0 7px rgba(21,128,61,0)} 100%{box-shadow:0 0 0 0 rgba(21,128,61,0)} }
-h1 { font-family: 'Tilt Warp', cursive; font-size: clamp(1.9rem, 5vw, 3rem); margin: 0 0 12px; line-height: 1.1; }
-h1 .gold { color: var(--gold); }
-/* El titular de la portada. `clamp` porque a 1440 px quiere presencia de título
-   y en un móvil de 360 px la misma medida lo partiría en cinco renglones que
-   empujan las tarjetas fuera de pantalla — que es justo lo que se acaba de
-   arreglar. `text-wrap: balance` reparte las líneas para que no quede una
-   huérfana con dos palabras. */
-.hero-titulo {
-  /* La tipografía de titulares de la marca, la misma del logotipo y de las
-     cifras. Estaba heredando Arial porque `.sub` pisaba la regla de `h1`, así
-     que el titular de la portada era el único que no hablaba con la voz del
-     resto del producto. */
-  font-family: 'Tilt Warp', cursive; font-weight: 400;
-  color: #fff; font-size: clamp(1.35rem, 2.9vw, 2.1rem);
-  line-height: 1.18; letter-spacing: -0.005em; text-wrap: balance;
-  max-width: 940px; margin: 0 auto;
-}
-/* «Oportunidades Inmobiliarias» en dorado: es el sujeto de la frase —lo que el
-   sitio ofrece— y el resto son las fuentes de donde sale. Es el mismo recurso
-   que usaba el titular anterior, así que la portada no estrena un lenguaje
-   nuevo: recupera el suyo. */
-.hero-titulo .gold { color: var(--gold); }
-/* Se llamaba `.sub` —de «subtítulo»— y ese nombre ya no describía nada: es el
-   titular desde que se retiró el h1 anterior. Peor que impreciso, era una
-   colisión: `.sub` existe también como etiqueta pequeña dentro del análisis de
-   mercado («$1.772.043/m²», «mismo tipo», en app.js). Esas dos reglas de ahí
-   abajo declaran color, tamaño y grosor, así que ganaban en lo suyo; pero la
-   tipografía de titulares, el interlineado y el `text-wrap` NO los declaran, y
-   se colaban. Dos cifras del análisis de mercado de cualquier ficha estaban
-   saliendo en Tilt Warp, que es la voz de los titulares. */
-
-.summary-bar { margin: 30px auto 0; display: flex; flex-wrap: wrap; justify-content: center; border-top: 1px solid rgba(255,255,255,0.12); border-bottom: 1px solid rgba(255,255,255,0.12); padding: 18px 0; max-width: 880px; }
-/* Son <button>: llevan a su sección. Necesitan el reset porque el navegador les
-   pone fondo, borde y una tipografía que no es la de la página. */
-.summary-stat {
-  flex: 1 1 0; padding: 6px 22px;
-  display: flex; flex-direction: column; align-items: center; text-align: center;
-  border: none; border-right: 1px solid rgba(255,255,255,0.12);
-  min-width: 110px; background: transparent; color: inherit;
-  font-family: inherit; cursor: pointer; border-radius: 10px;
-  transition: background 0.15s ease;
-}
-.summary-stat:hover { background: rgba(255,255,255,0.07); }
-.summary-stat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .summary-stat { transition: none; } }
-.summary-stat:last-child { border-right: none; }
-.summary-stat .num { font-family: 'Tilt Warp', cursive; font-size: 1.85rem; line-height: 1; color: var(--gold); }
-.summary-stat.muted .num { color: #fff; font-size: 1.2rem; }
-.summary-stat .lbl { font-size: 0.62rem; color: rgba(255,255,255,0.55); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; margin-top: 8px; }
-
-/* ---------- Aviso de contenido bloqueado ----------
-   Va sobre los resultados, no encima de ellos: informa sin tapar lo que la
-   persona vino a ver. */
-.aviso-bloqueo { margin: 0 0 16px; padding: 16px 18px; border-radius: 14px; background: linear-gradient(135deg, #2a1338, #3b1c4e); color: #f6eefb; }
-.aviso-bloqueo.is-agotado { background: linear-gradient(135deg, #3b2410, #55361a); }
-.aviso-cabecera { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.aviso-icono { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,0.12); flex: none; }
-.aviso-icono .ic { color: var(--gold); }
-.aviso-texto { flex: 1 1 280px; min-width: 0; }
-/* Solo el hijo directo es el título. Sin `>` esta regla alcanzaba también a los
-   <strong> del párrafo y partía cada cifra a una línea suelta. */
-.aviso-texto > strong { display: block; font-size: 0.95rem; line-height: 1.3; margin-bottom: 3px; }
-.aviso-texto p { margin: 0; font-size: 0.84rem; line-height: 1.45; color: rgba(255,255,255,0.78); }
-/* 44px: mismo objetivo táctil mínimo que el resto de la interfaz. */
-.aviso-cta { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: var(--gold); color: #2a1a05; font-weight: 800; font-size: 0.86rem; text-decoration: none; }
-.aviso-cta:hover { filter: brightness(1.06); }
-/* Las cifras son el argumento: van juntas y separadas del texto, no dentro de él. */
-.aviso-cifras { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; padding-top: 13px; border-top: 1px solid rgba(255,255,255,0.12); }
-.aviso-cifras > div { flex: 0 1 auto; padding: 7px 14px; border-radius: 10px; background: rgba(255,255,255,0.07); }
-.aviso-cifras dt { font-size: 1.12rem; font-weight: 800; line-height: 1.1; color: var(--gold); }
-.aviso-cifras dd { margin: 2px 0 0; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(255,255,255,0.62); }
-/* El dato de contraste no es una virtud del producto: se apaga para que no compita. */
-.aviso-cifras .es-contraste dt { color: rgba(255,255,255,0.72); }
-@media (max-width: 620px) {
-  .aviso-bloqueo { padding: 14px; }
-  /* Base pequeña para que el icono comparta fila con el texto: con 280px se iba
-     solo a una línea y la tarjeta crecía un tercio sin decir nada más. */
-  .aviso-texto { flex: 1 1 180px; }
-  .aviso-icono { align-self: flex-start; }
-  .aviso-cta { width: 100%; justify-content: center; margin-top: 2px; }
-  .aviso-cifras > div { flex: 1 1 calc(50% - 5px); }
-}
 
 /* ---------- Onboarding por pasos ----------
    Una tarjeta por paso dentro del diálogo compartido. `.modal-box` es una rejilla
@@ -198,400 +92,16 @@ h1 .gold { color: var(--gold); }
   .ob-puntitos { justify-content: center; }
 }
 
-/* ───── BUSCADOR PRINCIPAL ─────
-   Una tarjeta clara entre la navegación y los listados. Ni pegada a la barra ni
-   pegada a las tarjetas: son tres cosas distintas y se tienen que leer como tres.
-
-   El aire sale de la escala que ya usa la hoja —no hay variables de espaciado,
-   la escala son los márgenes repetidos de los bloques de ancho completo—: 22px
-   arriba, los mismos 22px que `.home` ya pone de `padding-top` abajo, y el mismo
-   `max-width: 1280px` con `padding: 0 24px` de `.legend`, `.radar-setup` y
-   `.controls`, para que todos los bloques compartan el borde izquierdo.
-
-   MEDIDA CONTENIDA, a petición del cliente: el producto son las tarjetas, y un
-   buscador alto las empuja fuera de la primera pantalla. De ahí que el título
-   comparta renglón con las modalidades, que no haya subtítulo y que los controles
-   usen la MISMA altura de fila que los filtros de abajo (44px) en vez de una
-   escala propia más grande. */
-.buscador { max-width: 1280px; margin: 22px auto 0; padding: 0 24px; }
-.buscador-caja {
-  background: #fff; border: 1px solid rgba(97,49,116,0.12); border-radius: 14px;
-  padding: 14px 16px 12px; box-shadow: 0 16px 34px -24px rgba(43,20,56,0.6);
-  border-top: 2px solid var(--gold);
-}
-.buscador-sup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 10px; }
-.buscador-titulo {
-  margin: 0; color: #2d1837; font-family: 'Tilt Warp', cursive;
-  font-size: 1.05rem; font-weight: 400; line-height: 1.2;
-}
-
-.buscador-modos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
-.buscador-modo { position: relative; display: inline-flex; }
-/* El radio sigue ahí y sigue recibiendo el foco; lo que se ve es la píldora.
-   `opacity: 0` en vez de `display: none` para que el teclado pueda alcanzarlo. */
-.buscador-modo input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.buscador-modo span {
-  /* 44px: el mismo objetivo táctil mínimo que el resto de la interfaz. Estas
-     píldoras son el selector principal del buscador y estaban en 32. */
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
-  border-radius: 99px; background: #f4eef8; color: var(--pp-dark);
-  font-size: 0.78rem; font-weight: 800; white-space: nowrap;
-  transition: background .14s ease, color .14s ease;
-}
-.buscador-modo .ic { width: 15px; height: 15px; }
-.buscador-modo:hover span { background: #ece0f3; }
-.buscador-modo:has(input:checked) span { background: var(--pp); color: #fff; }
-.buscador-modo:has(input:focus-visible) span { outline: 3px solid var(--gold); outline-offset: 2px; }
-
-/* Ciudad manda —es lo primero que se pregunta en un portal— y por eso se lleva
-   la fracción ancha. El botón se dimensiona por su contenido y nunca se encoge. */
-/* Cinco huecos, no cuatro: «Buscar en» entró donde estaban las píldoras y sin
-   columna propia empujaba el botón a una fila suelta, ancho y solo, con el
-   buscador partido en dos. Ciudad se lleva la columna más generosa porque es el
-   filtro que más se usa y el que trae los nombres largos («El carmen de
-   viboral»); la fuente y el tipo caben en una unidad, y el precio pide menos
-   porque son tres dígitos. */
-.buscador-campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto; gap: 10px; align-items: end; }
-.b-campo { min-width: 0; gap: 3px; }
-.b-campo select, .b-campo input { width: 100%; min-width: 0; height: 44px; }
-.buscador-cta {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 44px; padding: 0 22px; border: 0; border-radius: 9px;
-  background: var(--pp); color: #fff; font-family: inherit; font-size: 0.88rem; font-weight: 800;
-  cursor: pointer; transition: background .14s ease, transform .12s ease;
-}
-.buscador-cta:hover { background: var(--pp-dark); transform: translateY(-1px); }
-.buscador-cta .ic { width: 17px; height: 17px; }
-@media (prefers-reduced-motion: reduce) { .buscador-cta:hover { transform: none; } }
-
-.buscador-nota { margin: 9px 0 0; font-size: 0.74rem; line-height: 1.3; color: #8a7a95; }
-
-@media (max-width: 900px) {
-  .buscador-campos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  /* La ciudad y el botón ocupan la fila entera: el botón de una acción principal
-     no se pone a competir por el ancho con un campo de precio. */
-  .b-campo-ancho, .buscador-cta { grid-column: 1 / -1; }
-}
-@media (max-width: 760px) {
-  /* Compacto a propósito. La barra de secciones es fija abajo y tapa los últimos
-     ~60px de la pantalla: con las medidas de escritorio, el botón «Buscar» caía
-     justo ahí y solo respondían sus 12px superiores — tocarlo cambiaba de sección
-     en vez de buscar. Cada píxel que se recorta aquí es un píxel que el botón sube
-     por encima de la barra. */
-  .buscador { margin-top: 10px; padding: 0 14px; }
-  .buscador-caja { padding: 11px 13px 11px; }
-  .buscador-titulo { font-size: 0.98rem; }
-  /* La nota se va en móvil: explica que mostramos 20 por búsqueda, y eso lo dice
-     mejor el propio contador de resultados en cuanto se busca. Ocupaba dos líneas
-     justo por encima del botón. */
-  .buscador-nota { display: none; }
-  /* El botón flotante del asistente (54px, esquina inferior derecha) montaba
-     sobre el extremo derecho de «Buscar»: el 12% final del botón principal abría
-     el chat en vez de buscar. Se le deja ese carril libre. */
-  .buscador-cta { margin-right: 62px; }
-  /* Una sola columna, dicho explícitamente. Dos campos de 153px obligan a partir
-     «Precio máximo (millones)» en dos líneas y dejan los controles desalineados.
-     Además el panel de filtros declara `.f:nth-child(2) { grid-column: 1/-1 }`
-     sin acotarlo a su contenedor, y esa regla alcanza a estos campos porque
-     reusan la clase `.f`: sin esta línea, «Tipo» salía a lo ancho y «Precio» a la
-     mitad, que es un reparto que nadie eligió. */
-  .buscador-campos { grid-template-columns: minmax(0, 1fr); }
-}
-
-/* ───── TABS ───── */
-.tabs-bar { background: #fff; border-bottom: 2px solid #f0f0f0; position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 18px rgba(97,49,116,0.10); }
-.tabs-inner { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 16px; }
-.tabs-group { display: flex; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.tabs-group::-webkit-scrollbar { display: none; }
-.nav-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.nav-sep { width: 1px; height: 24px; background: #e5e0ec; }
-
-/* El botón de menú no se usa: en móvil la barra pasa a ser una barra inferior
-   fija con todos los destinos a la vista, que es mejor que plegarlos. */
-.nav-toggle { display: none; }
-.tab-btn { background: transparent; border: none; cursor: pointer; padding: 18px 22px 16px; font-family: inherit; font-weight: 700; font-size: 0.92rem; color: #6b7280; border-bottom: 3px solid transparent; display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: color 0.15s, border-color 0.15s; }
-.tab-btn:hover { color: var(--pp); }
-.tab-btn.active { color: var(--pp); border-bottom-color: var(--gold); }
-.tab-btn .ic { width: 17px; height: 17px; opacity: 0.85; }
-.tab-btn .tab-count { background: #f0e6f7; color: var(--pp); font-size: 0.72rem; font-weight: 800; padding: 2px 9px; border-radius: 99px; font-variant-numeric: tabular-nums; }
-
-/* ───── STATS BAR (oscura, por tab) ───── */
-/* Las cifras por sección se retiraron: repetían datos que el hero ya da y, al
-   compartir barra con las pestañas, competían con ellas en el mismo renglón. La barra
-   de secciones se queda solo con la navegación. */
-
-/* ───── LEYENDA ───── */
-.legend { max-width: 1280px; margin: 16px auto 0; padding: 0 24px; }
-.legend-card { background: #fbf8fd; border: 1px solid rgba(97,49,116,0.10); border-radius: 12px; padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 0.82rem; color: #55495e; }
-.legend-title { font-size: 0.66rem; font-weight: 800; color: var(--pp); letter-spacing: 0.1em; text-transform: uppercase; }
-.legend-card > summary { list-style: none; cursor: pointer; }
-.legend-card > summary::-webkit-details-marker { display: none; }
-.legend-body { display: contents; }
-.legend-item { display: flex; align-items: center; gap: 8px; }
-.legend .badge-mini { display: inline-flex; align-items: center; gap: 4px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.02em; padding: 4px 9px; border-radius: 6px; white-space: nowrap; }
-.legend .badge-mini .ic { width: 0.9em; height: 0.9em; stroke-width: 2.2; }
-.legend .badge-mini.opp { background: #15803d; color: #fff; }
-.legend .badge-mini.high { background: var(--gold); color: var(--pp-dark); }
-.legend .badge-mini.high .ic { fill: var(--pp-dark); stroke: none; }
-.legend-title { display: inline-flex; align-items: center; gap: 6px; }
-.legend-item.note { color: #7c6a86; font-size: 0.78rem; }
-
-/* ───── MI RADAR ───── */
-.radar-setup { max-width: 1280px; margin: 16px auto 0; padding: 0 24px; }
-.radar-setup:empty { display: none; }
-.radar-setup-card {
-  position: relative; overflow: hidden; display: grid;
-  grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px;
-  padding: 18px 20px; background: #fff; border: 1px solid rgba(97,49,116,0.14);
-  border-radius: 14px; box-shadow: 0 8px 24px -18px rgba(74,37,96,0.55);
-}
-.radar-setup-card.is-flow { display: block; padding-top: 16px; }
-.setup-kicker {
-  display: inline-flex; align-items: center; gap: 7px; margin-bottom: 5px;
-  color: var(--pp); font-size: 0.68rem; font-weight: 800;
-  letter-spacing: 0.1em; text-transform: uppercase;
-}
-.setup-kicker .ic { width: 15px; height: 15px; }
-.setup-copy h2, .setup-step h2 {
-  margin: 0; color: #2d1837; font-family: 'Tilt Warp', cursive;
-  font-size: 1.22rem; font-weight: 400; line-height: 1.2; text-wrap: balance;
-}
-.setup-copy p, .setup-step p { margin: 5px 0 0; color: #6b7280; font-size: 0.88rem; line-height: 1.45; }
-.setup-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
-.setup-primary, .setup-secondary, .setup-choice {
-  min-height: 44px; border-radius: 9px; cursor: pointer; font-family: inherit;
-  font-size: 0.86rem; font-weight: 800;
-}
-.setup-primary {
-  padding: 0 17px; border: 1px solid var(--pp); background: var(--pp); color: #fff;
-  transition: background .15s ease, transform .12s ease;
-}
-.setup-primary:hover { background: var(--pp-dark); transform: translateY(-1px); }
-.setup-secondary { padding: 0 13px; border: 0; background: transparent; color: var(--pp); }
-.setup-secondary:hover { background: #f7f1fa; }
-.setup-profile { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.setup-chip {
-  display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px;
-  border-radius: 99px; background: #f2eaf6; color: var(--pp-dark); font-size: 0.76rem; font-weight: 700;
-}
-.setup-alert-row {
-  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding-top: 13px; border-top: 1px solid #eee6f2;
-}
-.setup-alert-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.setup-alert-row strong { color: #2d1837; font-size: 0.86rem; }
-.setup-alert-row span { color: #6b7280; font-size: 0.78rem; line-height: 1.35; }
-.setup-alert-action {
-  flex: 0 0 auto; min-height: 44px; padding: 0 13px; display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid #d9c7e6; border-radius: 9px; background: #fff; color: var(--pp);
-  font-family: inherit; font-size: 0.8rem; font-weight: 800; text-decoration: none; cursor: pointer;
-}
-.setup-alert-action:hover { background: #f7f1fa; }
-.setup-progress-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-.setup-progress {
-  flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: #eee6f2;
-}
-.setup-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--gold); transition: width .2s ease; }
-.setup-progress-label { color: #6b7280; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
-.setup-step { max-width: 760px; }
-.setup-field { margin-top: 16px; }
-.setup-field label { display: block; margin-bottom: 7px; color: #5f5268; font-size: 0.75rem; font-weight: 800; }
-.setup-field select {
-  width: min(100%, 360px); min-height: 46px; padding: 0 38px 0 13px;
-  border: 1px solid #d9cde0; border-radius: 9px; background: #fff; color: #23132b;
-  font-family: inherit; font-size: 1rem;
-}
-.setup-choices { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
-.setup-choice {
-  padding: 0 14px; border: 1px solid #d9cde0; background: #fff; color: #55495e;
-  transition: border-color .12s ease, background .12s ease, color .12s ease;
-}
-.setup-choice:hover { border-color: var(--pp); }
-.setup-choice.is-selected { border-color: var(--pp); background: #f0e6f7; color: var(--pp-dark); box-shadow: inset 0 0 0 1px var(--pp); }
-.setup-flow-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
-.setup-flow-actions > div { display: flex; gap: 8px; }
-
-/* ───── CONTROLS ───── */
-.search-workspace { min-width: 0; }
-/* `[hidden]` es solo una regla del navegador y cualquier `display:` explícito la
-   gana — y en pantallas anchas este contenedor es `display: grid`. Sin esto el
-   buscador seguía ocupando su hueco debajo de la portada, vacío. */
-.search-workspace[hidden] { display: none; }
-.results-column { min-width: 0; }
-.controls { max-width: 1280px; margin: 18px auto 0; padding: 0 24px; }
-.controls-mobilebar { display: none; }
-.controls-inner { background: #fff; border: 1px solid rgba(97,49,116,0.10); border-radius: 14px; padding: 18px; }
-.controls-heading { display: none; }
-.filters-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.f { display: flex; flex-direction: column; gap: 4px; }
-.f[hidden] { display: none; }
-.f label { font-size: 0.66rem; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
-/* Los campos de dinero llevan la unidad en el label, y ahí sí importa leerla: en
-   10px y gris claro, «(millones)» pasa desapercibido y alguien escribe 5.000
-   pensando que pide 5.000 millones cuando está pidiendo cinco billones. Solo
-   estos, no todos los filtros: subir el tamaño en bloque estira la columna
-   entera y el buscador del Inicio reusa la misma clase `.f`. */
-.f.f-dinero label { font-size: 0.78rem; color: #0f172a; letter-spacing: 0.02em; }
-/* Los <select> nativos de cada navegador rompen la línea del formulario: se
-   normaliza la altura y se dibuja la flecha, para que todos los controles se
-   lean como uno solo. */
-.f select, .f input { height: 38px; padding: 0 12px; border: 1px solid #e6dcee; border-radius: 9px; font-size: 0.86rem; font-family: inherit; background: #fff; min-width: 140px; color: #23132b; transition: border-color .12s ease, box-shadow .12s ease; }
-.f select { appearance: none; -webkit-appearance: none; padding-right: 32px;
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23613174' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 10px center; background-size: 15px; cursor: pointer; }
-.f input::placeholder { color: #ab9db5; }
-.f select:hover, .f input:hover { border-color: #d6c2e4; }
-.f select:focus, .f input:focus { border-color: var(--pp); box-shadow: 0 0 0 3px rgba(97,49,116,0.12); }
-.f-range { display: flex; gap: 6px; }
-.f-range input, .f-range select { min-width: 0; width: 88px; }
-.results-info { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #ece4f1; font-size: 0.82rem; color: #6b7280; }
-.btn-clear { min-height: 44px; color: var(--pp); font-weight: 700; font-size: 0.76rem; text-decoration: underline; background: none; border: none; cursor: pointer; }
-
-/* ───── GRID + CARDS ───── */
-.content { max-width: 1280px; margin: 0 auto; padding: 22px 24px 10px; }
-.cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px; }
-.card { position: relative; background: #fff; border-radius: 14px; border: 1px solid rgba(97,49,116,0.10); overflow: hidden; transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; display: flex; flex-direction: column; }
-.card:hover { transform: translateY(-2px); border-color: rgba(97,49,116,0.22); box-shadow: 0 10px 24px -8px rgba(74,37,96,0.22); }
-.card-open { position: absolute; inset: 0; z-index: 3; border: 0; background: transparent; cursor: pointer; }
-.card-open:focus-visible { outline: none; }
-.card:has(.card-open:focus-visible) { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(241,201,1,0.55); }
-.card-img-wrap { position: relative; width: 100%; aspect-ratio: 16/10; overflow: hidden; background: linear-gradient(135deg, #4a2560 0%, #613174 100%); }
-.card-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s; }
-.card:hover .card-img-wrap img { transform: scale(1.06); }
 .card-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.45); }
 .card-ph .ic { width: 2.6rem; height: 2.6rem; stroke-width: 1.2; }
-/* z-index 4: por encima del `.lock-overlay` (3). En una ficha bloqueada, saber
-   de qué fuente viene y cuánto descuenta es lo que decide si merece la pena
-   gastar una del cupo; taparlo obligaba a abrirla para averiguarlo.
 
-   Flotan SOBRE el velo, con su propio fondo y desenfoque. El primer intento fue
-   recortar el velo por arriba para dejarlas asomar, y partía la imagen en dos: una
-   banda nítida arriba y el resto oscurecido. La sombra es necesaria aquí: sobre una
-   foto velada, un fondo casi blanco sin sombra se confunde con un reflejo. */
-.source-badge { position: absolute; top: 10px; right: 10px; z-index: 4; font-size: 0.7rem; padding: 4px 9px; border-radius: 7px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: rgba(255,255,255,0.95); backdrop-filter: blur(6px); color: #4a2560; box-shadow: 0 2px 10px rgba(0,0,0,0.28); }
-.photo-count { position: absolute; bottom: 10px; right: 10px; font-size: 0.7rem; padding: 4px 10px; border-radius: 99px; font-weight: 700; background: rgba(0,0,0,0.65); color: #fff; z-index: 2; }
-.opp-badge { position: absolute; top: 10px; left: 10px; z-index: 4; display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; padding: 5px 10px; border-radius: 7px; font-weight: 800; letter-spacing: 0.02em; background: #15803d; color: #fff; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0,0,0,0.28); }
-.opp-badge .ic { width: 0.92em; height: 0.92em; stroke-width: 2.2; }
-/* El color dice si está barato o caro —que es lo que la gente cree estar
-   leyendo—, no cuánta confianza tiene el motor. Un sobreprecio salía en verde
-   igual que una ganga. La confianza sigue estando: es la estrella de `.high`. */
-.opp-badge.fuerte { background: #15803d; }
-.opp-badge.media { background: #ca8a04; }
-.opp-badge.caro { background: #b91c1c; }
-/* `.high` ya NO cambia el fondo. Cuando lo hacía, dos inmuebles con el mismo
-   descuento salían de colores distintos —uno verde y otro dorado— y el color
-   dejaba de significar nada. La confianza alta se dice con la estrella, que es
-   un añadido sobre el color, no un sustituto. */
-.opp-badge.high .ic { fill: var(--gold); stroke: none; }
-/* El precio es el dato que se compara de un vistazo: va en tinta y grande. El
-   dorado se reserva para la señal (insignia de oportunidad alta), no para todo. */
-.card-body { padding: 14px 15px 15px; flex: 1; display: flex; flex-direction: column; }
-.card-price { font-family: 'Tilt Warp', cursive; font-size: 1.32rem; color: #23132b; line-height: 1; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
-.card-ppm2 { font-family: 'Barlow Semi Condensed', sans-serif; font-size: 0.78rem; font-weight: 600; color: #6b5e75; letter-spacing: 0.01em; }
-.card-titulo { font-size: 0.86rem; color: #3a2a44; font-weight: 700; line-height: 1.3; margin: 10px 0 5px; }
-.card-ubic { font-size: 0.76rem; color: #6b7280; display: flex; align-items: center; gap: 5px; }
-.card-ubic .ic { color: var(--pp); opacity: 0.55; }
-.card-ubic strong { color: var(--pp); font-weight: 700; }
-/* Habitaciones, baños y parqueaderos son de lo primero que se mira en un
-   inmueble. Estaban a media opacidad y en 12px, mientras el estrato —un dato
-   secundario— iba a opacidad plena y en negrita: el orden de importancia salía
-   invertido. Los iconos suben a 16px y pierden la transparencia; el estrato deja
-   de gritar. */
-.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; padding-top: 11px; border-top: 1px solid rgba(97,49,116,0.09); font-size: 0.76rem; color: #443a4d; }
-.card-meta span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
-.card-meta .ic { width: 16px; height: 16px; color: var(--pp); }
-.card-meta .e { color: #6b6274; font-weight: 600; margin-left: auto; }
-/* Contador de días sobre la foto del remate (pedido del cliente) */
-.countdown { position: absolute; top: 10px; left: 10px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; padding: 5px 10px; border-radius: 7px; background: rgba(20,12,26,0.82); backdrop-filter: blur(6px); color: #fff; }
-.countdown .ic { width: 0.92em; height: 0.92em; stroke-width: 2.2; }
-.countdown.soon { background: #c2410c; }
-.countdown.now { background: #b91c1c; }
-.countdown.past { background: rgba(20,12,26,0.6); font-weight: 700; }
-/* Postura mínima destacada en la tarjeta de remate */
-/* 0,6rem son 9,6px, y esta etiqueta dice qué ES la cifra más grande de la
-   tarjeta —«Postura mínima»—. Sube a 12px legibles y a un gris que llega a 4,5:1;
-   antes se quedaba en 3,94:1, pequeño y pálido a la vez. */
-.card-price-label { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #6b5e75; margin-bottom: 5px; }
-.card-sub { font-size: 0.76rem; color: #6b7280; margin-top: 5px; }
 /* Placeholder branded para activos de banco sin foto real */
 .bank-ph { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: linear-gradient(135deg, var(--pp-dark), var(--pp)); color: #fff; }
 .bank-ph-icon { font-size: 2.6rem; opacity: 0.9; }
 .bank-ph-label { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gold); }
 .bank-ph-type { font-family: 'Tilt Warp', cursive; font-size: 1.3rem; }
 
-.loading, .empty { text-align: center; padding: 60px 20px; color: #6b7280; }
-.loading:has(.sr-only) { padding: 0; }
-.sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-}
-
-/* Skeletons geométricos: reproducen la tarjeta final para evitar saltos de
-   layout y mantener la jerarquía visual durante cargas y cambios de filtro. */
-.skeleton-card { pointer-events: none; }
-.skeleton-card:hover { transform: none; box-shadow: none; border-color: rgba(97,49,116,0.10); }
-.skeleton-media, .skeleton-line, .skeleton-pill {
-  position: relative; overflow: hidden;
-  background: #eee8f1;
-}
-.skeleton-media::after, .skeleton-line::after, .skeleton-pill::after {
-  content: ''; position: absolute; inset: 0;
-  transform: translateX(-105%);
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.76), transparent);
-  animation: skeleton-shimmer 1.45s ease-in-out infinite;
-  animation-delay: var(--skeleton-delay, 0ms);
-}
-.skeleton-body { gap: 0; }
-.skeleton-line { border-radius: 6px; }
-.skeleton-price { width: 70%; height: 22px; }
-.skeleton-title { width: 48%; height: 13px; margin-top: 12px; }
-.skeleton-location { width: 62%; height: 11px; margin-top: 9px; }
-.skeleton-meta { min-height: 35px; }
-.skeleton-pill { display: block; width: 54px; height: 10px; border-radius: 99px; }
-.skeleton-pill.short { width: 38px; }
-.skeleton-pill.tiny { width: 28px; margin-left: auto; }
-.skeleton-freshness { width: 40%; height: 10px; margin-top: 13px; }
 @keyframes skeleton-shimmer { 55%, 100% { transform: translateX(105%); } }
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-media::after, .skeleton-line::after, .skeleton-pill::after { animation: none; }
-}
-.empty .h { font-size: 1.1rem; font-weight: 700; color: var(--pp); margin-top: 10px; }
-.empty-icon {
-  width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 16px;
-  display: grid; place-items: center; color: var(--pp);
-  background: linear-gradient(145deg, #fff, #efe5f4);
-  border: 1px solid rgba(97,49,116,.14);
-  box-shadow: 0 10px 26px -18px rgba(74,37,96,.75);
-}
-.empty-icon .ic { width: 24px; height: 24px; }
-.empty-icon.is-warning { color: #9a4d12; background: linear-gradient(145deg, #fffdf7, #fbe9d7); border-color: #efd2b7; }
-.empty-icon.is-saved { color: #b83260; background: linear-gradient(145deg, #fff, #f9e5ec); border-color: #efcad7; }
-
-.toast {
-  position: fixed; left: 50%; bottom: 24px; z-index: 1200;
-  max-width: min(420px, calc(100vw - 32px)); min-height: 44px; padding: 11px 16px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 10px; background: #24132d; color: #fff; font-size: 0.86rem; font-weight: 700;
-  box-shadow: 0 12px 30px rgba(20,10,26,0.28);
-  opacity: 0; pointer-events: none; transform: translate(-50%, 12px);
-  transition: opacity .16s ease, transform .16s ease;
-}
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-/* ───── PAGINACIÓN NUMERADA ───── */
-.pager { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 20px 24px 44px; }
-.pager button { min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #e3d4ee; background: #fff; color: var(--pp); font-family: inherit; font-weight: 700; font-size: 0.88rem; border-radius: 9px; cursor: pointer; transition: background 0.15s, color 0.15s; }
-.pager button:hover:not(:disabled):not(.active) { background: #f0e6f7; }
-.pager button.active { background: linear-gradient(135deg, var(--pp), var(--pp-dark)); color: #fff; border-color: var(--pp); cursor: default; }
-.pager button:disabled { opacity: 0.4; cursor: default; }
-.pager .ell { color: #9ca3af; padding: 0 4px; align-self: flex-end; }
-.pager .pinfo { width: 100%; text-align: center; font-size: 0.78rem; color: #6b7280; margin-bottom: 8px; }
-.pager .pinfo-nota {
-  width: 100%; text-align: center; margin: -4px 0 10px;
-  font-size: 0.74rem; color: #7c6a86; max-width: 60ch; margin-inline: auto;
-}
-.compare-cta { min-height: 44px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: var(--pp); color: #fff; font-weight: 800; text-decoration: none; }
-.compare-cta:hover { background: var(--pp-dark); }
 
 /* ───── MODAL ───── */
 .modal { position: fixed; inset: 0; background: rgba(15,10,20,0.85); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
@@ -686,7 +196,7 @@ h1 .gold { color: var(--gold); }
 .crit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .crit-chip { font-size: 0.72rem; font-weight: 600; color: var(--pp-dark); background: #fff; border: 1px solid #e3d4ee; border-radius: 99px; padding: 4px 10px; }
 .market-note { font-size: 0.76rem; color: #6b7280; line-height: 1.5; margin: 0; }
-.market-pos { font-size: 0.86rem; color: #374151; margin: 10px 0; }
+
 .amenities { display: flex; flex-wrap: wrap; gap: 7px; }
 .chip { background: #f0e6f7; color: var(--pp); padding: 5px 12px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; border: 1px solid rgba(97,49,116,0.12); }
 .mapframe { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 10px; }
@@ -703,7 +213,7 @@ h1 .gold { color: var(--gold); }
 .pb-base { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.16); font-size: 0.76rem; line-height: 1.45; color: rgba(255,255,255,0.82); }
 .pb-base .ic { flex: none; width: 15px; height: 15px; margin-top: 2px; opacity: 0.8; }
 .pb-auction { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.15); font-size: 0.95rem; color: rgba(255,255,255,0.92); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.pb-auction .countdown { position: static; box-shadow: none; }
+
 /* Datos del proceso (kv) */
 /* `minmax(0, …)` y `min-width: 0` son obligatorios: por defecto una celda de
    rejilla no se encoge por debajo de su contenido, así que un valor largo sin
@@ -816,9 +326,7 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 }
 /* Análisis preliminar automático (semáforo) */
 .analisis { border-radius: 12px; padding: 14px 16px; border: 1px solid; }
-.analisis-buena { background: #e9f9ef; border-color: #b7e7c6; }
-.analisis-media { background: #fff8e6; border-color: #f3e2a8; }
-.analisis-precaucion { background: #fdeee6; border-color: #f6cBa8; }
+
 .analisis-head { display: flex; align-items: center; gap: 8px; font-size: 1rem; color: #1a1a1a; margin-bottom: 10px; }
 .analisis-head strong { font-weight: 800; }
 .analisis-list { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
@@ -875,28 +383,15 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 .rec-zone { position: absolute; bottom: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px; background: rgba(74,37,96,0.92); color: #fff; font-size: 0.62rem; font-weight: 700; padding: 3px 8px; border-radius: 6px; letter-spacing: 0.02em; }
 .ai-scope { font-size: 0.82rem; color: var(--pp-dark); background: rgba(255,255,255,0.6); border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; }
 .ai-scope strong { font-weight: 800; }
-/* ---- Favoritos + sesión ---- */
-.fav-btn { position: absolute; bottom: 8px; right: 8px; z-index: 4; width: 44px; height: 44px; border-radius: 50%; border: none; background: rgba(255,255,255,0.92); backdrop-filter: blur(6px); color: #4a2560; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform .12s ease, background .12s ease, color .12s ease; }
-.fav-btn .ic { width: 18px; height: 18px; }
-.fav-btn:hover { transform: scale(1.1); color: #d23a63; }
-.fav-btn.on { background: #e23e6a; color: #fff; }
-.fav-btn.on .ic { fill: currentColor; }
-.modal-fav { position: static; width: auto; height: auto; border-radius: 99px; padding: 8px 18px; gap: 7px; font-size: 0.84rem; font-weight: 700; font-family: 'Barlow Semi Condensed', sans-serif; background: #fff; color: var(--pp); border: 1.5px solid rgba(97,49,116,0.35); backdrop-filter: none; }
+
+.modal-fav { position: static; display: flex; align-items: center; cursor: pointer; width: auto; height: auto; border-radius: 99px; padding: 8px 18px; gap: 7px; font-size: 0.84rem; font-weight: 700; font-family: 'Barlow Semi Condensed', sans-serif; background: #fff; color: var(--pp); border: 1.5px solid rgba(97,49,116,0.35); backdrop-filter: none; }
+.modal-fav .ic { width: 18px; height: 18px; }
+.modal-fav.on .ic { fill: currentColor; }
 .modal-fav:hover { transform: none; background: #faf4fc; }
 .modal-fav.on { background: #e23e6a; color: #fff; border-color: #e23e6a; }
 .detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .detail-top .pill-src { margin-bottom: 0; }
-.authbar { display: flex; align-items: center; gap: 12px; }
-.auth-user { min-height: 44px; font-size: 0.82rem; font-weight: 700; color: var(--pp-dark); display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-.auth-plan { padding: 2px 6px; border-radius: 99px; background: var(--gold); color: var(--pp-dark); font-size: 0.62rem; font-weight: 900; text-transform: uppercase; }
-.auth-link { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; color: var(--pp); text-decoration: none; cursor: pointer; background: none; border: none; padding: 6px 8px; font-family: inherit; }
-.auth-link.primary { background: var(--pp); color: #fff; padding: 8px 16px; border-radius: 99px; }
-.auth-link.primary:hover { background: var(--pp-dark); }
-.tab-fav .ic { color: #e23e6a; opacity: 1; }
-.tab-fav.active { border-bottom-color: #e23e6a; }
-/* El acceso al tutorial no es una sección: no se marca como activa ni compite con
-   las pestañas. En móvil se queda solo el icono, como el corazón. */
-.nav-right .tab-btn { padding-left: 14px; padding-right: 14px; }
+
 /* ---- Freemium: bloqueos + muro de registro ---- */
 .lockbox { display: flex; align-items: center; gap: 14px; background: linear-gradient(135deg, #faf6fc, #f1e8f7); border: 1.5px dashed #c9b3da; border-radius: 12px; padding: 15px 18px; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s; }
 .lockbox:hover { border-color: var(--pp); background: #f4ebf8; }
@@ -933,27 +428,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
   .wall-art figcaption { display: none; }
   .wall-body { padding: 26px 22px 30px; }
 }
-@media (max-width: 760px) {
-  .tabs-inner { gap: 8px; padding: 0 10px; }
-  .tab-btn { padding: 14px 12px; font-size: 0.84rem; }
-  .nav-sep { display: none; }
-
-  .nav-right .nav-label { display: none; }   /* en móvil solo el icono */
-  .auth-user { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-.src-link { display: inline-block; margin-top: 16px; font-size: 0.82rem; color: var(--pp); font-weight: 600; text-decoration: none; }
-.src-link:hover { text-decoration: underline; }
-
-/* ───── ALERTA JURÍDICA DE CUOTA-PARTE (HU Motor de Remates) ─────
-   Amarilla por especificación. Va en la tarjeta y repetida en la ficha: quien
-   puja creyendo que compra el inmueble entero y en realidad compra el 50% de
-   los derechos queda de copropietario con un desconocido, así que el aviso
-   tiene que verse antes de abrir nada. */
-.cuota-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px;
-  background: #fef3c7; color: #78350f; border: 1px solid #fcd34d;
-  font-size: 0.66rem; font-weight: 800; padding: 3px 8px; border-radius: 6px;
-  vertical-align: middle; letter-spacing: 0.01em; cursor: help; }
-.cuota-badge .ic { width: 0.95em; height: 0.95em; stroke-width: 2.2; color: #b45309; }
 
 .alerta-legal { display: flex; align-items: flex-start; gap: 11px; margin: 0 0 16px;
   padding: 13px 15px; background: #fffbeb; border: 1px solid #fcd34d;
@@ -964,22 +438,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 
 /* Fuente de un remate: la pública es la Rama Judicial, no el portal intermediario. */
 .src-note { font-size: 0.78rem; color: #6b7280; margin: 14px 0 0; line-height: 1.5; }
-
-/* ───── FICHAS DE SUSCRIPCIÓN (Sección 6 de la spec) ─────
-   La ficha de pago no se esconde: se muestra el gancho (precio y descuento) y se
-   nombra lo que falta. Un hueco sin explicación se lee como error, no como oferta. */
-/* El velo cubre la tarjeta ENTERA. Las etiquetas de fuente y descuento se ven
-   porque van por encima (z-index 4) con su propio fondo y desenfoque, no porque
-   se le haya recortado un trozo: recortarlo partía la imagen en una banda nítida
-   arriba y el resto oscurecido, y se veía como un error de maquetación. */
-.lock-overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px; text-align: center;
-  background: linear-gradient(180deg, rgba(30,10,46,0.55), rgba(30,10,46,0.86));
-  backdrop-filter: blur(3px); color: #fff; }
-.lock-overlay .ic { width: 22px; height: 22px; opacity: 0.9; }
-.lock-overlay span { font-family: 'Tilt Warp', cursive; font-size: 1.05rem; color: var(--gold); }
-.lock-overlay em { font-style: normal; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em;
-  text-transform: uppercase; color: rgba(255,255,255,0.85); }
 
 .muro-sus { background: #fbf8fd; border: 1px solid rgba(97,49,116,0.14); border-radius: 12px; padding: 18px 20px; }
 .muro-cab { display: flex; align-items: center; gap: 9px; color: var(--pp-dark); margin-bottom: 8px; }
@@ -1010,251 +468,20 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 }
 
 @media (min-width: 761px) {
-  .legend-card { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .legend-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
-  .legend-item.note { margin-left: auto; }
+
   .detail-top { padding-right: 52px; }
-}
-
-/* El espacio principal sigue el patrón habitual de portales inmobiliarios:
-   filtros persistentes a la izquierda y resultados comparables a la derecha. */
-@media (min-width: 981px) {
-  .search-workspace {
-    width: min(1280px, 100%);
-    margin: 18px auto 0;
-    padding: 0 24px;
-    display: grid;
-    grid-template-columns: 276px minmax(0, 1fr);
-    align-items: start;
-    gap: 18px;
-  }
-  .search-workspace.is-results-only { grid-template-columns: minmax(0, 1fr); }
-  .controls {
-    max-width: none;
-    margin: 0;
-    padding: 0;
-    position: sticky;
-    top: 72px;
-    align-self: start;
-  }
-  .controls-inner {
-    padding: 18px 16px 16px;
-    max-height: calc(100dvh - 88px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-  }
-  .controls-heading { display: block; margin-bottom: 16px; }
-  .controls-heading span {
-    display: block;
-    margin-bottom: 4px;
-    color: #7c6a86;
-    font-size: 0.64rem;
-    font-weight: 800;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
-  .controls-heading h2 {
-    margin: 0;
-    color: var(--pp-dark);
-    font-family: 'Tilt Warp', cursive;
-    font-size: 1.15rem;
-    font-weight: 400;
-    line-height: 1.15;
-  }
-  .filters-row { display: grid; grid-template-columns: 1fr; gap: 12px; }
-  .f, .f:has(.f-range) { min-width: 0; }
-  .f select, .f input { width: 100%; min-width: 0; height: 44px; }
-  .f-range input, .f-range select { width: 100%; }
-  .results-info {
-    justify-content: space-between;
-    gap: 8px;
-    margin-top: 16px;
-  }
-  .btn-clear { padding-inline: 0; }
-  .content { max-width: none; margin: 0; padding: 0 0 10px; }
-  .pager { padding-inline: 0; }
-}
-
-/* En monitores amplios usamos el margen exterior disponible para que los
-   filtros dobles respiren, sin castigar la grilla de 3 columnas en laptops. */
-@media (min-width: 1440px) {
-  .search-workspace {
-    width: min(1500px, 100%);
-    grid-template-columns: 324px minmax(0, 1fr);
-    gap: 20px;
-  }
 }
 
 /* ───── EXPERIENCIA MÓVIL ─────
    En pantallas táctiles la navegación pasa al pulgar, los filtros se pliegan y
    las fichas se convierten en una lista horizontal para priorizar comparación. */
 @media (max-width: 760px) {
-  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 
-  /* El hero cede espacio en móvil, y no por estética: con sus medidas anteriores
-     el buscador terminaba 36px por debajo de la barra fija de secciones, así que
-     su botón «Buscar» quedaba en la franja donde los toques se los queda la barra.
-     En una pantalla de 812px, 353 de hero son demasiados para un producto cuya
-     primera acción es buscar. */
-  .hero { padding: 18px 18px 14px; }
-  /* El titular de la portada, que aquí ya no se encoge al tamaño de una bajada.
-     que aquí ya no se encoge al tamaño de una bajada. Esta regla venía de cuando
-     eran dos elementos distintos y, por tener la misma especificidad y ir más
-     abajo en el archivo, ganaba a la nueva: en móvil el titular se quedaba en
-     15 px. Justo donde más se nota, porque es donde está la mayoría del tráfico.
-     La regla de `h1` a secas se retira: ya no hay ningún h1 que no sea este. */
-  .hero-titulo { font-size: clamp(1.15rem, 5.6vw, 1.55rem); line-height: 1.2; }
-  .summary-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; padding: 10px 0 6px; }
-  .summary-stat { min-width: 0; padding: 2px 6px; }
-  .summary-stat.muted { display: none; }
-  .summary-stat:last-child { border-right: 0; }
-  .summary-stat .num { font-size: 1.25rem; }
-  .summary-stat .lbl { margin-top: 6px; font-size: 0.56rem; line-height: 1.2; }
-
-  .tabs-bar {
-    position: fixed; inset: auto 0 0; z-index: 100;
-    border-top: 1px solid #e5e0ec; border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    box-shadow: 0 -8px 24px rgba(43, 20, 56, 0.14);
-  }
-  /* Columnas automáticas en vez de un número fijo: al entrar la pestaña de Inicio
-     el número de destinos cambió, y una rejilla con el conteo escrito a mano parte
-     la barra en dos filas la próxima vez que se toque. `minmax(0, 1fr)` es lo que
-     impide que un rótulo largo empuje la barra fuera de los 375px. */
-  .tabs-inner { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 0 2px; }
-  .tabs-group { display: contents; }
-  /* `#auth-logout` YA NO se oculta aquí. Esa regla es de cuando «Salir» era un
-     enlace suelto de la barra y en móvil no cabía; desde que vive dentro del
-     menú de la cuenta, ocultarlo dejaba a quien entra por el móvil sin ninguna
-     forma de cerrar sesión — el menú se abría con «Perfil» y «Tu plan» y nada
-     más. Es el sitio donde MÁS falta hace: un teléfono se presta y se pierde. */
-  .nav-sep, .authbar .auth-link:not(.primary) { display: none; }
-  /* El rótulo se parte en dos renglones en vez de recortarse.
-     
-     `white-space: nowrap` viene de la barra ancha, donde el texto va en línea
-     con el icono y partirlo no tendría sentido. Aquí el icono va encima y hay
-     una cuarta parte del ancho de pantalla por rótulo, así que con los nombres
-     completos deja de caber: medido, «Inmuebles de banco» se salía 8 px a
-     320 px y 3 px a 360 —el ancho de Android más común en Colombia—. Y como el
-     botón es `flex-direction: column` con `align-items: center`, el texto
-     desbordado no se recorta por la derecha sino POR LOS DOS LADOS: en un
-     iPhone SE se leía «nmuebles de banc». Con «Bancos» y «Remates» no pasaba;
-     lo estrenó el renombrado.
-     
-     `text-overflow: ellipsis` no sirve: el texto es un elemento flex anónimo,
-     no una caja de bloque, y la propiedad no le llega. Partir en dos renglones
-     sí, y la barra solo crece de 60 a 62 px. */
-  .tabs-bar .tab-btn {
-    min-width: 0; min-height: 60px; padding: 6px 2px 5px;
-    justify-content: center; flex-direction: column; gap: 4px;
-    font-size: 0.7rem; line-height: 1; overflow: hidden;
-    white-space: normal; text-align: center; line-height: 1.08;
-    border-top: 3px solid transparent; border-bottom: 0;
-  }
-  .tabs-bar .tab-btn.active { border-top-color: var(--gold); border-bottom-color: transparent; }
-  .tabs-bar .tab-btn .ic { width: 20px; height: 20px; }
-
-  .legend { margin-top: 12px; padding: 0 12px; }
-  .legend-card { display: block; padding: 0 14px; }
-  .legend-title {
-    min-height: 48px; display: flex; align-items: center; justify-content: space-between;
-    list-style: none; cursor: pointer;
-  }
-  .legend-title::-webkit-details-marker { display: none; }
-  .legend-title::after { content: '+'; font-size: 1.2rem; color: var(--pp); }
-  .legend-card[open] .legend-title::after { content: '−'; }
-  .legend-body { display: flex; flex-direction: column; gap: 10px; padding: 0 0 14px; }
-  .legend-item { align-items: flex-start; line-height: 1.35; }
-  .legend-item.note { display: none; }
-
-  .radar-setup { margin-top: 12px; padding: 0 12px; }
-  .radar-setup-card { display: block; padding: 15px; border-radius: 12px; }
-  .radar-setup-card.is-complete { padding: 12px 14px; }
-  .radar-setup-card.is-complete .setup-profile { display: none; }
-  .radar-setup-card.is-complete .setup-actions {
-    display: grid; grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
-    gap: 8px; margin-top: 10px;
-  }
-  .radar-setup-card.is-complete .setup-primary,
-  .radar-setup-card.is-complete .setup-secondary { width: 100%; }
-  .setup-alert-row { margin-top: 10px; align-items: center; gap: 10px; }
-  .setup-alert-row span { display: none; }
-  .setup-alert-action { min-height: 44px; padding: 0 11px; }
-  .setup-copy h2, .setup-step h2 { font-size: 1.1rem; }
-  .setup-copy p, .setup-step p { font-size: 0.84rem; }
-  .setup-actions { justify-content: flex-start; margin-top: 14px; }
-  .setup-primary { flex: 1; }
-  .setup-secondary { flex: 0 0 auto; }
-  .setup-progress-row { margin-bottom: 16px; }
-  .setup-profile { margin-top: 9px; }
-  .setup-choices { display: grid; grid-template-columns: 1fr 1fr; }
-  .setup-choice { width: 100%; padding: 0 8px; }
-  .setup-flow-actions { align-items: stretch; }
-  .setup-flow-actions > div { flex: 1; }
-  .setup-flow-actions .setup-primary { width: 100%; }
-  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .calc-grand, .calc-save-row { align-items: stretch; flex-direction: column; }
   .calc-grand strong { text-align: left; }
   .calc-save { width: 100%; }
   .rent-inputs, .rent-market-grid { grid-template-columns: 1fr; }
 
-  .controls { margin-top: 12px; padding: 0 12px; }
-  .controls-mobilebar {
-    min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 8px 10px; background: #fff; border: 1px solid rgba(97,49,116,0.10); border-radius: 12px;
-  }
-  .filters-toggle {
-    min-height: 44px; padding: 0 14px; border: 1px solid #d9c7e6; border-radius: 9px;
-    display: inline-flex; align-items: center; gap: 8px; background: #f8f3fb; color: var(--pp-dark);
-    font-family: inherit; font-size: 0.9rem; font-weight: 800; cursor: pointer;
-  }
-  .filter-count {
-    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: var(--pp); color: #fff; font-size: 0.7rem;
-  }
-  .filter-count[hidden] { display: none; }
-  .mobile-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7280; font-size: 0.82rem; }
-  .controls-inner { display: none; border-radius: 0 0 12px 12px; padding: 14px; border-top: 0; }
-  .controls.is-open .controls-mobilebar { border-radius: 12px 12px 0 0; }
-  .controls.is-open .controls-inner { display: block; }
-  .filters-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; }
-  .f { min-width: 0; }
-  .f:nth-child(2), .f:has(.f-range) { grid-column: 1 / -1; }
-  .f select, .f input { width: 100%; min-width: 0; height: 44px; font-size: 1rem; }
-  .f-range input, .f-range select { width: 100%; }
-  .results-info { justify-content: space-between; margin-top: 12px; }
-
-  .content { padding: 14px 12px 8px; }
-  .cards-grid { grid-template-columns: 1fr; gap: 12px; }
-  .card {
-    min-height: 172px; display: grid; grid-template-columns: minmax(138px, 42%) minmax(0, 1fr);
-    border-radius: 12px;
-  }
-  .card:hover { transform: none; }
-  .card-img-wrap { min-height: 172px; height: 100%; aspect-ratio: auto; }
-  .card:hover .card-img-wrap img { transform: none; }
-  .card-body { min-width: 0; padding: 12px; }
-  .card-price { font-size: min(1.08rem, 6.5vw); gap: 6px; }
-  .card .bank-ph-type { font-size: min(1.3rem, 6vw); }
-  .card-price-label { font-size: 0.56rem; }
-  .card-ppm2, .card-sub { font-size: 0.7rem; }
-  .card-titulo {
-    margin-top: 8px; display: -webkit-box; overflow: hidden;
-    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  }
-  .card-ubic { align-items: flex-start; }
-  .card-meta { gap: 5px 9px; margin-top: 9px; padding-top: 9px; }
-  .card-meta .e { width: 100%; margin-left: 0; }
-  .source-badge { top: 6px; right: 6px; padding: 4px 6px; }
-  .opp-badge, .countdown { top: 6px; left: 6px; padding: 5px 7px; }
-  .lock-overlay { padding: 10px; }
-  .lock-overlay .ic { width: 18px; height: 18px; }
-  .lock-overlay span { font-size: 0.86rem; }
-  .lock-overlay em { font-size: 0.55rem; line-height: 1.25; }
-
-  .pager { padding: 18px 12px 32px; }
   .modal { padding: 0; align-items: stretch; }
   .modal-box { max-height: 100dvh; min-height: 100dvh; border-radius: 0; }
   .gallery { max-height: 38dvh; }
@@ -1272,103 +499,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
   }
 }
 
-/* ───── PORTADA (Home con destacados) ─────
-   Misma paleta y las MISMAS tarjetas que el listado: la portada es otra forma de
-   entrar al mismo inventario, no una segunda estética. Lo único nuevo es el
-   encabezado que declara el criterio de cada bloque y la línea de motivo bajo cada
-   ficha, que es lo que convierte "destacado" en un argumento comprobable. */
-.home { width: min(1280px, 100%); margin: 0 auto; padding: 22px 24px 10px; }
-.home[hidden] { display: none; }
-.home-inner { display: flex; flex-direction: column; gap: 30px; }
-
-/* ── Que se vea una tarjeta antes del primer desplazamiento ──
-   Punto 1 del informe: en una pantalla de escritorio estándar había que
-   desplazar para ver el primer inmueble, así que lo único que se veía al llegar
-   era texto explicando el producto. El sitio entero existe para enseñar
-   oportunidades; que ninguna quepa en la primera pantalla es el problema.
-
-   Medido en una ventana de 720 px de alto: el primer bloque empezaba a 767 px.
-   Se recorta el aire de las tres piezas de arriba —encabezado, buscador y el
-   titular de destacados— sin tocar ningún tamaño de letra: lo que sobraba era
-   espacio, no contenido.
-
-   Solo en pantallas anchas y bajas, que es donde ocurre. En móvil el recorrido
-   vertical es natural y el aire ayuda a separar secciones. */
-@media (min-width: 1025px) {
-  /* Con el titular fuera, el encabezado es una sola línea: el aire que
-     rodeaba a un bloque de tres se nota como un hueco. Se ajusta a lo que
-     hay, y esos píxeles se los lleva la primera tarjeta.
-     
-     `.hero` y no `header`: el elemento es `<header class="hero">`, y `.hero`
-     declara el atajo `padding: 44px 24px 26px` — una clase (0,1,0) le gana a un
-     tipo (0,0,1) esté donde esté en el archivo y aunque venga dentro de una
-     media query. Con el selector de tipo esta regla no se aplicaba NUNCA: el
-     encabezado seguía midiendo lo de siempre y el recorte que este bloque cree
-     hacer no lo hacía. La versión anterior (26/18) estaba igual de muerta, así
-     que llevaba dos revisiones siendo un no-op que nadie notaba porque el
-     comentario afirmaba lo contrario. Medido: la primera tarjeta sube 40 px. */
-  .hero { padding-top: 16px; padding-bottom: 14px; }
-  .buscador { margin-top: 14px; }
-  .home { padding-top: 14px; }
-  .home-inner { gap: 22px; }
-  .home-intro h2 { margin-top: 9px; }
-}
-
-.home-intro { max-width: 780px; }
-.home-kicker {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-size: 0.66rem; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase;
-  color: var(--pp); background: #f4ebf8; padding: 6px 13px; border-radius: 7px;
-}
-.home-kicker .ic { width: 15px; height: 15px; }
-.home-intro h2 {
-  margin: 13px 0 8px; color: var(--pp-dark);
-  font-family: 'Tilt Warp', cursive; font-size: clamp(1.4rem, 3.4vw, 1.9rem);
-  font-weight: 400; line-height: 1.12; text-wrap: balance;
-}
-.home-intro p { margin: 0; color: #6b7280; font-size: 0.92rem; line-height: 1.5; }
-
-.home-bloque { display: flex; flex-direction: column; gap: 16px; }
-.home-bloque-cab {
-  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 13px; align-items: start;
-  padding-bottom: 13px; border-bottom: 1px solid rgba(97,49,116,0.12);
-}
-.home-bloque-ic {
-  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px;
-  background: linear-gradient(135deg, var(--pp-dark), var(--pp)); color: var(--gold);
-}
-.home-bloque-ic .ic { width: 20px; height: 20px; }
-.home-bloque-txt { min-width: 0; }
-.home-bloque-txt h3 {
-  margin: 0; color: var(--pp-dark);
-  font-family: 'Tilt Warp', cursive; font-size: 1.22rem; font-weight: 400; line-height: 1.15;
-}
-/* El criterio NO es letra pequeña decorativa: es la promesa que el bloque cumple,
-   así que se lee con un cuerpo comparable al del resto de la interfaz. */
-.home-criterio { margin: 6px 0 0; color: #5d4d68; font-size: 0.86rem; line-height: 1.5; max-width: 88ch; }
-
-.home-grupo { display: flex; flex-direction: column; gap: 11px; }
-.home-grupo-tit {
-  margin: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
-  color: var(--pp); font-size: 0.78rem; font-weight: 800;
-  letter-spacing: 0.09em; text-transform: uppercase;
-}
-.home-grupo-tit span {
-  color: #7c6a86; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; text-transform: none;
-}
-
-/* ───── FICHA GANADA CON EL CUPO ─────
-   Verde y no morado: es un estado conseguido, no una función del producto. El
-   morado de marca aquí se confundiría con los sellos comerciales de al lado. */
-.badge-abierta {
-  position: absolute; left: 10px; bottom: 10px; z-index: 3;
-  display: inline-flex; align-items: center; gap: 5px;
-  background: rgba(22,163,74,0.95); color: #fff;
-  padding: 4px 10px; border-radius: 999px;
-  font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-}
-.badge-abierta .ic { width: 12px; height: 12px; stroke-width: 3; }
 /* En el top de la portada, donde no hay imagen sobre la que superponerse. */
 
 /* ───── CUPO AGOTADO ─────
@@ -1398,87 +528,6 @@ p.rent-desglose { margin: 0; color: #7c6a86; font-size: 0.76rem; line-height: 1.
 }
 .cupo-seguir:hover { background: #faf7fc; }
 .cupo-seguir:focus-visible { outline: 2px solid var(--pp); outline-offset: 2px; }
-
-/* Municipios del mismo mercado que la ciudad filtrada. */
-.vecinas {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin-bottom: 14px; padding: 11px 14px;
-  background: #faf7fc; border: 1px solid #ece5f1; border-radius: 10px;
-}
-.vecinas[hidden] { display: none; }
-.vecinas-lbl { font-size: 0.79rem; font-weight: 700; color: #6b5c74; margin-right: 2px; }
-.vecina {
-  appearance: none; cursor: pointer;
-  padding: 6px 13px; min-height: 34px; border-radius: 999px;
-  border: 1px solid #ddd0e6; background: #fff;
-  color: var(--pp); font-family: inherit; font-size: 0.79rem; font-weight: 700;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-.vecina:hover { background: var(--pp); border-color: var(--pp); color: #fff; }
-.vecina:focus-visible { outline: 2px solid var(--pp); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .vecina { transition: none; } }
-
-/* ───── TOP DE LA PORTADA (lista, no tarjetas) ─────
-   Sin foto a propósito: en una tarjeta la imagen ocupa dos tercios del alto y
-   empuja fuera de la pantalla justo lo que sostiene la recomendación. En lista
-   caben diez en el espacio de tres, y las cifras quedan alineadas en columna,
-   que es lo que permite compararlas de un vistazo. */
-/* El corazón vive en su propia columna, fuera del botón que abre la ficha: dos
-   acciones distintas necesitan dos objetivos distintos, y un <button> dentro de
-   otro es marcado inválido. */
-
-/* Los tres primeros del top se marcan: es un ranking, y el podio es el dato. */
-
-
-
-@media (max-width: 620px) {
-  /* En móvil las cifras bajan a su propia línea: forzadas a la derecha dejaban al
-     título tres palabras de ancho. */
-}
-
-/* Botón para desplegar el resto del grupo.
-   Vacío no ocupa: el contenedor existe siempre, pero cuando el grupo cabe entero
-   no se le añade botón y `:empty` evita que deje un hueco bajo las tarjetas. */
-.home-mas { display: flex; justify-content: center; }
-.home-mas:empty { display: none; }
-.home-mas-btn {
-  appearance: none; cursor: pointer;
-  /* 44px de alto mínimo: es el único control del dashboard que se quedaba en 36 y
-     hay nueve de ellos en la portada, uno por bloque. */
-  min-height: 44px;
-  padding: 9px 22px; border-radius: 999px;
-  border: 1px solid rgba(97,49,116,0.22); background: #fff;
-  color: var(--pp); font-family: inherit; font-size: 0.82rem; font-weight: 700;
-  letter-spacing: 0.01em;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.home-mas-btn:hover { background: var(--pp); border-color: var(--pp); color: #fff; }
-.home-mas-btn:focus-visible { outline: 2px solid var(--pp); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .home-mas-btn { transition: none; } }
-
-/* Motivo bajo cada tarjeta: el número que la puso ahí y lo que lo respalda. */
-.card-motivo {
-  margin: 11px 0 0; padding-top: 10px; border-top: 1px dashed rgba(97,49,116,0.16);
-  display: flex; flex-direction: column; gap: 3px;
-}
-.card-motivo strong { color: var(--pp-dark); font-size: 0.79rem; font-weight: 800; line-height: 1.3; }
-.card-motivo span { color: #7c6a86; font-size: 0.72rem; line-height: 1.35; }
-
-@media (max-width: 760px) {
-  .home { padding: 14px 12px 8px; }
-  .home-inner { gap: 24px; }
-  .home-intro h2 { margin-top: 10px; }
-  .home-intro p { font-size: 0.88rem; }
-  .home-bloque-cab { grid-template-columns: 34px minmax(0, 1fr); gap: 10px; }
-  .home-bloque-ic { width: 34px; height: 34px; border-radius: 9px; }
-  .home-bloque-ic .ic { width: 17px; height: 17px; }
-  .home-bloque-txt h3 { font-size: 1.08rem; }
-  .home-criterio { font-size: 0.82rem; }
-  /* En la tarjeta apaisada de móvil el motivo comparte columna con el resto del
-     cuerpo: sin el recorte, tres líneas de respaldo doblan el alto de la ficha. */
-  .card-motivo { margin-top: 9px; padding-top: 8px; }
-  .card-motivo span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-}
 
 /* ───── RECORRIDO GUIADO DE BIENVENIDA ─────
    El resalte es un rectángulo con una sombra de 9999px: la sombra cubre la
@@ -1550,77 +599,6 @@ body.tour-abierto { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .tour-foco { transition: opacity .2s ease; }
   .tour-globo { animation: none; }
-}
-
-/* Sin cuenta no se ofrece guardar: el corazón llevaría a una pestaña que no
-   está. Explorar sigue siendo libre; lo que se retira es lo que necesita una
-   cuenta para significar algo. */
-body.sin-cuenta .fav-btn,
-/* `[hidden]` no basta: `.tab-btn` declara `display: flex` y gana por
-   especificidad. Es el mismo descuido que ya dejó el buscador renderizado bajo
-   la portada. */
-body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
-
-/* ───── VALORACIÓN DEL ÍNDICE CRECE EN LA TARJETA ─────
-   Las estrellas de la tabla maestra de la especificación. El porcentaje dice
-   CUÁNTO está por debajo; las estrellas dicen qué tan bueno es ese cuánto contra
-   el mercado de su zona, que no es lo mismo y por eso conviven. */
-.crece-sello {
-  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 7px;
-  margin-bottom: 9px; padding: 4px 10px; border-radius: 7px;
-  background: #f4ebf8; color: var(--pp-dark);
-  font-size: 0.7rem; font-weight: 800; letter-spacing: 0.01em;
-}
-.crece-estrellas { color: #c9a227; font-size: 0.82rem; letter-spacing: 1px; line-height: 1; }
-.crece-sello.nivel-oportunidad_fuerte { background: #fdf4d6; color: #6b5200; }
-.crece-sello.nivel-oportunidad_fuerte .crece-estrellas { color: #b8860b; }
-.crece-sello.nivel-oportunidad { background: #f6eeda; color: #6b5200; }
-.crece-sello.nivel-abajo_mercado { background: #f2f0f5; color: #5d4e66; }
-.crece-sello.nivel-abajo_mercado .crece-estrellas { color: #9a8da2; }
-
-/* Aura dorada, SOLO para Oportunidad Fuerte.
-   Si la llevaran también las de dos estrellas dejaría de destacar nada: el punto
-   de un realce es que sea escaso. */
-.card.es-fuerte {
-  border-color: #e8c84a;
-  box-shadow: 0 0 0 1px #e8c84a, 0 0 22px rgba(232, 200, 74, 0.42), 0 6px 20px rgba(97,49,116,0.10);
-}
-.card.es-fuerte:hover {
-  box-shadow: 0 0 0 1px #d4b02a, 0 0 30px rgba(232, 200, 74, 0.58), 0 12px 30px rgba(97,49,116,0.16);
-}
-
-/* ─────────────────────────── Asistente ───────────────────────────
-   Botón flotante abajo a la derecha y panel de conversación.
-
-   El z-index (1300) queda por encima del banner de la portada y por debajo del
-   diálogo de ficha (1000 es el modal, pero el foco del recorrido usa 1400): el
-   asistente no debe taparse con la ficha abierta ni tapar el recorrido guiado.
-
-   En móvil hay una barra de pestañas fija abajo, así que el botón sube por
-   encima de ella; si no, quedaría justo sobre «Remates» y cada intento de
-   cambiar de sección abriría el chat.
-
-   `--alto-aviso` es lo que mide el aviso de cookies mientras está en pantalla, y lo
-   escribe `cookies.js`. Sin sumarlo, el botón tapa «Aceptar todo». */
-.asis-btn {
-  position: fixed; right: 20px; bottom: calc(20px + var(--alto-aviso, 0px)); z-index: 1300;
-  width: 60px; height: 60px; border-radius: 50%; border: 0; cursor: pointer;
-  background: linear-gradient(140deg, var(--pp) 0%, var(--pp-dark) 100%);
-  box-shadow: 0 10px 30px rgba(97, 49, 116, 0.42), 0 2px 8px rgba(0,0,0,0.18);
-  display: grid; place-items: center;
-  transition: transform .16s ease, box-shadow .16s ease;
-}
-.asis-btn:hover { transform: translateY(-2px) scale(1.04); box-shadow: 0 14px 36px rgba(97,49,116,0.5); }
-/* `display: grid` de la regla de arriba gana al `display: none` que el navegador
-   aplica por defecto a [hidden], así que sin esto el botón se ve incluso para un
-   visitante anónimo, que es justo a quien no debe aparecerle. */
-.asis-btn[hidden] { display: none; }
-.asis-btn:active { transform: translateY(0) scale(0.98); }
-.asis-btn svg { width: 30px; height: 30px; fill: #fff; }
-/* El punto dorado es lo que hace que se vea «encendido» y no un botón más. */
-.asis-btn-punto {
-  position: absolute; top: 6px; right: 6px; width: 13px; height: 13px;
-  border-radius: 50%; background: var(--gold); border: 2.5px solid #fff;
 }
 
 .asis-panel {
@@ -1740,33 +718,12 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
 .asis-pie { margin: 0; padding: 0 14px 11px; font-size: 0.68rem; color: #8b8398; }
 
 @media (max-width: 760px) {
-  /* Por encima de la barra de pestañas fija, que mide unos 62px más el área
-     segura del dispositivo. */
-  .asis-btn {
-    right: 14px; width: 54px; height: 54px;
-    bottom: calc(74px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom));
-  }
+
   .asis-panel {
     right: 8px; left: 8px; width: auto;
     bottom: calc(136px + var(--alto-aviso, 0px) + env(safe-area-inset-bottom));
     max-height: calc(100vh - 200px - var(--alto-aviso, 0px));
   }
-}
-
-/* «×10 iguales» en la tarjeta: el listado colapsó copias del mismo loteo y hay
-   que decirlo, o el usuario cuenta menos tarjetas de las que promete el contador. */
-.card-iguales {
-  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
-  background: #f0ebf6; color: var(--pp-dark); font-size: 0.66rem; font-weight: 700;
-  vertical-align: middle; letter-spacing: .02em;
-}
-
-/* Las estrellas de la leyenda, con el mismo dorado que en la tarjeta para que se
-   reconozcan como la misma cosa. `tabular-nums` no aplica aquí, pero el ancho fijo
-   sí: alinea las cuatro filas por el texto y no por donde acabe cada estrella. */
-.legend-estrellas {
-  display: inline-block; min-width: 3.1em; color: #b8860b; font-size: 0.86rem;
-  letter-spacing: 0.06em;
 }
 
 /* ───── Bienvenida de una cuenta nueva ─────
@@ -1806,11 +763,7 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
   background: var(--pp); color: #fff; font-weight: 800; font-size: 0.95rem; font-family: inherit;
 }
 .bv-cta:hover { background: var(--pp-dark); }
-.bv-secundaria {
-  border: 0; background: none; cursor: pointer; color: #6b6478; font-weight: 700;
-  font-size: 0.85rem; padding: 6px; font-family: inherit;
-}
-.bv-secundaria:hover { color: var(--pp-dark); text-decoration: underline; }
+
 /* Por debajo de esto la lámina se retira en vez de encogerse: una tira de 80px de
    alto no aporta nada y le roba el sitio a lo que sí hay que leer. */
 @media (max-width: 760px) {
@@ -1877,243 +830,10 @@ body.sin-cuenta .tab-btn[data-tab="guardados"] { display: none; }
   border-color: #e8c84a; box-shadow: 0 0 0 1px #e8c84a inset;
 }
 
-/* Las estrellas en la fila de la portada, junto al título. Mismo dorado que en la
-   tarjeta y en la leyenda: es la misma cosa en tres sitios y tiene que reconocerse
-   como tal. */
-
-/* Aviso sobre el origen de los datos, al pie. Discreto a propósito: es una
-   condición de cómo funciona el producto, no una advertencia. Deja hueco abajo por
-   el botón flotante del asistente y por la barra de pestañas del móvil. */
-.pie-legal {
-  /* `margin-top: 0` porque ya no abre el pie: viene pegado al bloque de enlaces,
-     que es quien separa del contenido. Dos márgenes seguidos dejarían un vacío
-     del alto de media pantalla entre las dos mitades del mismo pie. */
-  max-width: 1280px; margin: 0 auto; padding: 22px 20px 90px;
-  border-top: 1px solid #ece6f2; color: #7b7288; font-size: 0.78rem; line-height: 1.6;
-}
-.pie-legal p { margin: 0 0 9px; max-width: 68ch; }
-.pie-legal p:last-child { margin-bottom: 0; }
-.pie-legal strong { color: #5d5568; font-weight: 700; }
-/* En pantalla ancha, los tres párrafos van en tres columnas.
-   No es decoración: la medida de línea buena para leer son esos 68ch (~420px), y
-   dentro de un pie de 1280px eso deja dos tercios de la pantalla vacíos y el
-   bloque encajonado a la izquierda, que se lee como un fallo de maquetación.
-   Ensanchar el párrafo hasta llenar el ancho sería peor —renglones de 200
-   caracteres—, así que se reparte: se aprovecha el ancho SIN tocar la medida.
-   A partir de 981px, que es el mismo corte donde el buscador y los resultados
-   pasan a dos columnas; por debajo, tres columnas dejarían renglones de 30
-   caracteres, que es el problema contrario. */
-@media (min-width: 981px) {
-  .pie-legal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 22px; }
-  .pie-legal p { margin: 0; }
-  /* El enlace legal no es una cuarta columna: cruza el ancho por debajo de las
-     tres. Sin esto, el grid lo colocaría junto a los párrafos y se leería como
-     un cuarto aviso a medio escribir. */
-  .pie-legal .pie-enlaces { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid #ece6f2; }
-}
-.pie-legal .pie-enlaces { max-width: none; display: flex; flex-wrap: wrap; gap: 0 24px; }
-.pie-enlaces a {
-  min-height: 44px; display: inline-flex; align-items: center; color: var(--pp); font-weight: 700;
-  text-decoration: underline 1px #cdb8d9; text-underline-offset: 4px;
-}
-.pie-enlaces a[hidden] { display: none; }
-.pie-enlaces a:hover { text-decoration-color: currentColor; }
-.pie-enlaces a:focus-visible { outline-color: var(--pp); }
-@media (max-width: 760px) {
-  .pie-legal { padding: 20px 16px calc(150px + env(safe-area-inset-bottom)); }
-}
-
-/* ── Enlaces por categoría y ciudad ──
-   El bloque que hace descubribles las combinaciones de tipo + ciudad que hasta
-   ahora no enlazaba nadie. Son enlaces de verdad y se ven como tales: alguien que
-   llega buscando «casas en remate en Bogotá» tiene que reconocer aquí su búsqueda.
-   Va al final del todo, en tono discreto — es una ayuda de navegación, no una
-   sección del producto. */
-.seo-enlaces {
-  /* Abre el pie, así que carga el margen que lo separa del contenido — y no
-     reserva hueco abajo: el que cierra la página es el aviso legal, y es él quien
-     deja sitio para la barra de pestañas del móvil. */
-  max-width: 1280px; margin: 40px auto 0; padding: 26px 20px 24px;
-  border-top: 1px solid #ece6f2;
-}
-.seo-enlaces h3 {
-  margin: 0 0 16px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em;
-  text-transform: uppercase; color: #9a90a8;
-}
-.seo-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 20px 24px; }
-.seo-col { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.seo-col h4 { margin: 0 0 3px; font-size: 0.82rem; font-weight: 800; color: #5d5568; }
-.seo-col a {
-  color: #7b7288; font-size: 0.8rem; line-height: 1.4; text-decoration: none;
-  /* 44px de alto táctil sin cambiar la densidad visual: el padding hace el
-     objetivo, no el tamaño de la letra. */
-  padding: 4px 0; min-height: 22px;
-}
-.seo-col a:hover, .seo-col a:focus-visible { color: var(--pp); text-decoration: underline; }
-/* `margin-top: auto` alinea todos los «Más …» a la misma línea aunque una columna
-   tenga menos ciudades que otra —el inventario manda, y no siempre da tres—. Sin
-   esto, el enlace sube y la retícula se lee como si faltara algo. */
-.seo-col .seo-mas { font-weight: 700; color: var(--pp); margin-top: auto; padding-top: 6px; }
-@media (max-width: 760px) {
-  .seo-enlaces { padding: 22px 16px 20px; }
-  .seo-cols { gap: 18px; }
-}
-
-/* ───── Barra de cuenta (arriba del todo) ─────
-   Fina y discreta: aquí no se navega, se entra y se sale. Va pegada arriba y NO es
-   sticky —la que sí lo es es la de secciones, que es la que se usa mientras se
-   busca—; dos barras fijas se comen un tercio de la pantalla del móvil. */
-.cuenta-bar { background: var(--pp-dark); border-bottom: 1px solid rgba(255,255,255,0.08); }
-.cuenta-inner {
-  max-width: 1280px; margin: 0 auto; padding: 7px 20px;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-}
-.cuenta-marca {
-  display: inline-flex; align-items: center; gap: 7px;
-  color: rgba(255,255,255,0.82); font-weight: 800; font-size: 0.8rem; letter-spacing: 0.02em;
-}
-.cuenta-marca .ic { width: 17px; height: 17px; color: var(--gold); }
-/* Sobre fondo oscuro los botones heredados de la otra barra necesitan su color. */
-.cuenta-bar .tab-btn { color: rgba(255,255,255,0.86); border-bottom-color: transparent; }
-.cuenta-bar .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
-.cuenta-bar .tab-btn.active { color: var(--gold); border-bottom-color: var(--gold); }
-.cuenta-bar .tab-fav .ic { color: #ff7a9c; }
-.cuenta-bar .tab-count { background: rgba(255,255,255,0.16); color: #fff; }
-.cuenta-bar .nav-sep { background: rgba(255,255,255,0.18); }
-.cuenta-bar .auth-user, .cuenta-bar .auth-link { color: rgba(255,255,255,0.9); }
-.cuenta-bar .auth-link.primary { background: var(--gold); color: #2b1438; }
-.cuenta-bar .auth-link.primary:hover { background: #ffd91f; }
-
-/* ───── El menú de la cuenta ─────
-   Un icono en la barra y, detrás, lo que se pulsa alguna vez. Sustituye al
-   nombre de la persona, «Planes» y «Salir», que ocupaban media barra para tres
-   cosas que nadie usa a diario. */
-.menu-cuenta { position: relative; }
-.auth-icono {
-  display: inline-flex; align-items: center; gap: 5px;
-  min-height: 38px; padding: 0 11px; border-radius: 9px;
-  border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.92); cursor: pointer;
-  font-family: inherit; font-size: 0.8rem;
-  transition: background .14s ease, border-color .14s ease;
-}
-.auth-icono:hover { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.38); }
-.auth-icono .ic { width: 19px; height: 19px; }
-/* La flecha que dice que esto abre algo. Sin ella el icono se lee como un enlace
-   al perfil y quien busca «salir» no llega nunca. */
-.auth-icono::after {
-  content: ''; width: 0; height: 0; margin-left: 1px;
-  border-left: 4px solid transparent; border-right: 4px solid transparent;
-  border-top: 4px solid rgba(255,255,255,0.7);
-}
-.auth-icono[aria-expanded="true"] { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.45); }
-/* El de comunidad es un enlace, no un menú: sin la flecha, que ahí mentiría. */
-.auth-icono.comunidad { padding: 0 10px; }
-.auth-icono.comunidad::after { content: none; }
-/* `display: inline-flex` de la regla base gana al `display: none` que el
-   navegador aplica a [hidden], así que sin esto el botón se ve aunque no haya
-   comunidad configurada — y llevaría a `#`. Mismo caso que `.asis-btn[hidden]`. */
-.auth-icono[hidden] { display: none; }
-/* Los dos logotipos son un enlace: sin esto heredan el subrayado y el azul. */
-a.cuenta-marca { text-decoration: none; color: inherit; border-radius: 8px; }
-a.cuenta-marca:hover .marca-nombre { color: var(--gold); }
-a.cuenta-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
-
-.menu-cuenta-panel {
-  position: absolute; top: calc(100% + 8px); right: 0; z-index: 1400;
-  min-width: 194px; padding: 6px;
-  background: #fff; border: 1px solid #e7e2ee; border-radius: 11px;
-  box-shadow: 0 14px 38px rgba(43,20,56,0.24);
-  display: flex; flex-direction: column; gap: 1px;
-}
-/* `display: flex` de la regla de arriba gana al `display: none` que el navegador
-   aplica a [hidden]: sin esto el menú nace abierto. Es el mismo caso que
-   `.asis-btn[hidden]`, anotado ahí por la misma razón. */
-.menu-cuenta-panel[hidden] { display: none; }
-/* El nombre, que salía de la barra, no desaparece del producto: aquí dentro,
-   como encabezado del menú, que es donde alguien lo busca —para comprobar con
-   qué cuenta entró antes de cerrar sesión. */
-.menu-cuenta-quien {
-  padding: 7px 10px 8px; margin-bottom: 3px;
-  border-bottom: 1px solid #f0ecf4;
-  font-size: 0.72rem; font-weight: 800; letter-spacing: 0.05em;
-  text-transform: uppercase; color: var(--pp);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.menu-cuenta-op {
-  display: flex; align-items: center; gap: 9px;
-  min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: transparent; color: #2b1438; cursor: pointer;
-  font-family: inherit; font-size: 0.88rem; font-weight: 600;
-  text-align: left; text-decoration: none; width: 100%;
-}
-.menu-cuenta-op:hover, .menu-cuenta-op:focus-visible { background: #f6effa; color: var(--pp); }
-.menu-cuenta-op .ic { width: 17px; height: 17px; color: var(--pp); }
-
-/* ───── El sello de versión beta ─────
-   Pequeño y a media asta, no una pegatina: dice «esto está vivo», no «esto está
-   sin terminar». Va pegado al nombre del producto, así que hereda su línea. */
-.sello-beta {
-  align-self: flex-start; margin-top: 1px;
-  padding: 1px 5px; border-radius: 5px;
-  background: rgba(242,202,4,0.16); border: 1px solid rgba(242,202,4,0.4);
-  color: var(--gold); font-size: 0.56rem; font-weight: 800;
-  letter-spacing: 0.09em; text-transform: uppercase; line-height: 1.5;
-}
-
-/* ───── «Aprende con Andrés Giraldo» ─────
-   El logotipo del socio hace de botón. Lleva encima un «Aprende con» pequeño
-   porque el nombre solo no dice a qué lleva: quien llega sin conocerle ve
-   «Andrés Giraldo» y no sabe si es quien montó la plataforma o quien enseña. */
-.aprende-btn {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  min-height: 38px; padding: 4px 11px; border-radius: 9px;
-  border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08);
-  cursor: pointer; font-family: inherit;
-  transition: background .14s ease, border-color .14s ease;
-}
-.aprende-btn:hover { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.38); }
-.aprende-btn[aria-expanded="true"] { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.45); }
-.aprende-eyebrow {
-  color: rgba(255,255,255,0.66); font-size: 0.52rem; font-weight: 800;
-  letter-spacing: 0.1em; text-transform: uppercase; line-height: 1;
-}
-/* La flecha que en esta barra anuncia «esto abre un menú». La lleva el botón de
-   cuenta y tiene que llevarla este: sin ella, dos controles idénticos por fuera
-   se comportan distinto al pulsarlos. */
-.aprende-btn::after {
-  content: ''; position: absolute; right: 6px; top: 50%; margin-top: -2px;
-  border-left: 4px solid transparent; border-right: 4px solid transparent;
-  border-top: 4px solid rgba(255,255,255,0.7);
-}
-.aprende-btn { position: relative; padding-right: 20px; }
-/* La marca sin menú: mismas medidas, sin caja ni flecha, porque no se pulsa. */
-.aprende-marca { display: inline-flex; align-items: center; padding: 4px 0; }
-.aprende-marca[hidden], .aprende-btn[hidden] { display: none; }
-/* `display: flex` de la regla base gana al `display: none` de [hidden]: sin esto
-   el botón se ve aunque no haya ni un destino configurado. Mismo caso que
-   `.auth-icono[hidden]` y `.asis-btn[hidden]`, anotados por lo mismo. */
-.menu-cuenta[hidden] { display: none; }
-/* El panel de formación pide más ancho que el de la cuenta: sus opciones llevan
-   los nombres reales de los productos —«Mentoría de Transformación»— y con los
-   194 px del otro se partían en dos renglones cada una, dejando un menú de
-   cuatro líneas para dos opciones. El ancho sale de medir la más larga. */
-#aprende-menu { min-width: 264px; }
-/* Opción de dos líneas: qué es y para quién. */
-.menu-cuenta-op.es-doble { min-height: 46px; align-items: center; }
-.menu-cuenta-op.es-doble span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.menu-cuenta-op.es-doble em { font-style: normal; font-size: 0.74rem; font-weight: 600; color: #7c6a86; }
-
-
 /* El aviso del piloto: va donde la persona duda —al pulsar desbloquear—, no solo
    en la página de planes. Discreto y en verde, porque quita un miedo; si gritara
    parecería justo lo contrario, una promoción con letra pequeña. */
 .aviso-piloto { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 0.82rem; line-height: 1.45; }
-
-/* El umbral de cada nivel de estrellas. En cursiva y a media fuerza: es el dato
-   que convierte «más estrellas, más barato» en algo comprobable, pero no debe
-   competir con el nombre de la categoría. */
-.legend-umbral { display: block; font-style: normal; font-size: 0.72rem; color: #7c6a86; margin-top: 1px; }
 
 /* Aviso de rentabilidad fuera de rango. Ámbar y no rojo: el número no está mal
    calculado, es que el dato de partida probablemente lo esté. */
@@ -2123,12 +843,6 @@ a.cuenta-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 3
 .rent-atipico { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 11px 13px; border-radius: 10px; background: #fefce8; border: 1px solid #f3e08a; color: #7a5c05; font-size: 0.79rem; line-height: 1.5; }
 .rent-atipico strong { color: #6b4f04; }
 .rent-atipico .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
-
-/* Salida del estado de error. Un mensaje que dice «reintenta» sin un botón deja
-   a la persona buscando dónde hacerlo; lo único que se le ocurre es recargar la
-   página, y eso le borra los filtros que había puesto. */
-.empty-retry { margin-top: 14px; min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--pp); color: #fff; font-family: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
-.empty-retry:hover { filter: brightness(1.08); }
 
 /* ── Aclaraciones a un clic ──
    Avisos que hacen falta pero que no merecen ocupar sitio fijo: quien ya los
@@ -2196,10 +910,6 @@ a.cuenta-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 3
    se había agotado — es decir, cuando ya no servía para decidir nada. */
 .lock-cupo { display: block; margin-top: 6px; font-size: 0.76rem; font-weight: 700; color: var(--gold-dark, #8a6a00); }
 
-/* Qué es esta sección, al entrar. Discreto: es contexto para quien llega de
-   fuera, no un anuncio para quien ya sabe dónde está. */
-.seccion-intro { margin: 0 0 12px; font-size: 0.88rem; line-height: 1.5; color: #55495e; max-width: 76ch; }
-
 /* El mapa: sin `src` no se pinta, y en su lugar va el aviso. Se hace con CSS y no
    con JavaScript para que una ficha recién pintada nazca ya en el estado correcto
    y no haya un parpadeo del mapa antes de que nadie lo tape. */
@@ -2258,26 +968,9 @@ body.cookies-mapas .mapa-bloqueado { display: none; }
 .ficha-accion .cta { margin: 0; }
 .ficha-accion-nota { margin: 9px 0 0; font-size: 0.78rem; line-height: 1.5; color: #6b7280; }
 
-/* Consumo del plan gratuito en la barra de cuenta (B3). Discreto: es un dato de
-   control, no una llamada a la acción. Se pone en ámbar al agotarse, que es
-   cuando de verdad hay que enterarse. */
-.consumo {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 4px 11px; border-radius: 999px; text-decoration: none;
-  background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.16);
-  font-size: 0.72rem; color: rgba(255,255,255,0.78); white-space: nowrap;
-}
-.consumo:hover { background: rgba(255,255,255,0.16); color: #fff; }
-.consumo:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.consumo-dato b { font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-.consumo-dato.agotado b { color: var(--gold); }
-/* Por debajo de 900 px la barra ya compite con la navegación: dos cifras más la
-   desbordan, y el dato sigue estando en /cuenta. */
-@media (max-width: 900px) { .consumo { display: none; } }
-
 /* Al cerrarse el aviso de cookies, el asistente baja a su sitio sin saltar. */
 @media (prefers-reduced-motion: no-preference) {
-  .asis-btn, .asis-panel { transition: bottom 0.2s ease; }
+  .asis-panel { transition: bottom 0.2s ease; }
 }
 
 /* ── Simulaciones guardadas (B1) ── */
@@ -2307,138 +1000,11 @@ body.cookies-mapas .mapa-bloqueado { display: none; }
 .sim-borrar { border: 1px solid #e3d4ee; background: transparent; color: #6b7280; }
 .sim-borrar:hover { border-color: var(--red); color: var(--red); }
 /* Apagados mientras contesta la cuenta: que se note que ya se pulsaron. */
-.setup-primary:disabled, .setup-secondary:disabled, .setup-choice:disabled, .setup-alert-action:disabled,
 .calc-save:disabled, .sim-borrar:disabled { opacity: .6; cursor: default; transform: none; }
-.setup-chip-accion {
-  border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-  font-family: inherit; min-height: 32px;
-}
-.setup-chip-accion:hover { filter: brightness(0.96); }
-.setup-chip-accion .ic { width: 14px; height: 14px; }
+
 @media (max-width: 560px) {
   .simulaciones { padding: 24px 18px 20px; }
   .sim-acciones { flex-direction: row; width: 100%; }
   .sim-acciones button { flex: 1 1 auto; }
 }
 
-/* La frescura, en la franja blanca. Discreta y en verde: es un dato de estado
-   —de cuándo son los inmuebles que se van a ver—, no una promesa comercial.
-   Reusa el punto latente que antes acompañaba al distintivo del encabezado. */
-.buscador-frescura {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-size: 0.76rem; font-weight: 600; color: #15803d; white-space: nowrap;
-}
-/* En pantalla estrecha pasa a su propia línea en vez de apretar el título: el
-   `.buscador-sup` los reparte a los extremos y con poco ancho el titular se
-   partía en tres renglones para dejarle sitio. */
-@media (max-width: 620px) {
-  .buscador-frescura { width: 100%; white-space: normal; }
-}
-
-/* ── «Logo Andrés Giraldo | Radar CRECE» (punto 7) ──
-   El archivo original venía NEGRO SOBRE BLANCO OPACO, no sobre transparente:
-   sobre esta barra morada pintaba un rectángulo blanco. Intentar arreglarlo con
-   `brightness(0) invert(1)` lo empeoraba —volvía blancos el fondo y el texto por
-   igual, dejando el rectángulo entero encendido—, así que se reconstruyó el PNG:
-   la oscuridad del logotipo pasó a ser su opacidad y el color a blanco. Ahora la
-   transparencia es real y no hace falta ningún filtro.
-
-   El archivo se recortó a su contenido real, DOS VECES. Venía con 110 px de
-   margen sobre un lienzo de 350×180 y el primer recorte lo dejó en 350×70, que
-   parecía ajustado y no lo estaba: medido el canal alfa, la tinta ocupaba
-   308×38 y el 49% del alto seguía siendo aire. A 26 px de alto declarado solo
-   13 eran logotipo, y el descriptor «GUÍA DEL INVERSIONISTA INMOBILIARIO» —9 px
-   en el archivo— salía a 3,3 px: un borrón, no una línea de texto.
-   
-   Ahora el lienzo ES la tinta (308×38, proporción 8,1:1), así que la altura que
-   se declara aquí es la altura que se ve. El descriptor sigue sin ser legible a
-   tamaño de barra —a 24 px de alto son 5,7 px— y eso no lo arregla ningún
-   recorte: es una segunda línea de texto dentro de un logotipo de navegación.
-   Se deja porque forma parte de la marca y a esa escala se lee como una regla
-   fina bajo el nombre, que es lo que hace un descriptor.
-
-   El alto manda y el ancho se calcula solo; las medidas van declaradas en el
-   HTML para que el navegador reserve el sitio y la barra no salte al cargar. */
-/* Sin el descriptor, la proporción queda en 8,5:1 — el águila y el nombre, sin la
-   línea que nadie podía leer.
-   
-   El primer recorte cortó el águila: di por hecho que todo lo que había bajo la
-   fila 26 era descriptor, y en la mitad izquierda esas filas son la cola del
-   ave. Se ve en cuanto se amplía, y no se ve a tamaño real. El recorte bueno
-   borra solo la región del texto —de x=80 a la derecha— y deja el símbolo entero. */
-.marca-ag { height: 20px; width: auto; display: block; opacity: 0.95; }
-/* El logotipo del Radar, en su versión blanca sobre este fondo.
-   
-   Es más alto que el del socio a propósito: el del socio es la firma de quién
-   respalda la herramienta y va en segundo plano; este es la herramienta. La
-   proporción es cuadrada, así que a 38 px ocupa 40 de ancho — menos que los 275
-   del otro, aunque se vea más grande. */
-.marca-radar { height: 38px; width: auto; display: block; }
-/* El nombre, con la tipografía de los titulares: es un logotipo escrito, no una
-   etiqueta de navegación. */
-.marca-nombre {
-  font-family: 'Tilt Warp', cursive; font-weight: 400;
-  font-size: 1.02rem; letter-spacing: 0.01em; color: #fff; white-space: nowrap;
-}
-/* Separador entre las dos marcas: el «|» del informe, dibujado en vez de escrito
-   para que no lo lea un lector de pantalla ni se descoloque con la tipografía. */
-.marca-sep {
-  width: 1px; height: 20px; background: rgba(255,255,255,0.28);
-  display: inline-block; margin: 0 3px;
-}
-/* La cabecera en el celular: dos líneas. Arriba el Radar y la cuenta; debajo, «Aprende
-   con Andrés Giraldo», que con cuenta ya no cabía al lado: a 360 px la página entera
-   medía 404, y la ficha dejaba su X medio fuera de la pantalla.
-
-   La marca y el rótulo se quedan los dos, y a tamaño legible. Quien llega sin conocer a
-   Andrés tiene que leer de quién es la herramienta y que eso se puede pulsar.
-
-   Va AQUÍ y no arriba con el resto del bloque de 760 px: en esta hoja, lo de una pantalla
-   estrecha tiene que ir después de la regla que corrige. */
-@media (max-width: 760px) {
-  /* A la derecha: si la cuenta baja de línea (letra muy ampliada), su menú, que cuelga
-     del borde derecho del botón, sigue dentro de la pantalla. */
-  .cuenta-inner { flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; padding: 0 12px; }
-  .nav-right, .authbar { display: contents; }
-  /* Vacío a este ancho, pero suma su separación y baja la cuenta a la segunda línea. */
-  #consumo-slot { display: none; }
-
-  .cuenta-marca { gap: 6px; min-height: 52px; margin-right: auto; }
-  .marca-radar { height: 28px; }
-  .marca-nombre { font-size: 0.9rem; }
-  .sello-beta { align-self: center; margin-top: 0; }
-
-  .cuenta-bar .tab-fav {
-    min-width: 44px; min-height: 44px; padding: 0 6px; gap: 5px; justify-content: center;
-    border-top: 3px solid transparent;
-  }
-  .cuenta-bar .tab-fav .ic { width: 20px; height: 20px; }
-  .cuenta-bar .tab-count { padding: 2px 7px; }
-  .auth-icono { min-height: 40px; padding: 0 9px; }
-  .cuenta-bar .auth-link.primary { min-height: 40px; gap: 6px; font-size: 0.9rem; }
-
-  /* La comunidad baja con lo que Andrés enseña: arriba no cabe junto a «Pro». */
-  #aprende-wrap { flex: 1 0 100%; }
-  .comunidad:not([hidden]) ~ #aprende-wrap { flex-basis: calc(100% - 44px); }
-  #aprende-wrap, .auth-icono.comunidad { order: 1; border-top: 1px solid rgba(255,255,255,0.12); }
-  .auth-icono.comunidad {
-    order: 2; justify-content: center; min-width: 44px; min-height: 41px; margin-left: -8px; padding: 0;
-    border-width: 1px 0 0; border-radius: 0; background: none;
-  }
-  .aprende-btn, .aprende-marca { width: 100%; min-height: 40px; }
-  .aprende-btn {
-    flex-direction: row; align-items: center; gap: 8px;
-    padding: 0 20px 0 0; border: 0; border-radius: 0; background: none;
-  }
-  .aprende-btn:hover, .aprende-btn[aria-expanded="true"] { background: none; }
-  .aprende-eyebrow {
-    color: rgba(255,255,255,0.82); font-size: 0.84rem; font-weight: 600;
-    letter-spacing: 0; text-transform: none;
-  }
-  .marca-ag { height: 16px; }
-  #aprende-menu { left: 0; top: calc(100% + 4px); min-width: 0; }
-}
-/* A 320 px el sello «Pro» ya no cabe al lado de la marca. El plan sigue en el menú. */
-@media (max-width: 350px) {
-  .auth-plan { display: none; }
-}

@@ -34,6 +34,8 @@ const {
   ciudad: nombreCiudad, lugar: nombreLugar, inmueble: nombreInmueble,
   tipo: typeLbl, tipos: etiquetaDeTipos, fuente: srcLbl,
 } = RadarNombres;
+/** La escala de la valoración, y cómo se pinta cada inmueble en una lista. */
+const { TABLA_CRECE } = RadarRegla;
 /**
  * ¿El barrio y la ciudad son el mismo sitio?
  *
@@ -69,6 +71,8 @@ const enumerar = (partes) => (partes.length < 2
   : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`);
 /** Icono del sprite SVG (index.html). Sustituye a los emoji: hereda color y tamaño del texto. */
 const ic = (name, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+/** Los iconos del sistema visual: rellenos, del mismo sprite. */
+const icono = (nombre) => `<svg class="icono" aria-hidden="true"><use href="#s-${nombre}"/></svg>`;
 const srcIcon = (s) => ic(s === 'fincaraiz' ? 'home' : 'bank');
 
 /**
@@ -87,9 +91,6 @@ const srcIcon = (s) => ic(s === 'fincaraiz' ? 'home' : 'bank');
  */
 const tip = (texto, etiqueta = 'Más información') => `<button type="button" class="tip" aria-label="${esc(etiqueta)}">${
   ic('info', 'tip-ic')}<span class="tip-burbuja" role="tooltip">${texto}</span></button>`;
-// `accion` es HTML ya formado y opcional: un estado de error sin forma de salir
-// de él deja al usuario mirando un mensaje que le dice «reintenta» sin darle con
-// qué. El resto de los estados vacíos no la necesitan y no la pasan.
 /**
  * Cómo se desplaza la página, según lo que haya pedido la persona.
  *
@@ -100,16 +101,12 @@ const tip = (texto, etiqueta = 'Más información') => `<button type="button" cl
  */
 const suave = () => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
-const emptyState = (icon, title, description, tone = '', accion = '') => `
-  <div class="empty-icon${tone ? ` is-${tone}` : ''}">${ic(icon, icon === 'alert-triangle' || icon === 'check-circle' ? 'ic-reicon' : '')}</div>
-  <div class="h">${esc(title)}</div>
-  <div>${esc(description)}</div>${accion}`;
+/** Una lista sin nada: qué pasa, y si se puede, cómo salir (`accion`, HTML ya formado). */
+const emptyState = (titulo, detalle, accion = '') => `<div class="h">${esc(titulo)}</div><div>${esc(detalle)}</div>${accion}`;
 
 /** El botón que repite la última carga, para los estados de error. */
-const botonReintentar = () => '<button class="empty-retry" type="button" data-reintentar>Reintentar</button>';
-// Oportunidad ALTA: la marca el motor (decil más barato + descuento grande +
-// comparables homogéneos) y viaja en la columna is_high.
-const isHighOpp = (d) => d.is_high === true;
+const botonReintentar = () => '<button class="boton" type="button" data-reintentar>Reintentar</button>';
+
 const PAGE_SIZE = 24;
 /**
  * Cuántos resultados devuelve una búsqueda hecha desde el buscador de arriba.
@@ -124,15 +121,25 @@ const PAGE_SIZE = 24;
  */
 const PAGE_SIZE_BUSCADOR = 20;
 
+/** Los órdenes de cada sección: valor, nombre y cómo se cuenta junto al total. */
+const ORDEN = {
+  barato: ['precio_asc', 'Precio menor', 'primero los de menor precio'],
+  caro: ['precio_desc', 'Precio mayor', 'primero los de mayor precio'],
+  descuento: ['discount_desc', 'Mayor descuento', 'primero los de mayor descuento'],
+  metro: ['precio_m2_asc', 'Precio/m² menor', 'primero los de menor precio por m²'],
+  reciente: ['recent', 'Más recientes', 'primero los más recientes'],
+};
 const ORDERS = {
-  portal: [['precio_asc', 'Precio menor'], ['discount_desc', 'Mayor descuento'], ['precio_m2_asc', 'Precio/m² menor'], ['precio_desc', 'Precio mayor'], ['recent', 'Más recientes']],
-  bancos: [['precio_asc', 'Precio menor'], ['precio_m2_asc', 'Precio/m² menor'], ['precio_desc', 'Precio mayor'], ['recent', 'Más recientes']],
-  remates: [['auction_asc', 'Audiencia próxima'], ['min_asc', 'Postura menor'], ['min_desc', 'Postura mayor']],
-  // Solo los criterios que las TRES fuentes saben contestar. «Precio/m²» se cae
-  // porque un remate no publica área con la fiabilidad que exige dividir por
-  // ella, y ordenar una lista mezclada por un campo que un tercio de las filas no
-  // tiene la deja partida en dos mitades sin que nada lo explique.
-  todas: [['precio_asc', 'Precio menor'], ['discount_desc', 'Mayor descuento'], ['precio_desc', 'Precio mayor'], ['recent', 'Más recientes']],
+  portal: [ORDEN.barato, ORDEN.descuento, ORDEN.metro, ORDEN.caro, ORDEN.reciente],
+  bancos: [ORDEN.barato, ORDEN.metro, ORDEN.caro, ORDEN.reciente],
+  remates: [
+    ['auction_asc', 'Audiencia próxima', 'primero la audiencia más próxima'],
+    ['min_asc', 'Postura menor', 'primero la postura más baja'],
+    ['min_desc', 'Postura mayor', 'primero la postura más alta'],
+  ],
+  // Solo lo que las tres fuentes saben contestar: un remate no siempre publica el área, y ordenar la
+  // mezcla por un dato que le falta a un tercio la parte en dos sin que nada lo explique.
+  todas: [ORDEN.barato, ORDEN.descuento, ORDEN.caro, ORDEN.reciente],
 };
 
 // La portada es la primera pantalla del producto: se entra por ella, no por el
@@ -140,8 +147,8 @@ const ORDERS = {
 // `total` y `mostrados` son el resultado de la última carga. Los pone `load()` y
 // los lee `RadarBuscador.aplicar` para poder contestar «hay 84» a quien encargó la
 // búsqueda desde fuera. Nulos mientras no se haya cargado nada.
-const state = { tab: 'home', page: 1, loading: false, loadSeq: 0, pageSize: PAGE_SIZE, total: null, mostrados: 0 };
-const RADAR_SETUP_DISMISSED_KEY = 'radar_setup_dismissed_v1';
+const state = { tab: 'home', page: 1, loading: false, loadSeq: 0, pageSize: PAGE_SIZE, total: null, mostrados: 0, fichas: [] };
+
 /** Las simulaciones de quien no ha entrado. Al entrar pasan a su cuenta. */
 const GUEST_SIMULATIONS_KEY = 'radar_guest_simulations_v1';
 /** Debe coincidir con CUPO_MENSUAL_FREE de server/cupo.ts. El servidor manda; esto es solo el texto. */
@@ -572,6 +579,9 @@ window.__alTerminarRecorrido = () => {
   invitarAPersonalizar();
 };
 
+/** Con una tecla puesta, un enlace se abre donde pidió la persona: en otra pestaña o en otra ventana. */
+const conTecla = (e) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+
 // Reintentar tras un error de carga. Repite lo último que se pidió —la portada o
 // el listado de la pestaña activa— sin recargar la página, para no perder los
 // filtros que la persona ya había puesto.
@@ -585,7 +595,8 @@ document.addEventListener('click', (e) => {
 // el botón desaparece con el aviso y quien navega con teclado se quedaría sin sitio.
 document.addEventListener('click', (e) => {
   const boton = e.target.closest?.('[data-ir-a]');
-  if (!boton) return;
+  if (!boton || conTecla(e)) return;
+  e.preventDefault();
   const pestana = document.querySelector(`.tab-btn[data-tab="${boton.dataset.irA}"]`);
   pestana?.focus();
   pestana?.click();
@@ -638,107 +649,38 @@ function invitarAPersonalizar() {
       radarSetupState.open = true;
       radarSetupState.step = 1;
       renderRadarSetup();
-      $('radar-setup')?.scrollIntoView({ block: 'center', behavior: suave() });
+      setFiltersOpen(true);
+      $('radar-setup').scrollIntoView({ block: 'start' });
     }, 1400);
   }, 700);
 }
 /**
- * Lo que le queda del mes, a la vista y sin gastarlo para saberlo.
- *
- * Los dos límites del plan gratuito —fichas y preguntas al Asistente— solo se
- * conocían al chocarse con ellos: el de fichas aparecía en el muro cuando ya no
- * quedaban, y el de preguntas había que escribirle una al Asistente para que la
- * respuesta dijera cuántas sobraban. Eso obliga a gastar para poder decidir.
- *
- * No se muestra en Pro: ahí no hay límite que contar, y un contador de algo
- * ilimitado solo hace ruido.
+ * Lo que le queda del mes a una cuenta gratis, sin tener que gastarlo para saberlo. En Pro no hay límite
+ * que contar. Las preguntas al asistente se cuentan dentro del asistente y en «Tu cuenta».
  */
 function consumoDelPlan() {
-  const c = auth.account;
-  if (!c || c.plan === 'pro') return '';
-  const partes = [];
-  const fichas = c.cupo;
-  const preguntas = c.consultas;
-  if (fichas && !fichas.ilimitado && Number.isFinite(fichas.restantes)) {
-    partes.push([`${fichas.restantes} de ${fichas.limite}`, 'fichas', fichas.restantes === 0]);
-  }
-  if (preguntas && !preguntas.ilimitado && Number.isFinite(preguntas.restantes)) {
-    partes.push([`${preguntas.restantes} de ${preguntas.limite}`, 'preguntas', preguntas.restantes === 0]);
-  }
-  if (!partes.length) return '';
-  // El título completo va en `title` y no en pantalla: en la barra caben dos
-  // cifras, no dos frases, y en móvil ni eso —el CSS lo esconde por debajo de
-  // 900 px, donde ya compite con la navegación—.
-  const cuerpo = partes
-    .map(([n, que, agotado]) => `<span class="consumo-dato${agotado ? ' agotado' : ''}"><b>${esc(n)}</b> ${esc(que)}</span>`)
-    .join('');
-  const titulo = partes.map(([n, que]) => `Te quedan ${n} ${que} este mes`).join(' · ');
-  return `<a class="consumo" href="/cuenta" title="${esc(titulo)}">${cuerpo}</a>`;
+  const cupo = auth.account?.cupo;
+  if (!cupo || auth.account.plan === 'pro' || cupo.ilimitado || !Number.isFinite(cupo.restantes)) return '';
+  return `<a class="consumo" href="/cuenta">Te quedan <b>${esc(cupo.restantes)} de ${esc(cupo.limite)}</b> oportunidades</a>`;
 }
 
-/**
- * La barra de cuenta: un icono, y todo lo demás dentro.
- *
- * Estaba el nombre de la persona, su plan, el consumo, «Planes» y «Salir», los
- * cinco a la vez y en la misma fila que la marca. Ninguno se usa a diario —el
- * nombre menos que ninguno: quien inició sesión ya sabe quién es— y entre todos
- * dejaban la barra tan cargada que el logotipo del socio no tenía dónde crecer.
- *
- * Ahora solo el icono de usuario, y detrás un menú con lo que sí se pulsa alguna
- * vez. «Mi cuenta» entra ahí aunque no se pidiera: era el destino del nombre, y
- * quitarlo sin más dejaba `/cuenta` sin ninguna entrada desde la portada.
- *
- * El consumo del plan se queda FUERA del menú, a la vista: «te quedan 12 de 20
- * fichas» es lo que evita que alguien se quede sin cupo sin haberlo visto venir,
- * y un dato que avisa no puede vivir detrás de un clic.
- */
+/** El lado derecho de la barra de cuenta: lo de quien entró, o cómo entrar. */
 function renderAuthBar() {
   const el = $('authbar'); if (!el) return;
   // Basta con la sesión: hasta que el servidor dice de quién es, «Ingresar» sería mentira.
-  if (auth.user || auth.token) {
-    const who = auth.user?.name || (auth.user?.email || '').split('@')[0];
-    const titulo = who ? `Tu cuenta: ${who}` : 'Tu cuenta';
+  const conSesion = Boolean(auth.user || auth.token);
+  const hueco = $('consumo-slot');
+  if (hueco) hueco.innerHTML = conSesion ? consumoDelPlan() : '';
+  if (conSesion) {
+    const quien = auth.user?.name || (auth.user?.email || '').split('@')[0];
     const plan = auth.account?.plan === 'pro' ? '<span class="auth-plan">Pro</span>' : '';
-    // El consumo va a su hueco propio de la barra, no aquí dentro: ver el
-    // comentario de `#consumo-slot` en index.html.
-    const hueco = $('consumo-slot');
-    if (hueco) hueco.innerHTML = consumoDelPlan();
-    el.innerHTML = `
-      <div class="menu-cuenta">
-        <button class="auth-icono" id="auth-menu-btn" aria-haspopup="true" aria-expanded="false"
-                aria-label="${esc(titulo)}" title="${esc(who || titulo)}">${ic('user')}${plan}</button>
-        <div class="menu-cuenta-panel" id="auth-menu" hidden>
-          <span class="menu-cuenta-quien">${esc(who || titulo)}</span>
-          <a class="menu-cuenta-op" href="/cuenta">${ic('user')} Perfil</a>
-          <!-- «Tu plan», no «Planes». La reunión estuvo a punto de retirarlo
-               entero —«¿y por qué no quitamos planes? Es que no hay planes en
-               este momento»— y lo que lo salvó fue cambiarle la pregunta que
-               contesta: no es un catálogo de lo que se vende, es qué tienes tú
-               ahora mismo y a qué te da acceso. Eso sí existe hoy: el cupo de
-               fichas y el de preguntas al asistente. Lo que viene después vive
-               dentro, con su «próximamente». -->
-          <a class="menu-cuenta-op" href="/planes">${ic('chart')} Tu plan</a>
-          ${window.__radarModoDemo ? '' : `<button class="menu-cuenta-op" id="auth-logout">${ic('arrow')} Cerrar sesión</button>`}
-        </div>
-      </div>`;
-    conectarMenuDeCuenta();
-    // En demo no se pinta «Cerrar sesión»: no hay sesión que cerrar, y pulsarlo
-    // recargaría a la misma pantalla dejando al que enseña con cara de tonto.
-    $('auth-logout')?.addEventListener('click', () => { RadarSesion.salir(); location.reload(); });
-  } else if (window.__radarModoDemo) {
-    // Modo demo: no hay sesión que iniciar. El servidor ya trata a cualquiera
-    // como suscriptor, así que un botón de «Ingresar» llevaría a un formulario
-    // que no hace falta y que, con Supabase restringido, además no puede
-    // funcionar con Google ni Microsoft. Queda solo «Planes».
-    const hueco = $('consumo-slot');
-    if (hueco) hueco.innerHTML = '';
-    el.innerHTML = `<a class="auth-link" href="/planes">Planes</a>`;
+    el.innerHTML = `<a class="cuenta-enlace es-icono" href="/cuenta"${quien ? ` title="${esc(quien)}"` : ''}>${icono('persona')}<span>Tu cuenta</span>${plan}</a>`;
   } else {
-    // Sin sesión no hay menú que abrir, y «Planes» es aquí la mitad comercial de
-    // la barra: quien no ha entrado todavía es justo a quien le interesa.
-    const hueco = $('consumo-slot');
-    if (hueco) hueco.innerHTML = '';
-    el.innerHTML = `<a class="auth-link" href="/planes">Planes</a><a class="auth-link primary" href="/login">${ic('user')}<span>Ingresar</span></a>`;
+    // En la demo no hay sesión que iniciar: el servidor ya trata a cualquiera como suscriptor.
+    const planes = '<a class="cuenta-enlace solo-computador" href="/planes">Planes</a>';
+    el.innerHTML = window.__radarModoDemo ? planes : `${planes}
+      <a class="cuenta-enlace auth-link" href="/login#ingresar">Ingresar</a>
+      <a class="boton boton-dorado boton-chico solo-computador" href="/login">Crear cuenta gratis</a>`;
   }
   aplicarVisibilidadDeCuenta();
   updateFavCount();
@@ -773,9 +715,9 @@ function montarMenuDeFormacion(config) {
   // sesión. Decir «con Andrés, a solas» no la distinguía de la otra, que también
   // es a solas. Lo que las separa es cuántas sesiones son.
   const opciones = [
-    ['kitUrl', 'compass', 'Kit de inicio', 'El método, por tu cuenta'],
-    ['mentoria1a1Url', 'user', 'Sesión de Despegue', 'Una sesión 1 a 1 con Andrés'],
-    ['mentoria3a1Url', 'users', 'Mentoría de Transformación', 'Tres sesiones 1 a 1 de 90 minutos'],
+    ['kitUrl', 'Kit de inicio', 'El método, por tu cuenta'],
+    ['mentoria1a1Url', 'Sesión de Despegue', 'Una sesión 1 a 1 con Andrés'],
+    ['mentoria3a1Url', 'Mentoría de Transformación', 'Tres sesiones 1 a 1 de 90 minutos'],
   ].filter(([clave]) => typeof config[clave] === 'string' && config[clave]);
 
   // Sin destinos, la marca se queda como marca: visible, sin menú y sin
@@ -784,17 +726,12 @@ function montarMenuDeFormacion(config) {
   const marca = $('aprende-marca');
   if (marca) marca.hidden = true;
   btn.hidden = false;
-  panel.innerHTML = '<span class="menu-cuenta-quien">Aprende con Andrés Giraldo</span>'
-    + opciones.map(([clave, icono, titulo, pie]) => `<a class="menu-cuenta-op es-doble" href="${esc(config[clave])}" target="_blank" rel="noopener noreferrer">${ic(icono)}<span><strong>${esc(titulo)}</strong><em>${esc(pie)}</em></span></a>`).join('');
+  panel.innerHTML = opciones.map(([clave, titulo, pie]) => (
+    `<a href="${esc(config[clave])}" target="_blank" rel="noopener noreferrer">${titulo}<small>${pie}</small></a>`)).join('');
   conectarDesplegable(btn, panel);
 }
 
 /** Abrir, cerrar con Escape o con un clic fuera, y devolver el foco al botón. */
-function conectarMenuDeCuenta() {
-  conectarDesplegable($('auth-menu-btn'), $('auth-menu'));
-}
-
-/** La mecánica compartida por los dos menús de la barra. */
 function conectarDesplegable(btn, panel) {
   if (!btn || !panel) return;
   const cerrar = () => {
@@ -857,18 +794,22 @@ function aplicarVisibilidadDeCuenta() {
   }
 }
 function updateFavCount() { const c = $('c-guardados'); if (c) c.textContent = favSet.size; }
+/** Va por encima de todo, también de una ventana abierta: por eso es un `popover`. */
 function showToast(message) {
   const toast = $('toast');
   if (!toast) return;
   window.clearTimeout(showToast.timer);
   toast.textContent = message;
+  toast.hidePopover?.();
+  toast.showPopover?.();
   toast.classList.add('show');
-  showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 3200);
+  showToast.timer = window.setTimeout(() => { toast.classList.remove('show'); toast.hidePopover?.(); }, 3200);
 }
+const CORAZON = '<svg class="corazon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6 4.2 12.9a5.1 5.1 0 0 1 7.2-7.2l.6.6.6-.6a5.1 5.1 0 0 1 7.2 7.2L12 20.6Z"/></svg>';
 function favBtn(kind, id) {
   const on = favSet.has(favKey(kind, id));
   const label = on ? 'Quitar de guardados' : 'Guardar inmueble';
-  return `<button class="fav-btn ${on ? 'on' : ''}" data-fav="${esc(favKey(kind, id))}" data-fav-kind="${esc(kind)}" data-fav-id="${esc(id)}" title="${label}" aria-label="${label}">${ic('heart')}</button>`;
+  return `<button class="fav-btn${on ? ' on' : ''}" type="button" data-fav="${esc(favKey(kind, id))}" data-fav-kind="${esc(kind)}" data-fav-id="${esc(id)}" title="${label}" aria-label="${label}">${CORAZON}</button>`;
 }
 function modalFavBtn(kind, id) {
   const on = favSet.has(favKey(kind, id));
@@ -1033,67 +974,8 @@ function showRegisterWall(count) {
  * basta dejar el archivo en `server/public/radar/` y poner su ruta aquí — no hay
  * que tocar nada más.
  */
-/**
- * La tabla maestra del Índice CRECE, tal como está en la especificación.
- *
- * Es la misma de `engine/crece.ts` recortada a lo que se puede FILTRAR: llega
- * hasta «Precio de Mercado» y ni una más. Las categorías por encima del mercado
- * —Sobreprecio, Fuera de Mercado— se siguen calculando y se ven en la ficha,
- * porque son parte del veredicto, pero ofrecerlas como destino de búsqueda sería
- * invitar a buscar justo lo que el Radar existe para evitar.
- *
- * Las estrellas son las de la tabla del cliente: tres para Oportunidad Fuerte,
- * dos para Oportunidad, una para Interesante y una hueca para Abajo del Mercado
- * —que es «una estrella blanca» en el documento—. De «Precio de Mercado» hacia
- * abajo no hay estrellas porque no hay nada que destacar.
- *
- * Vive aquí duplicada a propósito: el cliente no importa del motor (no hay
- * empaquetador) y `server/crece-tabla.test.ts` comprueba que las dos copias
- * digan lo mismo, que es lo que evita que se separen en silencio.
- */
-// El `umbral` sale de los cortes de `engine/crece.ts` (0,75 · 0,80 · 0,90 · 0,93):
-// un índice de 0,75 es estar un 25% por debajo. Se escribe aquí porque la leyenda
-// decía «más estrellas, más por debajo» sin un solo número, y sin números nadie
-// puede saber si tres estrellas son un 12% o un 40%. Si esos cortes cambian en el
-// motor, hay que tocar esta columna: son los mismos cuatro valores.
-const TABLA_CRECE = [
-  { tier: 'oportunidad_fuerte', lectura: 'Oportunidad Fuerte', estrellas: 3, huecas: 0, estrellasTexto: '★★★', umbral: '25% o más por debajo' },
-  { tier: 'oportunidad', lectura: 'Oportunidad', estrellas: 2, huecas: 0, estrellasTexto: '★★', umbral: 'entre 20% y 25%' },
-  { tier: 'interesante', lectura: 'Interesante', estrellas: 1, huecas: 0, estrellasTexto: '★', umbral: 'entre 10% y 20%' },
-  { tier: 'abajo_mercado', lectura: 'Abajo del Mercado', estrellas: 0, huecas: 1, estrellasTexto: '☆', umbral: 'menos del 10%' },
-  { tier: 'mercado_borde_bajo', lectura: 'Ligeramente por debajo del mercado', estrellas: 0, huecas: 0, estrellasTexto: '' },
-  { tier: 'mercado', lectura: 'Precio de Mercado', estrellas: 0, huecas: 0, estrellasTexto: '' },
-];
-const CRECE_POR_TIER = new Map(TABLA_CRECE.map((t) => [t.tier, t]));
-
-/** Desde qué descuento vale la pena escribir la cifra en la tarjeta. */
-const MIN_DESCUENTO_MOSTRABLE = 8;
-
-/**
- * Las estrellas de la tabla maestra, en la tarjeta.
- *
- * Es el mismo lenguaje que el cliente tiene en su documento de especificación, y
- * el que la ficha ya usa por dentro: llevarlo a la tarjeta hace que se pueda
- * comparar una lista entera de un vistazo sin abrir nada. El porcentaje de
- * descuento dice CUÁNTO; las estrellas dicen QUÉ TAN BUENO es ese cuánto contra
- * el mercado de su zona, que no es lo mismo.
- *
- * De «Precio de Mercado» hacia abajo no se pinta nada: cero estrellas es la
- * ausencia de la etiqueta, no una etiqueta vacía.
- */
-/**
- * «×10 iguales»: hay más avisos idénticos a este.
- *
- * Se dice en vez de callarlo porque el servidor colapsó las copias y el usuario
- * no debería tener que adivinar por qué el listado tiene menos tarjetas que
- * resultados dice el contador. Además es información útil: diez lotes iguales en
- * el mismo proyecto significa que hay stock, y eso cambia cómo se negocia.
- */
-function selloIguales(p) {
-  const n = Number(p._iguales);
-  if (!Number.isFinite(n) || n < 2) return '';
-  return ` <span class="card-iguales" title="Hay ${n} avisos iguales a este, del mismo proyecto">×${n} iguales</span>`;
-}
+/** Las estrellas como letras, para donde no cabe un dibujo: la opción de un desplegable. */
+const estrellasEnTexto = ({ estrellas, huecas }) => '★'.repeat(estrellas) + '☆'.repeat(huecas);
 
 /**
  * La valoración con estrellas, en la ficha y arriba.
@@ -1125,24 +1007,14 @@ function referenciaDeNivel(nivel) {
 }
 
 function selloCreceFicha(p) {
-  const c = CRECE_POR_TIER.get(p.crece_tier);
+  const c = TABLA_CRECE.find((t) => t.tier === p.crece_tier);
   if (!c) return '';
   const d = p.discount_pct != null ? Math.round(Number(p.discount_pct)) : null;
   return `<div class="ficha-crece${p.crece_tier === 'oportunidad_fuerte' ? ' es-fuerte' : ''}">
-    <span class="fc-estrellas" aria-hidden="true">${c.estrellasTexto}</span>
+    <span class="fc-estrellas" aria-hidden="true">${estrellasEnTexto(c)}</span>
     <span class="fc-lectura">${esc(c.lectura)}</span>
     ${d != null && d > 0 ? `<span class="fc-desc">${d}% por debajo ${referenciaDeNivel(p.cascada_nivel)}</span>` : ''}
   </div>`;
-}
-
-function selloCrece(p) {
-  const t = CRECE_POR_TIER.get(p?.crece_tier);
-  if (!t || (!t.estrellas && !t.huecas)) return '';
-  const llenas = '★'.repeat(t.estrellas);
-  const huecas = '☆'.repeat(t.huecas);
-  return `<span class="crece-sello nivel-${esc(t.tier)}" title="${esc(t.lectura)}">`
-    + `<span class="crece-estrellas" aria-hidden="true">${llenas}${huecas}</span>`
-    + `<span class="crece-lectura">${esc(t.lectura)}</span></span>`;
 }
 
 const ONBOARDING_KEY = 'radar_onboarding_v1';
@@ -1170,7 +1042,6 @@ const ONBOARDING_KEY = 'radar_onboarding_v1';
 const ONBOARDING_PASOS = [
   {
     etiqueta: 'Bienvenido',
-    icono: 'radar',
     titulo: 'El Radar compara contra el barrio, no contra el país',
     texto: 'Cada inmueble se mide contra el precio real de ofertas parecidas en su propia zona. Por eso un descuento aquí significa algo: no es una rebaja sobre un promedio nacional que no le sirve a nadie.',
     puntos: [
@@ -1181,7 +1052,6 @@ const ONBOARDING_PASOS = [
   },
   {
     etiqueta: 'Inicio',
-    icono: 'radar',
     titulo: 'Lo mejor de la semana, ya seleccionado',
     texto: 'La portada trae tres listas —portal, bancos y remates— con lo más destacado de cada fuente. Cada ficha dice por qué está ahí, para que puedas discutir el criterio en vez de creértelo.',
     puntos: ['Se renueva cada semana', 'El orden de los remates es por riesgo jurídico, no por descuento'],
@@ -1189,7 +1059,6 @@ const ONBOARDING_PASOS = [
   },
   {
     etiqueta: 'Portales',
-    icono: 'home',
     titulo: 'El mercado abierto, filtrado con criterio',
     cifra: (s) => (s?.portal_total ? `${s.portal_total.toLocaleString('es-CO')} avisos` : null),
     texto: 'Todo lo que se publica en el portal inmobiliario, con el descuento calculado contra su propia zona. Aquí es donde filtras por ciudad, barrio, precio, área, habitaciones o estrato.',
@@ -1198,7 +1067,6 @@ const ONBOARDING_PASOS = [
   },
   {
     etiqueta: 'Inmuebles de banco',
-    icono: 'bank',
     titulo: 'Inmuebles que los bancos quieren soltar',
     cifra: (s) => (s?.bancos ? `${s.bancos.toLocaleString('es-CO')} activos` : null),
     // Antes seguía «en Colombia el descuento es más moderado…». Se retiró: adelanta
@@ -1244,7 +1112,6 @@ const ONBOARDING_PASOS = [
   },
   {
     etiqueta: 'Tu cuenta',
-    icono: 'user',
     titulo: 'Guarda, compara y vuelve',
     texto: `Explorar es libre y sin cuenta. Con una cuenta gratuita abres ${CUPO_FREE_MENSUAL} fichas completas al mes —dirección, fotos, comparables y análisis— y las que abres quedan abiertas.`,
     puntos: [
@@ -1340,15 +1207,22 @@ function marcarOnboardingVisto() {
   try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch { /* modo privado */ }
 }
 
-// ---------- Filtros ----------
-const mobileQuery = window.matchMedia('(max-width: 760px)');
+/** Lo que cabe en la barra, de lo más usado a lo menos: sin sitio, el filtro está en la ventana. */
+const CABE_EN_LA_BARRA = ['(min-width: 761px)', '(min-width: 921px)', '(min-width: 1081px)'].map((q) => window.matchMedia(q));
+/** Abre o cierra la ventana con todos los filtros. */
 function setFiltersOpen(open) {
-  const controls = document.querySelector('.controls');
-  const toggle = $('filters-toggle');
-  if (!controls || !toggle) return;
-  controls.classList.toggle('is-open', open);
-  toggle.setAttribute('aria-expanded', String(open));
+  const ventana = $('filters-panel');
+  if (ventana.open === open) return;
+  if (open) ventana.showModal();
+  else ventana.close();
+  $('filters-toggle').setAttribute('aria-expanded', String(open));
 }
+$('filters-panel').addEventListener('close', () => $('filters-toggle').setAttribute('aria-expanded', 'false'));
+// Una ventana se cierra con su botón o tocando fuera. Con Escape la cierra el navegador.
+document.addEventListener('click', (e) => {
+  const ventana = e.target.closest?.('dialog');
+  if (ventana && (e.target === ventana || e.target.closest('[data-cerrar-ventana]'))) ventana.close();
+});
 /** Cuántos filtros hay puestos. El orden no cuenta: no quita ninguna ficha. */
 const filtrosPuestos = () => Object.entries(readFilters()).filter(([key, value]) => key !== 'order' && value).length;
 
@@ -1358,26 +1232,24 @@ function updateFilterCount() {
   const active = filtrosPuestos();
   badge.textContent = String(active);
   badge.hidden = active === 0;
+  $('clear').hidden = active === 0;
+  document.querySelectorAll('#filters .f').forEach((f) => {
+    f.classList.toggle('es-puesto', [...f.querySelectorAll('[id^="f-"]')].some((el) => el.value));
+  });
+  ponerPrecioRapido();
 }
-function setResultText(text) {
-  $('count').textContent = text;
-  if ($('mobile-count')) $('mobile-count').textContent = text;
-}
+function setResultText(text) { $('count').textContent = text; }
 
-/**
- * Qué región de la página manda en cada pestaña.
- *
- * La portada y el listado son dos espacios distintos y nunca conviven: dejar el
- * listado debajo obligaría a hacer scroll por una grilla de resultados vieja para
- * llegar al pie de los destacados. El enlace de salto se mueve con ellos, o quien
- * navega con teclado acabaría enfocando la región escondida.
- *
- * El buscador de arriba vive con la portada y solo con ella. En Portal, Bancos o
- * Remates la persona ya está dentro de una fuente y tiene su panel de filtros a la
- * vista: repetir arriba tres de esos mismos filtros no añade nada y quita sitio a
- * las tarjetas, que son el producto. Se apaga por el mismo camino que todo lo
- * demás —esta función— para no tener dos maneras distintas de decidir qué se ve.
- */
+/** Qué dice arriba cada listado. */
+const CABECERAS = {
+  portal: ['Portales', 'Avisos publicados por inmobiliarias y propietarios.'],
+  bancos: ['Inmuebles de banco', 'Los bancos los recibieron de clientes que no pudieron pagar su crédito, y ahora los venden.'],
+  remates: ['Remates judiciales', 'Subastas ante un juez. La postura mínima la fija el juzgado, y participar exige consignar una caución antes de la audiencia.'],
+  todas: ['Resultados en todas las fuentes', 'Portales, inmuebles de banco y remates judiciales en una sola lista.'],
+  guardados: ['Guardados', 'Los inmuebles que guardaste. Los tienes en cualquier dispositivo con tu cuenta.'],
+};
+
+/** Inicio y los listados no conviven: se ve uno o el otro. El buscador grande es solo de Inicio. */
 function aplicarVistaDePestana() {
   const enHome = state.tab === 'home';
   const home = $('home');
@@ -1389,9 +1261,48 @@ function aplicarVistaDePestana() {
   const salto = $('skip-link');
   if (salto) {
     salto.setAttribute('href', enHome ? '#home' : '#results');
-    salto.textContent = enHome ? 'Saltar a los destacados' : 'Saltar a los resultados';
+    salto.textContent = enHome ? 'Saltar al contenido' : 'Saltar a los resultados';
   }
+  const [titulo, linea] = CABECERAS[state.tab] ?? ['', ''];
+  $('listado-titulo').textContent = titulo;
+  $('listado-intro').textContent = linea;
+  $('listado-cab').classList.toggle('es-remates', state.tab === 'remates');
+  ponerVista();
 }
+
+/* ── Fotos o lista ── */
+
+const VISTAS_KEY = 'radar_vista_v1';
+/** Los bancos casi nunca mandan foto, y lo guardado se compara: ahí la lista sirve más. */
+const VISTA_INICIAL = { bancos: 'lista', guardados: 'lista' };
+/** Un remate no se compara con un precio medio: se ordena por lo que falta para la audiencia. */
+function vistaElegida() {
+  if (state.tab === 'remates') return 'dias';
+  const elegida = state.tab === 'guardados' ? null : readStoredJson(VISTAS_KEY, {})[state.tab];
+  return ['fotos', 'lista'].includes(elegida) ? elegida : VISTA_INICIAL[state.tab] ?? 'fotos';
+}
+const CLASES_DE_VISTA = { fotos: 'cards-grid', lista: 'tablero', dias: 'tablero es-dias' };
+/** Cómo se ve una caja de resultados, por su clase: la tarjeta que se refresca sale igual que sus vecinas. */
+const vistaDe = (caja) => (caja.classList.contains('es-dias') ? 'dias' : caja.classList.contains('tablero') ? 'lista' : 'fotos');
+
+function ponerVista() {
+  const vista = vistaElegida();
+  $('grid').className = CLASES_DE_VISTA[vista];
+  const seElige = vista !== 'dias';
+  $('vistas').hidden = !seElige;
+  document.querySelectorAll('[name="vista"]').forEach((radio) => { radio.checked = radio.value === vista; });
+  const boton = $('vista-una');
+  boton.hidden = !seElige;
+  boton.innerHTML = icono(vista === 'fotos' ? 'lista' : 'fotos');
+  boton.setAttribute('aria-label', vista === 'fotos' ? 'Ver en lista' : 'Ver con fotos');
+}
+function cambiarVista(vista) {
+  writeStoredJson(VISTAS_KEY, { ...readStoredJson(VISTAS_KEY, {}), [state.tab]: vista });
+  ponerVista();
+  if (!state.loading) pintarFichas(state.fichas);
+}
+$('vistas').addEventListener('change', (e) => cambiarVista(e.target.value));
+$('vista-una').addEventListener('click', () => cambiarVista(vistaElegida() === 'fotos' ? 'lista' : 'fotos'));
 
 /** Lo que el panel tiene puesto ahora mismo, por control. */
 function valoresDelPanel() {
@@ -1402,28 +1313,33 @@ function valoresDelPanel() {
   return puestos;
 }
 
+/** Vacía los campos. La barra, la ventana y sus botones se quedan. */
+function vaciarFiltros() {
+  ['filtros-barra', 'filtros-orden', 'filtros-campos'].forEach((id) => { $(id).innerHTML = ''; });
+}
+
 /**
- * Pinta el panel de la sección, entero y sin nada elegido.
+ * Pinta los filtros de la sección, enteros y sin nada elegido.
  *
- * Sale al momento: lo que viene de la base llega después (ver `traerListas`). El panel esperaba a
- * esas listas y la búsqueda esperaba al panel. Con la base lenta daba tiempo a cambiar de sección,
- * a limpiar o a buscar otra cosa, y lo elegido, sin un control donde quedarse, se perdía o volvía
- * a aparecer después.
+ * Salen al momento: lo que viene de la base llega después (ver `traerListas`). Si el panel esperara a
+ * esas listas y la búsqueda al panel, con la base lenta lo elegido se perdería sin un control donde quedarse.
  */
 function buildFilters() {
   const { tab } = state;
-  // La portada no filtra nada: es una selección, no una búsqueda.
+  // Inicio y Guardados no filtran nada.
   const conFiltros = tab !== 'guardados' && tab !== 'home';
-  const controls = document.querySelector('.controls');
-  const workspace = $('search-workspace');
-  if (controls) controls.hidden = !conFiltros;
-  if (workspace) workspace.classList.toggle('is-results-only', !conFiltros);
+  document.querySelector('.controls').hidden = !conFiltros;
   // Lo que se estaba escribiendo no se busca aparte: va en la búsqueda que sale ahora.
   window.clearTimeout(buildFilters.inputTimer);
   entradaEnPortales = null;
-  const panel = $('filters');
-  panel.innerHTML = conFiltros ? htmlDeFiltros(tab) : '';
-  panel.querySelectorAll('select, input').forEach((el) => {
+  vaciarFiltros();
+  if (conFiltros) {
+    $('filtros-orden').innerHTML = `<label for="f-order">Orden</label><select id="f-order">`
+      + `${ORDERS[tab].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
+    $('filtros-campos').innerHTML = htmlDeFiltros(tab);
+    repartirFiltros();
+  }
+  document.querySelectorAll('#filters [id^="f-"]').forEach((el) => {
     const seEscribe = el.tagName === 'INPUT';
     el.addEventListener(seEscribe ? 'input' : 'change', () => {
       entradaEnPortales = null;
@@ -1434,72 +1350,91 @@ function buildFilters() {
       buildFilters.inputTimer = window.setTimeout(() => load(1), 320);
     });
   });
-  traerListas(panel, tab);
+  traerListas($('filters'), tab);
   mostrarMisFichas();
   updateFilterCount();
 }
 
+/** Cada filtro, en la barra si cabe y si no en la ventana. Es el mismo control: conserva lo elegido. */
+function repartirFiltros() {
+  const barra = $('filtros-barra');
+  const ventana = $('filtros-campos');
+  [...document.querySelectorAll('#filters .f[data-turno]')]
+    .sort((a, b) => a.dataset.turno - b.dataset.turno)
+    .forEach((f) => (CABE_EN_LA_BARRA[f.dataset.barra]?.matches ? barra : ventana).append(f));
+}
+CABE_EN_LA_BARRA.forEach((q) => q.addEventListener('change', repartirFiltros));
+
+/** Un campo. `barra`: desde qué ancho de `CABE_EN_LA_BARRA` sale en la barra; sin él, siempre en la ventana. */
+const campo = ({ id = '', barra = '', clase = '', oculto = false }, contenido) => (
+  `<div class="f${clase ? ` ${clase}` : ''}"${id && ` id="${id}"`} data-barra="${barra}"${oculto ? ' hidden' : ''}>${contenido}</div>`);
+
 function htmlDeFiltros(tab) {
-  // El orden va PRIMERO, antes que cualquier filtro. Estaba al final de la
-  // columna, debajo de precio, área, habitaciones y estrato, así que había que
-  // bajar hasta el fondo para cambiar lo primero que uno quiere cambiar.
-  const orden = `<div class="f"><label for="f-order">Orden</label><select id="f-order">`
-    + `${ORDERS[tab].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>`;
-  if (tab === 'remates') {
-    return orden
-      + fLista('city', 'Ciudad', 'ciudades', 'Todas')
-      + fLista('type', 'Tipo', 'tipos', 'Todas')
-      // Demandante: dropdown con TODOS los bancos detectados (pedido del cliente).
-      + fLista('bank', 'Demandante (banco)', 'demandantes', 'Todos los demandantes')
-      + fRange('bid', 'Postura (millones)', 'Ej. 80', 'Ej. 300', 'f-dinero');
-  }
-  // Filtro por CATEGORÍA del Índice CRECE, con la tabla maestra de la
-  // especificación y nada más. Convivieron un tiempo con dos atajos heredados
-  // —«cualquier oportunidad», «solo las de mayor señal»— que describían
-  // recortes propios, sin nombre en la tabla: quien elegía «cualquier
-  // oportunidad» no sabía si eso incluía «Abajo del Mercado», y las tres
-  // primeras categorías ya cubren esa intención diciendo exactamente qué
-  // traen. Un desplegable en el que dos opciones se solapan con las otras seis
-  // obliga a adivinar; este habla un solo idioma, el del veredicto.
-  const opcionesTier = TABLA_CRECE.map((t) =>
-    `<option value="${t.tier}">${t.estrellasTexto} ${esc(t.lectura)}</option>`).join('');
-  return orden
-    + fLista('city', 'Ciudad', 'ciudades', 'Todas')
-    + (tab === 'portal' ? fLista('zone', 'Barrio', 'barrios', 'Todos los barrios') : '')
-    + fLista('type', 'Tipo', 'tipos', 'Todas')
-    // En Bancos, la entidad es lo primero que la gente quiere acotar: cada banco
-    // publica su cartera con criterios distintos.
-    + (tab === 'bancos' ? fLista('bank', 'Banco', 'bancos', 'Todos los bancos') : '')
-    + `<div class="f"><label for="f-opp">Valoración de la oportunidad</label><select id="f-opp">`
-    + `<option value="">Todas</option>${opcionesTier}</select></div>`
-    + `<div class="f" id="mis-fichas" hidden><label for="f-desbloqueadas">Mis fichas</label>`
-    + `<select id="f-desbloqueadas"><option value="">Todas</option>`
-    + `<option value="1">Solo las que ya desbloqueé</option></select></div>`
-    // «f-dinero» sube el tamaño del «(millones)». En 10 px y gris claro pasaba
-    // desapercibido, y quien no lo lee escribe 5.000 creyendo que pide 5.000
-    // millones cuando está pidiendo cinco billones. Los ejemplos del placeholder
-    // dicen la escala sin que haya que leer el label.
-    + fRange('price', 'Precio (millones)', 'Ej. 200', 'Ej. 500', 'f-dinero')
-    + fRange('area', 'Área (m²)', 'mín', 'máx')
-    + `<div class="f"><label for="f-bedroomsMin">Habitaciones</label><select id="f-bedroomsMin"><option value="">Todas</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>`
-    + (tab === 'portal' ? fStratum() : '');
+  const remates = tab === 'remates';
+  const deDinero = remates ? ['bid', 'Postura', 'Ej. 80', 'Ej. 300'] : ['price', 'Precio', 'Ej. 200', 'Ej. 500'];
+  const opcionesTier = TABLA_CRECE.map((t) => (
+    `<option value="${t.tier}">${`${estrellasEnTexto(t)} ${esc(t.lectura)}`.trim()}</option>`)).join('');
+  const campos = [
+    fLista('city', 'Ciudad', 'ciudades', 'Todas las ciudades', 0),
+    fLista('type', 'Tipo', 'tipos', 'Todos los tipos', 0),
+    fPrecioRapido(deDinero[1]),
+    // Las categorías de la tabla maestra y nada más: un atajo que se solape con ellas obliga a adivinar.
+    !remates && campo({ barra: 2 }, `<label for="f-opp">Valoración</label><select id="f-opp">`
+      + `<option value="">Cualquier valoración</option>${opcionesTier}</select>`),
+    tab === 'bancos' && fLista('bank', 'Banco', 'bancos', 'Todos los bancos', 2),
+    remates && fLista('bank', 'Demandante (banco)', 'demandantes', 'Todos los demandantes', 2),
+    tab === 'portal' && fLista('zone', 'Barrio', 'barrios', 'Todos los barrios'),
+    fRange(deDinero[0], `${deDinero[1]} (millones)`, deDinero[2], deDinero[3]),
+    !remates && fRange('area', 'Área (m²)', 'Desde', 'Hasta'),
+    !remates && campo({}, `<label for="f-bedroomsMin">Habitaciones</label><select id="f-bedroomsMin"><option value="">Cualquier número</option>`
+      + `<option value="1">1 o más</option><option value="2">2 o más</option><option value="3">3 o más</option><option value="4">4 o más</option></select>`),
+    tab === 'portal' && fStratum(),
+    !remates && campo({ id: 'mis-fichas', oculto: true }, `<label for="f-desbloqueadas">Las que ya abriste</label>`
+      + `<select id="f-desbloqueadas"><option value="">Todas</option><option value="1">Solo las que ya abrí</option></select>`),
+  ].filter(Boolean);
+  return campos.map((html, turno) => html.replace('<div class="f', `<div data-turno="${turno}" class="f`)).join('');
 }
 
-/** Un desplegable cuyas opciones trae `traerListas`. Mientras no las tiene, dice qué falta. */
-function fLista(key, label, lista, todas) {
-  return `<div class="f"><label for="f-${key}">${label}</label>`
-    + `<select id="f-${key}" data-lista="${lista}" data-todas="${todas}"></select></div>`;
+/**
+ * El tope de precio en la barra, con un toque. No es otro filtro: escribe en el de verdad, que está en la
+ * ventana con su desde y su hasta, y enseña lo que ese tenga.
+ */
+const TOPES_MILLONES = [150, 200, 300, 500, 800, 1200];
+const enMillones = (n) => `$${Number(n).toLocaleString('es-CO')} millones`;
+const fPrecioRapido = (que) => campo({ barra: 1, clase: 'f-rapido' }, `<label for="precio-rapido">${que}</label><select id="precio-rapido"></select>`);
+const campoDelTope = () => $('f-priceMax') ?? $('f-bidMax');
+function ponerPrecioRapido() {
+  const sel = $('precio-rapido');
+  const tope = campoDelTope();
+  if (!sel || !tope) return;
+  const hasta = Number(tope.value) > 0 ? Number(tope.value) : 0;
+  const desde = Number($(tope.id.replace('Max', 'Min')).value) || 0;
+  const opciones = [...new Set([...TOPES_MILLONES, hasta])].filter(Boolean).sort((a, b) => a - b);
+  const cualquiera = desde > 0 ? `Desde ${enMillones(desde)}` : tope.id === 'f-bidMax' ? 'Cualquier postura' : 'Cualquier precio';
+  sel.innerHTML = `<option value="">${cualquiera}</option>${opciones.map((n) => `<option value="${n}">Hasta ${enMillones(n)}</option>`).join('')}`;
+  sel.value = hasta ? String(hasta) : '';
+  sel.closest('.f').classList.toggle('es-puesto', hasta > 0 || desde > 0);
 }
-function fRange(key, label, ph1, ph2, clase = '') {
-  return `<div class="f${clase ? ` ${clase}` : ''}"><label>${label}</label><div class="f-range">
-    <input type="number" id="f-${key}Min" min="0" placeholder="${ph1}" aria-label="${esc(label)} mínimo">
-    <input type="number" id="f-${key}Max" min="0" placeholder="${ph2}" aria-label="${esc(label)} máximo"></div></div>`;
+$('filters').addEventListener('change', (e) => {
+  if (e.target.id !== 'precio-rapido') return;
+  ponerFiltros(new Map([[campoDelTope().id, e.target.value]]));
+  load(1);
+});
+
+/** Un desplegable cuyas opciones trae `traerListas`. Mientras no las tiene, dice qué falta. */
+function fLista(key, label, lista, todas, barra) {
+  return campo({ barra }, `<label for="f-${key}">${label}</label><select id="f-${key}" data-lista="${lista}" data-todas="${todas}"></select>`);
+}
+function fRange(key, label, ph1, ph2) {
+  return campo({}, `<label for="f-${key}Min">${label}</label><div class="f-range">
+    <input type="number" inputmode="numeric" id="f-${key}Min" min="0" placeholder="${ph1}" aria-label="${esc(label)}, desde">
+    <input type="number" inputmode="numeric" id="f-${key}Max" min="0" placeholder="${ph2}" aria-label="${esc(label)}, hasta"></div>`);
 }
 function fStratum() {
   const opts = [1, 2, 3, 4, 5, 6].map((v) => `<option value="${v}">${v}</option>`).join('');
-  return `<div class="f"><label>Estrato</label><div class="f-range">
-    <select id="f-stratumMin" aria-label="Estrato mínimo"><option value="">mín</option>${opts}</select>
-    <select id="f-stratumMax" aria-label="Estrato máximo"><option value="">máx</option>${opts}</select></div></div>`;
+  return campo({}, `<label for="f-stratumMin">Estrato</label><div class="f-range">
+    <select id="f-stratumMin" aria-label="Estrato, desde"><option value="">Desde</option>${opts}</select>
+    <select id="f-stratumMax" aria-label="Estrato, hasta"><option value="">Hasta</option>${opts}</select></div>`);
 }
 
 const facetas = (fuente, ciudad = '') => `/api/facets?source=${fuente}${ciudad && `&city=${encodeURIComponent(ciudad)}`}`;
@@ -1663,12 +1598,11 @@ function readFilters() {
     desbloqueadas: g('f-desbloqueadas'),
   };
 }
-$('filters-toggle').addEventListener('click', () => {
-  setFiltersOpen(!document.querySelector('.controls').classList.contains('is-open'));
-});
-$('clear').addEventListener('click', () => {
+$('filters-toggle').addEventListener('click', () => setFiltersOpen(true));
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('[data-quitar-filtros]')) return;
   buildFilters();
-  if (radarPreferences.complete) showToast('Filtros temporales limpios. Tu Radar guardado sigue disponible.');
+  if (radarPreferences.complete) showToast('Quitamos los filtros. Tu Radar guardado sigue ahí.');
   load(1);
 });
 
@@ -1782,7 +1716,6 @@ async function guardarMiRadar() {
   radarSetupState.guardando = false;
   if (guardado) {
     radarSetupState.open = false;
-    localStorage.removeItem(RADAR_SETUP_DISMISSED_KEY);
   }
   renderRadarSetup();
   if (!guardado) return;
@@ -1798,13 +1731,7 @@ async function activarAlerta() {
   refrescarMiRadar();
   if (activada) showToast('Alerta semanal guardada en tu cuenta.');
 }
-function setupProgress(step) {
-  const value = step === 1 ? 50 : step === 2 ? 75 : 90;
-  return `<div class="setup-progress-row">
-    <div class="setup-progress" role="progressbar" aria-label="Progreso de personalización" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span style="width:${value}%"></span></div>
-    <span class="setup-progress-label">Paso ${step} de 3</span>
-  </div>`;
-}
+
 /** Vuelve a pintar Mi Radar, salvo a medio personalizar: se perdería el foco de lo que se está eligiendo. */
 function refrescarMiRadar() {
   if (!radarSetupState.open) renderRadarSetup();
@@ -1812,131 +1739,65 @@ function refrescarMiRadar() {
 function renderRadarSetup() {
   const root = $('radar-setup');
   if (!root) return;
-  // La personalización es de quien tiene cuenta. A un visitante sin registrar no
-  // se le pide que configure nada: sus preferencias no sobrevivirían al
-  // navegador, no sirven para las alertas por correo —no hay a quién
-  // escribirle— y le piden tres decisiones antes de haber visto para qué. La
-  // secuencia correcta es registrarse, elegir plan y entonces afinar el Radar.
+  // Sin cuenta no se ofrece: las preferencias no sobrevivirían al navegador ni habría a quién escribirle.
   if (!auth.token || state.tab !== 'portal') { root.innerHTML = ''; return; }
+  root.innerHTML = radarSetupState.open ? pasoDeMiRadar(radarSetupState.step)
+    : radarPreferences.complete ? resumenDeMiRadar() : invitacionAMiRadar();
+  if (radarSetupState.open) ponerCiudadesDelRadar();
+}
 
-  if (radarSetupState.open) {
-    const step = radarSetupState.step;
-    const apagado = radarSetupState.guardando ? ' disabled' : '';
-    let content = '';
-    if (step === 1) {
-      content = `<div class="setup-step">
-        <span class="setup-kicker">${ic('pin')} Ubicación</span>
-        <h2>¿En qué ciudad quieres comprar?</h2>
-        <p>Empezamos con Bogotá como referencia, pero puedes cambiarla.</p>
-        <div class="setup-field"><label for="setup-city">Ciudad principal</label>
-          <select id="setup-city"></select>
-        </div>
-      </div>`;
-    } else if (step === 2) {
-      content = `<div class="setup-step">
-        <span class="setup-kicker">${ic('chart')} Presupuesto</span>
-        <h2>¿Cuál es tu presupuesto máximo?</h2>
-        <p>Lo usamos como punto de partida. Después podrás ajustar todos los filtros.</p>
-        <div class="setup-choices" role="group" aria-label="Presupuesto máximo">
-          ${RADAR_BUDGETS.map(([value, label]) => `<button class="setup-choice ${value === radarSetupState.draft.budget ? 'is-selected' : ''}" type="button" data-setup-field="budget" data-setup-value="${esc(value)}" aria-pressed="${value === radarSetupState.draft.budget}">${esc(label)}</button>`).join('')}
-        </div>
-      </div>`;
-    } else {
-      content = `<div class="setup-step">
-        <span class="setup-kicker">${ic('home')} Tipo de inmueble</span>
-        <h2>¿Qué quieres encontrar primero?</h2>
-        <p>Esta preferencia ordena tu primera búsqueda, sin ocultarte las demás opciones.</p>
-        <div class="setup-choices" role="group" aria-label="Tipo de inmueble">
-          ${RADAR_TYPES.map(([value, label]) => {
-            const elegidos = tiposDePreferencia(radarSetupState.draft.type);
-            // «Cualquier tipo» es la lista vacía: se marca cuando no hay ninguno.
-            const marcado = value === '' ? elegidos.length === 0 : elegidos.includes(value);
-            return `<button class="setup-choice ${marcado ? 'is-selected' : ''}" type="button" data-setup-multi="type" data-setup-value="${esc(value)}" aria-pressed="${marcado}"${apagado}>${esc(label)}</button>`;
-          }).join('')}
-        </div>
-      </div>`;
-    }
-    const siguiente = radarSetupState.guardando ? 'Guardando…' : step === 3 ? 'Guardar y ver resultados' : 'Siguiente';
-    root.innerHTML = `<div class="radar-setup-card is-flow">
-      ${setupProgress(step)}
-      ${content}
-      <div class="setup-flow-actions">
-        <button class="setup-secondary" type="button" data-setup-close${apagado}>Cancelar</button>
-        <div>
-          ${step > 1 ? `<button class="setup-secondary" type="button" data-setup-back${apagado}>Atrás</button>` : ''}
-          <button class="setup-primary" type="button" data-setup-next${apagado}>${siguiente}</button>
-        </div>
-      </div>
-    </div>`;
-    ponerCiudadesDelRadar();
-    return;
-  }
+const eleccion = (atributo, valor, texto, marcado, apagado = '') => (
+  `<button class="setup-choice" type="button" ${atributo} data-setup-value="${esc(valor)}" aria-pressed="${marcado}"${apagado}>${esc(texto)}</button>`);
 
-  if (radarPreferences.complete) {
-    const savedChip = favSet.size ? `<span class="setup-chip">${favSet.size} guardado${favSet.size === 1 ? '' : 's'}</span>` : '';
-    // Pulsable (B1): el panel decía cuántas simulaciones había y no daba forma de
-    // verlas. Un dato que no lleva a ninguna parte invita a pulsarlo y no hace
-    // nada, que es peor que no mostrarlo.
-    const simulationChip = savedSimulations.size
-      ? `<button type="button" class="setup-chip setup-chip-accion" data-ver-simulaciones>${ic('chart')}${savedSimulations.size} simulación${savedSimulations.size === 1 ? '' : 'es'}</button>`
-      : '';
-    // Si ya no le caben más, «Activar seguimiento» solo podía fallar.
-    const sinSitio = !radarAlert && otrasAlertas >= (auth.account?.entitlements?.maxAlerts ?? Infinity);
-    const alertChip = radarAlert ? `<span class="setup-chip">${radarAlert.active ? 'Alerta activa' : 'Alerta en pausa'}</span>` : '';
-    root.innerHTML = `<div class="radar-setup-card is-complete">
-      <div class="setup-copy">
-        <span class="setup-kicker">${ic('check')} Tu Radar está personalizado · 100%</span>
-        <h2>${esc(etiquetaDeTipos(radarPreferences.type))} en ${esc(nombreCiudad(radarPreferences.city))}</h2>
-        <div class="setup-profile">
-          <span class="setup-chip">${esc(nombreCiudad(radarPreferences.city))}</span>
-          <span class="setup-chip">${esc(radarBudgetLabel(radarPreferences.budget))}</span>
-          <span class="setup-chip">${esc(etiquetaDeTipos(radarPreferences.type))}</span>
-          ${savedChip}
-          ${simulationChip}
-          ${alertChip}
-        </div>
-      </div>
-      <div class="setup-actions">
-        <button class="setup-secondary" type="button" data-setup-start>Editar</button>
-        <button class="setup-primary" type="button" data-setup-apply>Aplicar preferencias</button>
-      </div>
-      <div class="setup-alert-row">
-        <div>
-          <strong>Alerta semanal</strong>
-          <span>${sinSitio
-            ? 'Ya usas en otras búsquedas las alertas de tu plan. Para seguir esta, elimina una.'
-            : !radarAlert
-              ? 'Activa el seguimiento de nuevas coincidencias con estas preferencias.'
-              : radarAlert.active
-                ? 'Guardada en tu cuenta y lista para el proceso de notificación.'
-                : 'En pausa: ahora mismo no envía correos.'}</span>
-        </div>
-        ${radarAlert || sinSitio
-          ? '<a class="setup-alert-action" href="/cuenta">Administrar</a>'
-          : `<button class="setup-alert-action" type="button" data-setup-alert${radarSetupState.activando ? ' disabled' : ''}>${radarSetupState.activando ? 'Activando…' : 'Activar seguimiento'}</button>`}
-      </div>
-    </div>`;
-    return;
-  }
-
-  const dismissed = localStorage.getItem(RADAR_SETUP_DISMISSED_KEY) === '1';
-  root.innerHTML = `<div class="radar-setup-card">
-    <div class="setup-copy">
-      <span class="setup-kicker">${ic('chart')} Tu Radar ya está activo · 25%</span>
-      <h2>${dismissed ? 'Afina tus resultados cuando quieras' : 'Empieza con inmuebles que sí encajan'}</h2>
-      <p>${dismissed ? 'Elige ciudad, presupuesto y tipo de inmueble.' : 'Tres elecciones rápidas reducen el ruido. No necesitas crear una cuenta.'}</p>
-    </div>
+function pasoDeMiRadar(paso) {
+  const { draft, guardando } = radarSetupState;
+  const apagado = guardando ? ' disabled' : '';
+  const elegidos = tiposDePreferencia(draft.type);
+  const [pregunta, cuerpo] = {
+    1: ['¿En qué ciudad quieres comprar?', '<div class="setup-field"><label class="sr-only" for="setup-city">Ciudad</label><select id="setup-city"></select></div>'],
+    2: ['¿Hasta cuánto quieres pagar?', `<div class="setup-choices" role="group" aria-label="Presupuesto máximo">${
+      RADAR_BUDGETS.map(([valor, texto]) => eleccion('data-setup-field="budget"', valor, texto, valor === draft.budget)).join('')}</div>`],
+    3: ['¿Qué tipo de inmueble buscas?', `<p>Puedes elegir varios.</p><div class="setup-choices" role="group" aria-label="Tipo de inmueble">${
+      RADAR_TYPES.map(([valor, texto]) => (
+        // «Cualquier tipo» está puesto cuando no hay ninguno elegido.
+        eleccion('data-setup-multi="type"', valor, texto, valor === '' ? !elegidos.length : elegidos.includes(valor), apagado))).join('')}</div>`],
+  }[paso];
+  return `<p class="setup-paso">Paso ${paso} de 3</p><h3 id="setup-pregunta" tabindex="-1">${pregunta}</h3>${cuerpo}
     <div class="setup-actions">
-      ${/* Las simulaciones también se alcanzan desde aquí. Sin esto, quien guardó
-            números sin personalizar el Radar no tenía NINGUNA forma de volver a
-            ellos: el acceso vivía solo en la tarjeta del panel ya configurado. */ ''}
-      ${savedSimulations.size
-        ? `<button class="setup-secondary" type="button" data-ver-simulaciones>${ic('chart')} Ver mis ${savedSimulations.size} simulación${savedSimulations.size === 1 ? '' : 'es'}</button>`
-        : ''}
-      ${dismissed ? '' : '<button class="setup-secondary" type="button" data-setup-dismiss>Ahora no</button>'}
-      <button class="setup-primary" type="button" data-setup-start>Personalizar en 3 pasos</button>
+      ${paso > 1 ? `<button class="boton boton-linea boton-chico" type="button" data-setup-back${apagado}>Atrás</button>` : ''}
+      <button class="boton boton-chico" type="button" data-setup-next${apagado}>${guardando ? 'Guardando…' : paso === 3 ? 'Guardar y ver resultados' : 'Siguiente'}</button>
+      <button class="enlace es-atras" type="button" data-setup-close${apagado}>Cancelar</button>
+    </div>`;
+}
+
+const botonDeSimulaciones = () => (savedSimulations.size
+  ? `<button class="enlace" type="button" data-ver-simulaciones>Ver ${savedSimulations.size === 1 ? 'tu simulación guardada' : `tus ${savedSimulations.size} simulaciones guardadas`}</button>` : '');
+
+function resumenDeMiRadar() {
+  const { city, budget, type } = radarPreferences;
+  // Una búsqueda guardada desde «Tu cuenta» puede ocupar el sitio de la alerta de este plan.
+  const sinSitio = !radarAlert && otrasAlertas >= (auth.account?.entitlements?.maxAlerts ?? Infinity);
+  const alerta = sinSitio ? 'Ya usas en otras búsquedas las alertas de tu plan. Para seguir esta, elimina una.'
+    : !radarAlert ? 'Recibe un correo a la semana con lo nuevo que encaje.'
+      : radarAlert.active ? 'Activa. Te escribimos una vez a la semana si hay algo nuevo.' : 'En pausa: ahora mismo no envía correos.';
+  const accion = radarAlert || sinSitio
+    ? '<a class="enlace" href="/cuenta">Administrar</a>'
+    : `<button class="boton boton-linea boton-chico" type="button" data-setup-alert${radarSetupState.activando ? ' disabled' : ''}>${radarSetupState.activando ? 'Activando…' : 'Activar alerta'}</button>`;
+  return `<h3>Tu Radar</h3>
+    <p>${esc(etiquetaDeTipos(type))} en ${esc(nombreCiudad(city))}, ${esc(radarBudgetLabel(budget)).toLowerCase()}.</p>
+    <div class="setup-actions">
+      <button class="boton boton-chico" type="button" data-setup-apply>Aplicar mis preferencias</button>
+      <button class="boton boton-linea boton-chico" type="button" data-setup-start>Editar</button>
     </div>
-  </div>`;
+    <div class="setup-alerta"><p><strong>Alerta semanal</strong><span>${alerta}</span></p>${accion}</div>
+    ${botonDeSimulaciones()}`;
+}
+
+function invitacionAMiRadar() {
+  return `<h3>Guarda lo que buscas</h3>
+    <p>Elige ciudad, presupuesto y tipo. La próxima vez que entres, Portales se abre con eso puesto.</p>
+    <div class="setup-actions"><button class="boton boton-linea boton-chico" type="button" data-setup-start>Personalizar en 3 pasos</button></div>
+    ${botonDeSimulaciones()}`;
 }
 /**
  * Municipios que forman un mismo mercado inmobiliario.
@@ -2140,7 +2001,7 @@ function restaurarDesdeUrl() {
   if (explicito) radarPrefsYaAplicadas = true;
   // Lo que hubiera en el panel es de otra búsqueda: «Atrás» se traía a Portales la ciudad
   // elegida después en Bancos.
-  $('filters').innerHTML = '';
+  vaciarFiltros();
   const delEnlace = new Map(window.__radarUrlEstado.CONTROLES
     .filter(([, parametro]) => filtros[parametro] != null)
     .map(([control, parametro]) => [control, filtros[parametro]]));
@@ -2205,8 +2066,10 @@ async function aplicarRadar() {
   ponerRadar();
   setFiltersOpen(false);
   await load(1);
-  $('results').scrollIntoView({ block: 'start', behavior: suave() });
+  alPrincipio();
 }
+/** Cada paso se pinta entero: sin esto, el teclado se quedaría sin sitio. */
+const enfocarEnMiRadar = (selector) => $('radar-setup').querySelector(selector)?.focus();
 $('radar-setup').addEventListener('change', (event) => {
   if (event.target instanceof HTMLSelectElement && event.target.id === 'setup-city') {
     radarSetupState.draft.city = event.target.value;
@@ -2231,12 +2094,14 @@ $('radar-setup').addEventListener('click', async (event) => {
         : [...actuales, valor];
     }
     renderRadarSetup();
+    enfocarEnMiRadar(`[data-setup-multi][data-setup-value="${valor}"]`);
     return;
   }
   const choice = event.target.closest('[data-setup-field]');
   if (choice) {
     radarSetupState.draft[choice.dataset.setupField] = choice.dataset.setupValue;
     renderRadarSetup();
+    enfocarEnMiRadar(`[data-setup-field][data-setup-value="${choice.dataset.setupValue}"]`);
     return;
   }
   if (event.target.closest('[data-setup-start]')) {
@@ -2251,19 +2116,16 @@ $('radar-setup').addEventListener('click', async (event) => {
     $('setup-city')?.focus();
     return;
   }
-  if (event.target.closest('[data-setup-dismiss]')) {
-    localStorage.setItem(RADAR_SETUP_DISMISSED_KEY, '1');
-    renderRadarSetup();
-    return;
-  }
   if (event.target.closest('[data-setup-close]')) {
     radarSetupState.open = false;
     renderRadarSetup();
+    enfocarEnMiRadar('[data-setup-start]');
     return;
   }
   if (event.target.closest('[data-setup-back]')) {
     radarSetupState.step = Math.max(1, radarSetupState.step - 1);
     renderRadarSetup();
+    enfocarEnMiRadar('#setup-pregunta');
     return;
   }
   if (event.target.closest('[data-setup-apply]')) {
@@ -2279,225 +2141,108 @@ $('radar-setup').addEventListener('click', async (event) => {
     if (radarSetupState.step < 3) {
       radarSetupState.step += 1;
       renderRadarSetup();
+      enfocarEnMiRadar('#setup-pregunta');
       return;
     }
     await guardarMiRadar();
   }
 });
 
-// ---------- Carga (paginación numerada) ----------
-function renderLoadingSkeletons(count = 9) {
+const FILAS_MIENTRAS_CARGA = 8;
+function renderLoadingSkeletons(count = FILAS_MIENTRAS_CARGA) {
   const grid = $('grid');
+  const vista = vistaDe(grid);
   grid.setAttribute('aria-busy', 'true');
-  grid.innerHTML = Array.from({ length: count }, (_, index) => `
-    <article class="card skeleton-card" aria-hidden="true" style="--skeleton-delay:${index * 55}ms">
-      <div class="card-img-wrap skeleton-media"></div>
-      <div class="card-body skeleton-body">
-        <div class="skeleton-line skeleton-price"></div>
-        <div class="skeleton-line skeleton-title"></div>
-        <div class="skeleton-line skeleton-location"></div>
-        <div class="card-meta skeleton-meta">
-          <span class="skeleton-pill"></span>
-          <span class="skeleton-pill short"></span>
-          <span class="skeleton-pill tiny"></span>
-        </div>
-        <div class="skeleton-line skeleton-freshness"></div>
-      </div>
-    </article>`).join('');
-  $('loading').innerHTML = '<span class="sr-only">Cargando resultados…</span>';
-  $('loading').style.display = 'block';
+  grid.innerHTML = RadarTarjetas.tablero(vista) + RadarTarjetas.siluetas(count, vista);
+  $('loading').textContent = 'Cargando resultados…';
 }
 
 function clearLoadingSkeletons() {
   $('grid').removeAttribute('aria-busy');
-  $('loading').style.display = 'none';
-  $('loading').innerHTML = '<span class="sr-only">Cargando resultados…</span>';
+  $('loading').textContent = '';
 }
 
-// ---------- Portada (Home con destacados) ----------
-/**
- * Esqueletos de la portada.
- *
- * Reusan `.skeleton-card` del listado a propósito: la portada pinta las mismas
- * tarjetas, así que su carga tiene que sentirse igual. Se dibujan dos bloques
- * porque es lo que cabe sin scroll: fingir los cuatro solo alargaría la página
- * para luego encogerla.
- */
-function homeSkeleton() {
-  const tarjetas = (n) => Array.from({ length: n }, (_, i) => `
-    <article class="card skeleton-card" aria-hidden="true" style="--skeleton-delay:${i * 55}ms">
-      <div class="card-img-wrap skeleton-media"></div>
-      <div class="card-body skeleton-body">
-        <div class="skeleton-line skeleton-price"></div>
-        <div class="skeleton-line skeleton-title"></div>
-        <div class="skeleton-line skeleton-location"></div>
-        <div class="skeleton-line skeleton-freshness"></div>
-      </div>
-    </article>`).join('');
-  const bloque = () => `<section class="home-bloque">
-      <div class="home-bloque-cab">
-        <div class="home-bloque-txt">
-          <div class="skeleton-line skeleton-title"></div>
-          <div class="skeleton-line skeleton-location"></div>
-        </div>
-      </div>
-      <div class="cards-grid">${tarjetas(3)}</div>
-    </section>`;
-  return `<div class="home-inner">${bloque()}${bloque()}</div>`;
-}
+/** El enlace de una ficha: la dirección de verdad, para abrirla en otra pestaña o copiarla. */
+const enlaceDeFicha = (kind, id) => `/?${window.__radarUrlEstado.conFicha('', { kind, id })}`;
+const enlaceDeSeccion = (tab) => `/?${busquedaComoQuery(tab, 1, {})}`;
 
+/** Lo que va en cada bloque de Inicio, además de sus fichas. `caben`: dos filas justas de tarjetas. */
+const BLOQUES_DE_INICIO = {
+  portal: { vista: 'fotos', enlace: 'Ver todos en Portales', caben: 8 },
+  bancos: { vista: 'lista', enlace: 'Ver todos los de banco' },
+  remates: { vista: 'dias', enlace: 'Ver todos los remates' },
+};
 
-/**
- * Pinta un grupo de la portada recortado, con su botón para ver el resto.
- *
- * Expandir NO vuelve a la red: las fichas completas ya viajaron en la respuesta de
- * `/api/home` —y ya pasaron por el muro de pago allí—, así que el clic se siente
- * instantáneo y no existe una segunda ruta que pudiera olvidarse de aplicar el
- * plan del usuario. Lo que decide cuántas se ven de entrada es `grupo.preview`,
- * que manda el servidor: es una decisión de producto, no de maquetación.
- */
-/**
- * Una fila del top.
- *
- * La portada dejó de usar tarjetas con foto y pasó a lista por decisión del
- * cliente: quería que se leyera como un ranking. Y funciona mejor de lo que
- * parece — en una tarjeta la foto ocupa dos tercios del alto y empuja fuera de la
- * pantalla justo lo que sostiene la recomendación: el descuento, la categoría y
- * los comparables que la respaldan. En lista caben diez en el mismo espacio en
- * que antes cabían tres, y las diez se comparan de un vistazo porque las cifras
- * quedan alineadas en columna.
- *
- * Los remates enseñan su propia métrica: postura mínima contra avalúo y fecha de
- * audiencia. Un remate y un aviso de portal no se miden con la misma vara y la
- * fila lo dice, en vez de dejar que el usuario lo suponga.
- */
-/**
- * Pinta un tramo del top con las MISMAS tarjetas del listado.
- *
- * La portada estuvo un tiempo en filas de texto, y el cliente pidió volver a las
- * tarjetas con foto. Tiene sentido para lo que es esta pantalla: un top es una
- * recomendación, y en inmuebles la foto es lo primero que decide si algo merece
- * un clic. Una fila de texto obliga a abrir la ficha para saber si te interesa.
- *
- * Se reutiliza `renderCards` en vez de escribir otra tarjeta: así la portada
- * hereda sin trabajo lo que ya tienen los listados —el badge de descuento con su
- * color, el velo de la ficha bloqueada, el corazón, la imagen de marca de los
- * bancos que publican en PDF— y no hay dos sitios donde arreglar lo mismo.
- */
-function pintarTop(grid, fichas, desde, hasta) {
-  const tanda = fichas.slice(desde, hasta);
-  if (!tanda.length) return;
-  // `true` = la ficha se PIDE a `/api/property` al abrirla, que es la única ruta
-  // que aplica el plan del usuario y gasta el cupo del mes.
-  renderCards(tanda, grid, true);
-}
-
-function montarGrupoHome(grid, pie, grupo) {
-  const fichas = grupo.fichas || [];
-  const preview = Math.min(Number(grupo.preview) || fichas.length, fichas.length);
-  const pintar = (desde, hasta) => pintarTop(grid, fichas, desde, hasta);
-
-  pintar(0, preview);
-  const restantes = fichas.length - preview;
-  if (!pie || restantes <= 0) return;
-
+/** Pinta las primeras y deja un botón para las demás. Volver a plegar quita justo las que añadió. */
+function montarGrupoHome(caja, pie, fichas, primeras) {
+  const restantes = fichas.length - primeras;
+  renderCards(fichas.slice(0, primeras), caja);
+  if (restantes <= 0) return;
   const boton = document.createElement('button');
+  const rotular = (abierto) => {
+    boton.setAttribute('aria-expanded', String(abierto));
+    boton.textContent = abierto ? `Ver solo las primeras ${primeras}` : `Ver las ${restantes} restantes`;
+  };
   boton.type = 'button';
-  boton.className = 'home-mas-btn';
-  boton.setAttribute('aria-expanded', 'false');
-  const plegado = `Ver las ${restantes} restantes`;
-  boton.textContent = plegado;
-  let expandido = false;
-
+  boton.className = 'home-mas-btn boton boton-linea';
   boton.addEventListener('click', () => {
-    if (!expandido) {
-      pintar(preview, fichas.length);
-      expandido = true;
-      boton.setAttribute('aria-expanded', 'true');
-      boton.textContent = `Ver solo las primeras ${preview}`;
-      return;
-    }
-    // Al plegar se quitan SOLO las añadidas. Las primeras no se vuelven a pintar:
-    // recrearlas cambiaría el scroll bajo el dedo y perdería los favoritos ya
-    // marcados en pantalla.
-    [...grid.querySelectorAll('article.card')].slice(preview).forEach((t) => t.remove());
-    expandido = false;
-    boton.setAttribute('aria-expanded', 'false');
-    boton.textContent = plegado;
-    // El foco estaba en el botón, pero puede haber quedado en una tarjeta que
-    // acaba de desaparecer; devolverlo aquí evita que se caiga al <body>.
-    boton.focus();
+    const abierto = boton.getAttribute('aria-expanded') === 'true';
+    if (abierto) [...caja.querySelectorAll('article.card')].slice(primeras).forEach((t) => t.remove());
+    else renderCards(fichas.slice(primeras), caja);
+    rotular(!abierto);
   });
-  pie.appendChild(boton);
+  rotular(false);
+  pie.append(boton);
 }
 
-function renderHome(payload) {
+function bloqueDeInicio(bloque) {
+  const { vista, enlace } = BLOQUES_DE_INICIO[bloque.id] ?? BLOQUES_DE_INICIO.portal;
+  const id = `home-bloque-${esc(bloque.id)}`;
+  return `<section class="home-bloque ancho" aria-labelledby="${id}">
+    <header class="bloque-cab"><h2 id="${id}">${esc(bloque.titulo)}</h2><p class="home-criterio">${esc(bloque.criterio)}</p>
+      <a class="enlace" href="${enlaceDeSeccion(bloque.id)}" data-ir-a="${esc(bloque.id)}">${enlace}</a></header>
+    <div class="${CLASES_DE_VISTA[vista]}${vista === 'fotos' ? ' carril' : ''}" data-home-grid="${esc(bloque.id)}">${RadarTarjetas.tablero(vista)}</div>
+    <div class="home-mas" data-home-mas="${esc(bloque.id)}"></div>
+    ${bloque.id === 'remates' ? RadarPiezas.NOTA_DE_REMATES : ''}</section>`;
+}
+
+/** Las fotos que se pueden enseñar de una ficha, ya comprobadas. */
+const fotosDe = (p) => imgList(p).filter((u) => !ES_ILUSTRACION.test(u) && !ES_HOJA.test(u)).map(safeMediaUrl);
+
+function renderHome({ bloques = [], semanal, plan, bloqueo, cupo }) {
   const raiz = $('home');
-  const bloques = Array.isArray(payload.bloques) ? payload.bloques : [];
   raiz.removeAttribute('aria-busy');
-  if (!bloques.length) {
-    raiz.innerHTML = `<div class="home-inner"><div class="empty">${emptyState('magnifier', 'Todavía no hay destacados', 'El motor aún no ha marcado oportunidades suficientes para armar la portada. Explora Portales mientras tanto.')}</div></div>`;
-    setResultText('Sin destacados');
-    return;
-  }
+  const apertura = semanal ? RadarPiezas.semana(semanal, {
+    href: enlaceDeFicha('portal', semanal.ficha.id), fotos: fotosDe(semanal.ficha), modulos: modulosDe(semanal.ficha.type),
+  }) : '';
+  const [primero = '', ...resto] = bloques.map(bloqueDeInicio);
+  const vacio = bloques.length ? '' : `<div class="ancho"><div class="empty">${emptyState('Todavía no hay destacados', 'Esta semana no hay suficientes para armar la portada. Busca en Portales mientras tanto.')}</div></div>`;
+  raiz.innerHTML = apertura + vacio + primero + RadarMueve.html() + resto.join('');
 
-  // Fuera el «Semana 31 · 120 oportunidades seleccionadas». El número de semana es
-  // un detalle de cómo rota el pool por dentro, no algo que le diga nada a quien
-  // llega: nadie sabe en qué semana del año está ni por qué debería importarle.
-  // `payload.semana` sigue llegando y el servidor la sigue usando para la rotación.
-  const cabecera = `<div class="home-intro">
-    <h2>Destacados de hoy</h2>
-    <p>Cada bloque explica el motivo de su selección.</p>
-  </div>
-  <div id="home-aviso"></div>`;
-
-  const cuerpo = bloques.map((bloque, i) => {
-    const idTitulo = `home-bloque-${esc(bloque.id)}`;
-    const grupos = (bloque.grupos || []).map((grupo, j) => {
-      const titulo = grupo.etiqueta
-        ? `<h4 class="home-grupo-tit">${esc(nombreCiudad(grupo.etiqueta))}${grupo.detalle ? `<span>${esc(grupo.detalle)}</span>` : ''}</h4>`
-        : '';
-      return `<div class="home-grupo">${titulo}<div class="cards-grid" data-home-grid="${i}-${j}"></div>`
-        + `<div class="home-mas" data-home-mas="${i}-${j}"></div></div>`;
-    }).join('');
-    return `<section class="home-bloque" aria-labelledby="${idTitulo}">
-      <div class="home-bloque-cab">
-        <span class="home-bloque-ic">${ic(bloque.icono || 'spark')}</span>
-        <div class="home-bloque-txt">
-          <h3 id="${idTitulo}">${esc(bloque.titulo)}</h3>
-          <p class="home-criterio">${esc(bloque.criterio)}</p>
-        </div>
-      </div>
-      ${grupos}
-    </section>`;
-  }).join('');
-
-  raiz.innerHTML = `<div class="home-inner">${cabecera}${cuerpo}</div>`;
-
-  // Las tarjetas se insertan después del innerHTML para poder engancharles sus
-  // escuchadores: nada de `onclick` en la plantilla (CSP estricta).
-  bloques.forEach((bloque, i) => {
-    (bloque.grupos || []).forEach((grupo, j) => {
-      const grid = raiz.querySelector(`[data-home-grid="${i}-${j}"]`);
-      if (!grid) return;
-      montarGrupoHome(grid, raiz.querySelector(`[data-home-mas="${i}-${j}"]`), grupo);
-    });
+  if (semanal) RadarReglaViva.montar($('semana-regla'), RadarPiezas.datosDeLaRegla(semanal), { animar: true });
+  RadarMueve.montar(raiz.querySelector('.mueve'));
+  // La invitación ocupa la última casilla de la primera tanda, no una de más.
+  const conAviso = plan === 'anonimo' && bloqueo?.bloqueadas > 0;
+  bloques.forEach((bloque) => {
+    const caja = raiz.querySelector(`[data-home-grid="${bloque.id}"]`);
+    const fichas = bloque.grupos.flatMap((grupo) => grupo.fichas);
+    const caben = Math.min(bloque.grupos.reduce((n, grupo) => n + grupo.preview, 0), BLOQUES_DE_INICIO[bloque.id]?.caben ?? Infinity);
+    const primeras = caben - (conAviso && bloque.id === 'portal' ? 1 : 0);
+    montarGrupoHome(caja, raiz.querySelector(`[data-home-mas="${bloque.id}"]`), fichas, Math.min(Math.max(1, primeras), fichas.length));
   });
-
-  renderAvisoBloqueo(payload.plan, payload.bloqueo, payload.cupo, $('home-aviso'));
-  setResultText(`${payload.total} destacado${payload.total === 1 ? '' : 's'}`);
+  const casilla = document.createElement('div');
+  casilla.id = 'home-aviso';
+  raiz.querySelector('[data-home-grid="portal"]')?.append(casilla);
+  renderAvisoBloqueo(plan, bloqueo, cupo, casilla);
 }
 
 async function loadHome() {
   const raiz = $('home');
   const loadSeq = ++state.loadSeq;
   state.loading = true;
-  setResultText('Preparando la portada…');
   raiz.setAttribute('aria-busy', 'true');
-  raiz.innerHTML = homeSkeleton();
+  raiz.innerHTML = RadarPiezas.siluetaDeInicio();
   try {
-    // Misma regla que en los listados: la cabecera NO es opcional. Sin ella el
-    // servidor da por anónimo a quien ya pagó y le devuelve todo bloqueado.
     const res = await pedirJSON('/api/home');
     if (loadSeq !== state.loadSeq) return;
     renderHome(res);
@@ -2505,8 +2250,7 @@ async function loadHome() {
     if (loadSeq !== state.loadSeq) return;
     console.error('home:', e);
     raiz.removeAttribute('aria-busy');
-    raiz.innerHTML = `<div class="home-inner"><div class="empty">${emptyState('alert-triangle', 'No se pudo cargar la portada', 'Puede ser tu conexión o el servidor.', 'warning', botonReintentar())}</div></div>`;
-    setResultText('No disponible');
+    raiz.innerHTML = `<div class="ancho"><div class="empty">${emptyState('No se pudo cargar la portada', 'Puede ser tu conexión o el servidor.', botonReintentar())}</div></div>`;
   } finally {
     state.loading = false;
   }
@@ -2532,9 +2276,8 @@ async function load(page) {
   state.loading = true;
   state.page = page;
   setResultText('Buscando…');
+  limpiarAlrededor();
   renderLoadingSkeletons();
-  $('empty').style.display = 'none';
-  $('pager').innerHTML = '';
 
   const f = readFilters();
   const qs = new URLSearchParams();
@@ -2560,8 +2303,9 @@ async function load(page) {
     // es peor que decirle que falló.
     state.total = null;
     state.mostrados = 0;
-    $('empty').style.display = 'block';
-    $('empty').innerHTML = emptyState('alert-triangle', 'No se pudo cargar', 'Puede ser tu conexión o el servidor. Los filtros que pusiste siguen puestos.', 'warning', botonReintentar());
+    state.fichas = [];
+    $('empty').hidden = false;
+    $('empty').innerHTML = emptyState('No se pudo cargar', 'Puede ser tu conexión o el servidor. Los filtros que pusiste siguen puestos.', botonReintentar());
     setResultText('No disponible');
     return false;
   }
@@ -2569,36 +2313,39 @@ async function load(page) {
   if (loadSeq !== state.loadSeq) return false;
   planDelServidor = res.plan ?? planDelServidor;
   mostrarMisFichas();
-  $('grid').innerHTML = '';
-  // `true` = la ficha se PIDE a `/api/property` al abrirla, en vez de dibujarse
-  // con la fila que el listado ya tiene en el navegador. Es obligatorio: esa ruta
-  // es la única que aplica el plan del usuario y la única que gasta el cupo del
-  // mes. Sin esto la tarjeta prometía "ábrela con tu cupo", el clic no consumía
-  // nada y el modal enseñaba el muro — el plan gratuito era inalcanzable desde
-  // las tres pestañas, y solo funcionaba desde la portada, que sí lo pasaba.
-  renderCards(res.data, $('grid'), true);
-  renderAvisoBloqueo(res.plan, res.bloqueo, res.cupo);
-  // El "≈" cuando el servidor avisa de que el número es una estimación. Sobre
-  // 108.000 filas hay filtros cuyo conteo exacto no cabe en el tiempo de una
-  // consulta; ahí se prefiere una cifra aproximada y honesta a una pantalla de
-  // error, pero no se puede presentar como si fuera exacta.
+  clearLoadingSkeletons();
+  ultimoAviso = { plan: res.plan, bloqueo: res.bloqueo, cupo: res.cupo, caja: $('aviso-bloqueo') };
+  pintarFichas(res.data);
   const cifra = (res.totalAproximado ? '≈ ' : '') + res.total.toLocaleString('es-CO');
-  // «20 de 1.786», no «1.786». Enseñar solo el total al lado de veinte tarjetas
-  // deja al usuario sin saber si eso es todo lo que hay o el principio de algo, y
-  // el cliente quiere que se vea que hay más y que la vía es acotar. Se cuentan
-  // las fichas realmente pintadas —los repetidos se colapsan— para que el número
-  // de la izquierda sea el que se puede contar en la pantalla.
+  // Lo que cabe en esta página, dicho junto al total: «24» sola no dice cuántos hay.
   const mostrados = res.data.length;
   state.total = res.total;
   state.mostrados = mostrados;
-  setResultText(res.total === 0
-    ? 'Sin resultados'
-    : `${mostrados.toLocaleString('es-CO')} de ${cifra} resultado${res.total === 1 ? '' : 's'}`);
-  clearLoadingSkeletons();
+  const orden = ORDERS[state.tab].find(([valor]) => valor === f.order)?.[2];
+  setResultText(res.total === 0 ? 'Sin resultados'
+    : res.total === 1 ? '1 inmueble'
+      : filtrosPuestos() > 0 ? `${mostrados.toLocaleString('es-CO')} de ${cifra} inmuebles`
+        : `${cifra} inmuebles${orden ? `, ${orden}` : ''}`);
+  $('ver-resultados').textContent = res.total === 0 ? 'Cerrar' : `Ver ${cifra} ${res.total === 1 ? 'inmueble' : 'inmuebles'}`;
   pintarVacio(res.total === 0);
   renderPager(res.total, res.page, res.pages, res);
   state.loading = false;
   return true;
+}
+
+/** Quita lo que rodea a la lista de antes: el aviso, el paginador y lo que va debajo. */
+function limpiarAlrededor() {
+  $('empty').hidden = true;
+  ['aviso-bloqueo', 'pager', 'listado-pie'].forEach((id) => { $(id).innerHTML = ''; });
+}
+
+/** Pone una tanda en la rejilla, con la vista elegida y el aviso de la cuenta donde le toca. */
+function pintarFichas(fichas) {
+  const grid = $('grid');
+  state.fichas = fichas;
+  grid.innerHTML = fichas.length ? RadarTarjetas.tablero(vistaDe(grid)) : '';
+  renderCards(fichas);
+  if (ultimoAviso) renderAvisoBloqueo(ultimoAviso.plan, ultimoAviso.bloqueo, ultimoAviso.cupo);
 }
 
 /**
@@ -2613,7 +2360,6 @@ async function load(page) {
 function avisoDeListaVacia({ seccion, alReves, conFiltros, remates }) {
   if (alReves.length) {
     return {
-      icono: 'magnifier',
       titulo: 'El filtro está al revés',
       detalle: `En ${alReves.join(' y ')}, el mínimo es mayor que el máximo, así que ningún inmueble puede cumplirlo. Intercámbialos y vuelve a buscar.`,
       accion: '',
@@ -2623,28 +2369,57 @@ function avisoDeListaVacia({ seccion, alReves, conFiltros, remates }) {
   // filtros no arregla nada, así que se dice lo que pasa y se ofrece otra lista.
   if (seccion === 'remates' && (!conFiltros || remates === 0)) {
     return {
-      icono: 'scale',
       titulo: 'Ahora no hay remates con audiencia próxima',
       detalle: 'Cuando entre uno, aquí verás la fecha, la postura mínima y el avalúo.',
-      accion: '<button class="empty-retry" type="button" data-ir-a="bancos">Ver inmuebles de banco</button>',
+      accion: '<button class="boton" type="button" data-ir-a="bancos">Ver inmuebles de banco</button>',
     };
   }
-  return { icono: 'magnifier', titulo: 'Sin resultados', detalle: 'Ajusta los filtros para ver más.', accion: '' };
+  return {
+    titulo: conFiltros ? 'Ningún inmueble cumple todo eso' : 'Sin resultados',
+    detalle: conFiltros ? 'Prueba con otra ciudad o un precio más alto. Los filtros que pusiste siguen puestos.' : 'Ahora mismo no hay inmuebles en esta sección.',
+    accion: '',
+  };
 }
 
-/** La caja se rehace entera: tras un fallo de carga se quedaba el icono de aviso y su botón. */
+/** Lo que se dice cuando no hay nada, y lo que va debajo de la lista en Remates. */
 function pintarVacio(vacio) {
   const caja = $('empty');
   if (!caja) return;
-  caja.style.display = vacio ? 'block' : 'none';
-  if (!vacio) return;
+  caja.hidden = !vacio;
+  const enRemates = state.tab === 'remates';
+  if (!vacio) { if (enRemates) $('listado-pie').innerHTML = RadarPiezas.NOTA_DE_REMATES; return; }
   const aviso = avisoDeListaVacia({
     seccion: state.tab,
     alReves: rangosAlReves(),
     conFiltros: filtrosPuestos() > 0,
     remates: STATS?.remates,
   });
-  caja.innerHTML = emptyState(aviso.icono, aviso.titulo, aviso.detalle, '', aviso.accion);
+  caja.innerHTML = emptyState(aviso.titulo, aviso.detalle, aviso.accion);
+  const sinRemates = enRemates && aviso.accion !== '';
+  // Sin un solo remate en el país, filtrar no lleva a ninguna parte.
+  document.querySelector('.controls').hidden = sinRemates;
+  if (sinRemates) void mientrasTanto();
+}
+
+const CUANTOS_MIENTRAS_TANTO = 4;
+/** Sin remates: cómo se lee uno, y los inmuebles de banco con más descuento de la semana. */
+async function mientrasTanto() {
+  const pie = $('listado-pie');
+  const { loadSeq } = state;
+  pie.innerHTML = RadarPiezas.comoSeLeeUnRemate();
+  let bancos;
+  try {
+    bancos = (await pedirJSON('/api/home')).bloques?.find((bloque) => bloque.id === 'bancos');
+  } catch (e) {
+    console.warn('mientras tanto:', e);
+  }
+  const fichas = bancos?.grupos.flatMap((grupo) => grupo.fichas).slice(0, CUANTOS_MIENTRAS_TANTO) ?? [];
+  if (!fichas.length || loadSeq !== state.loadSeq) return;
+  pie.insertAdjacentHTML('beforeend', `<section class="home-bloque" aria-labelledby="mientras-titulo">
+    <header class="bloque-cab"><h2 id="mientras-titulo">Mientras tanto, de los bancos</h2><p>Los que más descuento tienen esta semana frente a su sector.</p>
+      <a class="enlace" href="${enlaceDeSeccion('bancos')}" data-ir-a="bancos">Ver todos los de banco</a></header>
+    <div class="cards-grid carril"></div></section>`);
+  renderCards(fichas, pie.querySelector('.cards-grid'));
 }
 
 /** Qué rangos tienen el mínimo por encima del máximo, con el nombre que el usuario ve. */
@@ -2664,100 +2439,71 @@ function rangosAlReves() {
     .map(([nombre]) => nombre);
 }
 
+/** En qué casilla de la rejilla va la invitación: el final de la segunda fila en un computador. */
+const CASILLA_DE_LA_INVITACION = 7;
+/** Y detrás de qué fila de una lista: encima de todas empujaría lo que la persona vino a ver. */
+const FILAS_ANTES_DE_LA_INVITACION = 4;
+
 /**
- * Franja que dice qué deja fuera el plan actual.
+ * Lo que le falta a esta cuenta para abrir lo que ve.
  *
- * Habla con los números de ESTA búsqueda —cuántas fichas quedan cerradas y con
- * qué descuento— para que quien lo lea pueda comprobarlo mirando la pantalla. El
- * muro cubre justo las categorías de mayor señal, así que la comparación no es un
- * eslogan: en Bancos lo bloqueado promedia ~52% de descuento mientras lo visible
- * está por encima del precio de mercado.
- *
- * No se pinta nada para un suscriptor ni cuando no hay nada bloqueado: un aviso
- * que sale siempre deja de leerse.
+ * Sin cuenta, una casilla o una fila más entre las fichas: se ve junto a lo que promete y no empuja nada.
+ * Con cuenta gratis, una tira encima. En Inicio solo se avisa cuando se acabó el mes: lo que queda ya lo
+ * dice la cabecera.
  */
 function renderAvisoBloqueo(plan, bloqueo, cupo, caja = $('aviso-bloqueo')) {
   if (!caja) return;
-  // Se recuerda para poder repintarlo tras gastar una ficha, sin volver a pedir
-  // el listado entero solo para actualizar un número.
   ultimoAviso = { plan, bloqueo, cupo, caja };
-  if (plan === 'suscrito' || !bloqueo || !bloqueo.bloqueadas) { caja.innerHTML = ''; return; }
+  caja.innerHTML = '';
+  document.querySelector('#grid > .aviso-bloqueo')?.remove();
+  if (plan === 'suscrito' || !bloqueo?.bloqueadas) return;
+
+  const enInicio = caja.id === 'home-aviso';
+  const sinCupo = Boolean(cupo && !cupo.ilimitado && cupo.restantes === 0);
+  if (plan === 'anonimo') {
+    if (enInicio) { caja.innerHTML = RadarPiezas.invitacion(CUPO_FREE_MENSUAL); return; }
+    const grid = $('grid');
+    const enFotos = vistaDe(grid) === 'fotos';
+    const invitacion = enFotos ? RadarPiezas.invitacion(CUPO_FREE_MENSUAL)
+      : tiraDeAviso(`Descubre ${CUPO_FREE_MENSUAL} oportunidades de inmuebles al mes`,
+        'Con tu cuenta gratis ves la dirección, el contacto y el aviso original.', 'Crear cuenta gratis', '/login');
+    const fichas = grid.querySelectorAll('article.card');
+    if (!fichas.length) return;
+    const siguiente = fichas[enFotos ? CASILLA_DE_LA_INVITACION : FILAS_ANTES_DE_LA_INVITACION];
+    if (siguiente) siguiente.insertAdjacentHTML('beforebegin', invitacion);
+    else grid.insertAdjacentHTML('beforeend', invitacion);
+    return;
+  }
+  if (enInicio && !sinCupo) return;
 
   const n = bloqueo.bloqueadas;
-  // «fichas de inmuebles» y no «fichas» a secas: el cliente preguntó fichas de
-  // qué, y tenía razón —«ficha» es vocabulario nuestro, no suyo—.
   const fichas = n === 1 ? '1 ficha de inmueble' : `${n} fichas de inmuebles`;
-
-  const anonimo = plan === 'anonimo';
-  const sinCupo = !anonimo && cupo && !cupo.ilimitado && cupo.restantes === 0;
-
-  // "que no estás viendo" sería inexacto: las tarjetas sí se ven, bloqueadas. Lo
-  // que no puede hacer es abrirlas, y decirlo así es igual de persuasivo y cierto.
-  // El anónimo NO ve el recuento de esta sección.
-  //
-  // Decía «hay 24 fichas que no puedes abrir» en Portales, «7» en Bancos y «9» en
-  // Remates, y el cliente preguntó qué relación tenían esos tres números entre sí
-  // y con las 20 del cupo. No tienen ninguna: son cuántas hay bloqueadas en la
-  // búsqueda que está mirando, y cambian al mover cualquier filtro. Tres cifras
-  // que se contradicen aparentemente y ninguna es la que importa.
-  //
-  // Lo que sí importa es una sola y es siempre la misma: 20 al mes, en cualquiera
-  // de las tres secciones. Es lo que se le promete y es lo que se le dice.
-  const titulo = anonimo
-    ? `Descubre ${CUPO_FREE_MENSUAL} oportunidades de inmuebles al mes`
-    : sinCupo
-      ? `Se te acabó el cupo del mes con ${fichas} todavía cerradas`
-      : `Te quedan ${cupo?.restantes ?? 0} de ${cupo?.limite ?? CUPO_FREE_MENSUAL} fichas este mes`;
-
-  const cuerpo = anonimo
-    ? 'Crea tu cuenta gratis y ábrelas en cualquier categoría: portales, inmuebles de banco o remates judiciales.'
-    : sinCupo
-      ? 'Son las de mayor descuento de esta búsqueda. Con el plan completo no hay límite.'
-      // El verbo y el pronombre concuerdan con el número. Al pasar «fichas» a
-      // «fichas de inmuebles» quedó «1 ficha de inmuebles ... siguen cerradas»,
-      // que se lee como un error de la herramienta justo donde se le pide
-      // confianza al usuario.
-      : n === 1
-        ? `${fichas} de esta búsqueda sigue cerrada. Úsala en la que más te interese.`
-        : `${fichas} de esta búsqueda siguen cerradas. Úsalas en las que más te interesen.`;
-
-  // Los porcentajes del recuadro —«66% descuento medio», «70% la mayor», «-13%
-  // las que sí puedes abrir»— se retiran por decisión del cliente: «estarían
-  // sujetos a una explicación» que en esa pantalla no existe. Un dato que hay que
-  // explicar antes de que signifique algo no ayuda a quien acaba de llegar; el
-  // descuento concreto de cada inmueble sigue estando en su tarjeta, que es donde
-  // se entiende sin contexto.
-  const cifrasHtml = '';
-
-  const cta = anonimo
-    ? '<a class="aviso-cta" href="/login">Crear cuenta gratis</a>'
-    : '<a class="aviso-cta" href="/planes">Ver el plan completo</a>';
-
-  caja.innerHTML = `<aside class="aviso-bloqueo${sinCupo ? ' is-agotado' : ''}">
-    <div class="aviso-cabecera">
-      <span class="aviso-icono">${ic('lock')}</span>
-      <div class="aviso-texto"><strong>${esc(titulo)}</strong><p>${esc(cuerpo)}</p></div>
-      ${cta}
-    </div>
-    ${cifrasHtml}
-  </aside>`;
+  const titulo = sinCupo ? `Se te acabó el cupo del mes con ${fichas} todavía ${n === 1 ? 'cerrada' : 'cerradas'}`
+    : `Te quedan ${cupo?.restantes ?? 0} de ${cupo?.limite ?? CUPO_FREE_MENSUAL} oportunidades este mes`;
+  const texto = sinCupo ? 'Son las de mayor descuento de esta búsqueda. Con el plan completo no hay límite.'
+    : n === 1 ? `${fichas} de esta búsqueda sigue cerrada. Úsala en la que más te interese.`
+      : `${fichas} de esta búsqueda siguen cerradas. Úsalas en las que más te interesen.`;
+  caja.innerHTML = enInicio ? RadarPiezas.pieza({ titulo: 'Se te acabó el cupo del mes', texto, boton: 'Ver el plan completo', href: '/planes' })
+    : tiraDeAviso(titulo, texto, 'Ver el plan completo', '/planes', sinCupo ? '' : ' es-saldo');
 }
+const tiraDeAviso = (titulo, texto, boton, href, clase = '') => `<aside class="aviso-bloqueo${clase}">
+  <div class="aviso-texto"><strong>${esc(titulo)}</strong><p>${esc(texto)}</p></div>
+  <a class="boton boton-linea boton-chico" href="${href}">${boton}</a></aside>`;
 
 async function loadGuardados() {
   const loadSeq = ++state.loadSeq;
+  const avisar = (...aviso) => { $('empty').hidden = false; $('empty').innerHTML = emptyState(...aviso); };
   setResultText('Buscando…');
-  $('grid').innerHTML = '';
-  $('pager').innerHTML = '';
-  $('empty').style.display = 'none';
-  renderLoadingSkeletons(6);
+  limpiarAlrededor();
+  ultimoAviso = null;
+  $('legend').innerHTML = '';
   if (!auth.token) {
-    $('grid').innerHTML = '';
-    clearLoadingSkeletons();
-    $('empty').style.display = 'block';
-    $('empty').innerHTML = emptyState('heart', 'Entra para ver tus guardados', 'Con tu cuenta los tienes en cualquier dispositivo.', 'saved');
+    pintarFichas([]);
+    avisar('Entra para ver tus guardados', 'Con tu cuenta los tienes en cualquier dispositivo.');
     setResultText('');
     return;
   }
+  renderLoadingSkeletons(6);
   let props = [];
   try {
     const d = await pedirGuardados('/api/favorites?full=1');
@@ -2765,177 +2511,88 @@ async function loadGuardados() {
     props = d.properties || [];
   } catch (e) {
     if (loadSeq !== state.loadSeq) return;
-    $('grid').innerHTML = '';
+    pintarFichas([]);
     clearLoadingSkeletons();
-    $('empty').style.display = 'block';
-    $('empty').innerHTML = emptyState('alert-triangle', 'No se pudo cargar', 'Puede ser tu conexión o el servidor.', 'warning', botonReintentar());
+    avisar('No se pudo cargar', 'Puede ser tu conexión o el servidor.', botonReintentar());
     setResultText('No disponible');
     return;
   }
-  $('grid').innerHTML = '';
-  // Guardados con sesión: también por la API. Una ficha que el usuario ya abrió
-  // con su cupo tiene que seguir abriéndose desde aquí, y una que nunca abrió
-  // tiene que seguir cobrando.
-  renderCards(props, $('grid'), true);
-  setResultText(props.length + ' guardado' + (props.length === 1 ? '' : 's'));
   clearLoadingSkeletons();
-  $('empty').style.display = props.length === 0 ? 'block' : 'none';
+  pintarFichas(props);
+  setResultText(props.length + ' guardado' + (props.length === 1 ? '' : 's'));
   if (props.length >= 2) {
-    $('pager').innerHTML = '<a class="compare-cta" href="/comparador">Comparar hasta 3 guardados</a>';
+    $('legend').innerHTML = '<a class="boton boton-linea boton-chico compare-cta" href="/comparador">Compararlos</a>';
   }
-  if (props.length === 0) $('empty').innerHTML = emptyState('heart', 'Sin guardados aún', 'Toca el corazón en cualquier inmueble para guardarlo aquí.', 'saved');
+  if (props.length === 0) avisar('Sin guardados aún', 'Toca el corazón en cualquier inmueble para guardarlo aquí.');
 }
 
 function renderPager(total, page, pages, meta = {}) {
   const el = $('pager');
-  if (total === 0) { el.innerHTML = ''; return; }
-  const aprox = meta.totalAproximado ? '≈ ' : '';
-  // Cuando quedan resultados más allá de la última página servible se dice, y se
-  // dice qué hacer. Antes el paginador ofrecía 4.503 páginas y las de arriba de
-  // la 40 tardaban 49 segundos y fallaban: los dos botones de "ir al final"
-  // fallaban siempre. Enseñar el tramo que existe y explicar cómo llegar al resto
-  // es más honesto que prometer un botón roto.
+  if (pages <= 1) { el.innerHTML = ''; return; }
+  // Recorrer cientos de páginas cuesta caro en la base y no ayuda a encontrar.
   const aviso = meta.paginasLimitadas
-    ? `<div class="pinfo-nota">Se pueden recorrer las primeras ${pages} páginas. Afina los filtros —ciudad, precio o tipo— para llegar al resto.</div>`
-    : '';
-  let html = `<div class="pinfo">Página ${page} de ${pages} · ${aprox}${total.toLocaleString('es-CO')} resultados</div>${aviso}`;
-  const btn = (p, label, o = {}) => `<button data-page="${p}" class="${o.active ? 'active' : ''}" ${o.disabled ? 'disabled' : ''}>${label || p}</button>`;
-  if (pages > 1) {
-    const set = new Set([1, 2, pages - 1, pages, page - 1, page, page + 1]);
-    const list = [...set].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
-    html += btn(page - 1, '‹', { disabled: page <= 1 });
-    let prev = 0;
-    for (const p of list) { if (p - prev > 1) html += `<span class="ell">…</span>`; html += btn(p, null, { active: p === page }); prev = p; }
-    html += btn(page + 1, '›', { disabled: page >= pages });
-  }
-  el.innerHTML = html;
-  el.querySelectorAll('button[data-page]').forEach((b) => b.addEventListener('click', () => {
-    if (b.disabled || b.classList.contains('active')) return;
-    load(Number(b.dataset.page));
-    window.scrollTo({ top: $('grid').offsetTop - 120, behavior: suave() });
-  }));
+    ? `<p class="pinfo-nota">Se pueden recorrer las primeras ${pages} páginas. Para llegar al resto, filtra por ciudad, precio o tipo.</p>` : '';
+  const boton = (p, dentro, extra = '') => `<button type="button" data-page="${p}"${extra}>${dentro}</button>`;
+  const cerca = [...new Set([1, 2, pages - 1, pages, page - 1, page, page + 1])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+  const numeros = cerca.map((p, i) => (
+    (i && p - cerca[i - 1] > 1 ? '<span class="ell" aria-hidden="true">…</span>' : '')
+    + boton(p, p, p === page ? ' aria-current="page"' : ` aria-label="Página ${p}"`))).join('');
+  el.innerHTML = `<p class="pinfo">Página ${page} de ${pages}</p>${aviso}`
+    + boton(page - 1, '‹', ` aria-label="Página anterior"${page <= 1 ? ' disabled' : ''}`) + numeros
+    + boton(page + 1, '›', ` aria-label="Página siguiente"${page >= pages ? ' disabled' : ''}`);
+}
+$('pager').addEventListener('click', (e) => {
+  const boton = e.target.closest('[data-page]');
+  if (!boton || boton.disabled || boton.hasAttribute('aria-current')) return;
+  void load(Number(boton.dataset.page));
+  $('results').focus({ preventScroll: true });
+  $('results').scrollIntoView({ block: 'start', behavior: suave() });
+});
+
+/** Qué es cada ficha. Las listas mezcladas lo traen puesto; las demás, por su sección. */
+const cardKind = (p) => p._kind ?? { remates: 'remate', bancos: 'banco' }[state.tab] ?? 'portal';
+/** Las ilustraciones que se ponen a los avisos sin foto. En una lista no se enseñan: parecerían el inmueble. */
+const ES_ILUSTRACION = /placeholders\/ai\//;
+
+/** Lo que `tarjetas.js` necesita saber de esta página para pintar una ficha. */
+function opcionesDeTarjeta(p, kind) {
+  return {
+    href: enlaceDeFicha(kind, p.id),
+    foto: fotosDe(p)[0],
+    modulos: modulosDe(p.type ?? p.property_type),
+    corazon: favBtn(kind, p.id),
+    limite: CUPO_FREE_MENSUAL,
+  };
 }
 
-function cardKind(p) {
-  // Guardados, portada y «Todas» mezclan las tres fuentes: cada ficha trae el suyo.
-  if (state.tab === 'guardados' || state.tab === 'home' || state.tab === 'todas') return p._kind;
-  return state.tab === 'remates' ? 'remate' : (state.tab === 'bancos' ? 'banco' : 'portal');
-}
-/**
- * Pinta tarjetas en un contenedor.
- *
- * `porApi` hace que la tarjeta abra la ficha pidiéndola a `/api/property` en vez de
- * dibujar la fila que ya tiene. Lo usa la portada, cuyas fichas llegan recortadas a
- * propósito (sin galería ni descripción, ver COLS_DESTACADOS en queries.ts): abrir
- * desde ahí sin pasar por el servidor mostraría una ficha coja y, peor, no gastaría
- * el cupo del mes, que es justo lo que convierte a un registrado en cliente.
- */
-function renderCards(items, target = $('grid'), porApi = false) {
-  const frag = document.createDocumentFragment();
-  items.forEach((p) => {
+/** Pone fichas al final de una caja, con la forma que pida su clase. */
+function renderCards(items, target = $('grid')) {
+  const vista = vistaDe(target);
+  const { tarjeta, fila, filaDeRemate } = RadarTarjetas;
+  target.insertAdjacentHTML('beforeend', items.map((p) => {
     const kind = cardKind(p);
-    const el = document.createElement('article');
-    // El aura dorada de «Oportunidad Fuerte» rodea la tarjeta entera, así que la
-    // clase va en el <article> y no dentro. Solo esa categoría la lleva: si la
-    // llevaran también las de dos estrellas dejaría de destacar nada.
-    el.className = 'card' + (p.crece_tier === 'oportunidad_fuerte' ? ' es-fuerte' : '');
-    // Para encontrarla después. Antes se buscaba por su corazón, que solo hay con cuenta.
-    el.dataset.ficha = favKey(kind, p.id);
-    const cardLabel = `Ver ${nombreInmueble(p.property_type || p.type, p.city)}`;
-    el.innerHTML = (kind === 'remate' ? remateCard(p, kind) : inmuebleCard(p, kind))
-      + `<button class="card-open" type="button" aria-label="${esc(cardLabel)}"></button>`;
-    const openCard = porApi
-      ? () => window.__openRec(kind, p.id)
-      : () => { if (historial.abrir({ kind, id: p.id })) pintarFicha(kind, p); };
-    el.querySelector('.card-open').addEventListener('click', openCard);
-    frag.appendChild(el);
-  });
-  target.appendChild(frag);
-  paintFavs();
+    const opciones = opcionesDeTarjeta(p, kind);
+    if (vista === 'dias') return filaDeRemate(p, opciones);
+    return vista === 'lista' ? fila(p, kind, opciones) : tarjeta(p, kind, opciones);
+  }).join(''));
 }
+// Una ficha se abre encima de la página. Con otra tecla puesta, el enlace se abre como cualquier enlace.
+document.addEventListener('click', (e) => {
+  const enlace = e.target.closest?.('a[data-kind][data-id]');
+  if (!enlace || conTecla(e)) return;
+  e.preventDefault();
+  window.__openRec(enlace.dataset.kind, enlace.dataset.id);
+});
 
+/** BBVA y Aval no mandan fotos: mandan una hoja con la dirección, el teléfono y la foto dentro. */
+const ES_HOJA = /\/inmuebles-pdf\/(?!placeholders\/)/;
+/** Las imágenes de un inmueble. La hoja del banco va la última: es para leerla, no para reconocerlo. */
 function imgList(p) {
-  const arr = [];
-  if (p.image_url) arr.push(p.image_url);
-  if (Array.isArray(p.features?.images)) p.features.images.forEach((u) => { if (u && !arr.includes(u)) arr.push(u); });
-  return arr;
+  const todas = [...new Set([p._foto_banco, p.image_url, ...(Array.isArray(p.features?.images) ? p.features.images : [])])].filter(Boolean);
+  return [...todas.filter((u) => !ES_HOJA.test(u)), ...todas.filter((u) => ES_HOJA.test(u))];
 }
-
-function inmuebleCard(p, kind) {
-  const f = p.features || {};
-  const mods = modulosDe(p.type);
-  const imgs = imgList(p);
-  kind = kind || (p.source === 'fincaraiz' ? 'portal' : 'banco');
-  const isBank = p.source !== 'fincaraiz';
-  // BBVA y Aval solo traen la página del PDF (no foto real) → en la tarjeta
-  // mostramos el TIPO branded, no el PDF (pedido del cliente). El PDF sigue
-  // accesible dentro del modal.
-  const PDF_BANKS = ['bbva', 'aval'];
-  const showBranded = isBank && (PDF_BANKS.includes(p.source) || !imgs[0]);
-  const cover = showBranded
-    ? bankPlaceholder(p)
-    : imgs[0]
-      ? `<img src="${esc(safeMediaUrl(imgs[0]))}" loading="lazy" alt="${esc(nombreInmueble(p.type, p.city))}" data-card-source="${esc(p.source)}" data-card-type="${esc(p.type || '')}">`
-      : `<div class="card-ph">${srcIcon(p.source)}</div>`;
-  const discount = p.discount_pct != null ? Math.round(p.discount_pct) : null;
-  const comparisonLabel = discount != null
-    ? `${discount}% bajo ofertas similares de la zona`
-    : 'Oportunidad frente a ofertas similares de la zona';
-  // La etiqueta del descuento se pinta también en las fichas BLOQUEADAS.
-  //
-  // No salía porque la redacción devuelve `is_opportunity: false` a quien no la
-  // ha abierto —aunque el descuento sí viaja—, así que la única tarjeta donde el
-  // dato importa de verdad era la única sin él: el porcentaje quedaba dentro del
-  // velo y encima tapado. Ahora la ficha cerrada se ve como cualquier otra, con
-  // su fuente y su descuento arriba, más una invitación a pulsarla.
-  // Un descuento negativo es SOBREPRECIO, y salía en verde. La ficha bloqueada
-  // entraba por la segunda condición sin mirar el signo, así que un inmueble un
-  // 169% por encima de su mercado —los hay: 55.000 filas tienen descuento
-  // negativo— lucía el mismo distintivo verde que una ganga. Un color que miente
-  // sobre si algo es caro o barato es peor que no poner color.
-  const sobreprecio = discount != null && discount < 0;
-  const mostrarOpp = p.is_opportunity || (esBloqueada(p) && discount != null);
-  // El color va por el signo y la magnitud del descuento, que es lo que la gente
-  // cree estar leyendo. `is_high` —la confianza del motor: decil más barato y
-  // comparables homogéneos— no desaparece: se queda en el icono de estrella, que
-  // ya existía pero quedaba tapado por el cambio de fondo.
-  const claseOpp = sobreprecio ? 'caro' : discount != null && discount > 30 ? 'fuerte' : 'media';
-  const opp = mostrarOpp
-    ? `<span class="opp-badge ${claseOpp}${isHighOpp(p) && !sobreprecio ? ' high' : ''}" title="${esc(comparisonLabel)}" aria-label="${esc(comparisonLabel)}">${ic(sobreprecio ? 'alert-triangle' : isHighOpp(p) ? 'star' : 'down')}${discount != null ? (sobreprecio ? `+${Math.abs(discount)}%` : `${discount}%`) : 'Oportunidad'}</span>`
-    : '';
-  const ppm2 = p.price_per_m2 ? '$' + Math.round(p.price_per_m2).toLocaleString('es-CO') + '/m²' : '';
-  return `
-    <div class="card-img-wrap">${cover}<span class="source-badge">${esc(srcLbl(p.source))}</span>${opp}${favBtn(kind, p.id)}${selloSuscripcion(p)}</div>
-    <div class="card-body">
-      ${selloCrece(p)}
-      <div class="card-price">${fmtCOP(p.price)}${ppm2 ? `<span class="card-ppm2">${ppm2}</span>` : ''}</div>
-      <div class="card-titulo">${esc(typeLbl(p.type))}${p.area_m2 ? ' · ' + fmtArea(p.area_m2) : ''}${selloIguales(p)}</div>
-      <div class="card-ubic">${ic('pin')}<span>${zonaSiAporta(p, ' · ')}<strong>${esc(nombreCiudad(p.city))}</strong></span></div>
-      ${/* La tarjeta obedece la misma política por tipo que la ficha. Sin esto, un
-             lote se anunciaba en la rejilla con «3 habitaciones, 2 baños» y al
-             abrirlo los tres desaparecían: la contradicción se ve sin moverse de
-             sitio y hace dudar de todo lo demás.
-
-             `> 0` y no solo truthy: el portal manda `-1` como «sin dato» y así se
-             colaban tarjetas con «Habitaciones: -1».
-
-             La fila SOLO se pinta si lleva algo dentro. Un local no tiene
-             habitaciones ni baños ni parqueadero, y si además no trae estrato se
-             quedaba vacía —pero con su línea divisoria y su hueco—, separando la
-             ubicación de nada. Antes lo tapaba la etiqueta «Verificado hace…»;
-             al retirarla quedó el agujero a la vista, que es como se descubren
-             estas cosas. */ ''}
-      ${(() => {
-        const meta = [
-          mods.habitaciones && Number(f.bedrooms) > 0 ? `<span title="Habitaciones">${ic('bed')}${esc(f.bedrooms)}</span>` : '',
-          mods.banos && Number(f.bathrooms) > 0 ? `<span title="Baños">${ic('bath')}${esc(f.bathrooms)}</span>` : '',
-          mods.parqueaderos && Number(f.garages) > 0 ? `<span title="Parqueaderos">${ic('car')}${esc(f.garages)}</span>` : '',
-          Number(f.stratum) > 0 ? `<span class="e">Estrato ${esc(f.stratum)}</span>` : '',
-        ].filter(Boolean);
-        return meta.length ? `<div class="card-meta">${meta.join('')}</div>` : '';
-      })()}
-    </div>`;
-}
+/** Lo que contesta `/img/banco/…` cuando la hoja no traía foto: una imagen de un punto. */
+const esHuecoDeFoto = (imagen) => imagen.naturalWidth === 1 && imagen.src.includes('/img/banco/');
 
 /**
  * (definido arriba) Las fotos "genéricas" de los remates viven en Supabase Storage pesando ~1,9 MB
@@ -2966,15 +2623,6 @@ function safeExternalUrl(url) {
   }
 }
 
-/**
- * Alerta jurídica de cuota-parte (HU Motor de Remates Judiciales).
- *
- * Cuando el juzgado remata solo un porcentaje del bien, quien puja creyendo que
- * compra el inmueble entero termina de copropietario con un desconocido. Por eso
- * la alerta va en la TARJETA, antes de abrir la ficha: si solo estuviera en el
- * detalle, quien no entra a leerlo no se entera.
- */
-const TEXTO_CUOTA_PARTE = 'El remate tiene una alerta amarilla porque se está rematando un porcentaje del bien, no el dominio o titularidad completa. Leer con detalle el aviso.';
 const tieneCuotaParte = (p) => p && p.cuota_parte != null && Number(p.cuota_parte) !== 100;
 /** ¿El servidor entregó esta ficha recortada por plan? */
 const esBloqueada = (p) => p && p._bloqueada === true;
@@ -2995,57 +2643,6 @@ const esBloqueada = (p) => p && p._bloqueada === true;
  */
 
 /**
- * Sello sobre la foto: la ficha existe y se ve el descuento, falta desbloquearla.
- *
- * El texto depende de qué le falta a ESTE usuario, que es lo que el servidor
- * manda en `_acceso.requiere`. Antes decía "Desbloquear con suscripción" a todo
- * el mundo, incluido a quien solo tenía que registrarse: se le pedía pagar por
- * algo que ya podía obtener gratis.
- */
-/** ¿Esta ficha la abrió el usuario gastando una de sus fichas del mes? */
-const estaDesbloqueada = (p) => p?._acceso?.desbloqueada === true;
-
-function selloSuscripcion(p) {
-  // Ganada con el cupo: se dice. Sin este distintivo, una ficha que costó una de
-  // las veinte del mes se pierde entre las mil que son gratis para cualquiera, y
-  // el usuario no tiene forma de saber en cuáles gastó.
-  if (estaDesbloqueada(p)) {
-    return `<span class="badge-abierta">${ic('check')}Desbloqueada</span>`;
-  }
-  if (!esBloqueada(p)) return '';
-  // Los remates no traen `discount_pct`: el suyo sale de la postura contra el
-  // avalúo, igual que en `resumenBloqueo`. Sin esto un remate bloqueado decía
-  // "Oportunidad detectada" y se perdía el único número que lo justifica.
-  const bruto = p.discount_pct != null ? Number(p.discount_pct)
-    : (p.appraisal_value > 0 && p.minimum_bid > 0 ? (1 - p.minimum_bid / p.appraisal_value) * 100 : null);
-  const d = bruto != null && Number.isFinite(bruto) ? Math.round(bruto) : null;
-  const contra = p.appraisal_value > 0 && p.discount_pct == null ? 'bajo el avalúo' : 'bajo ofertas similares';
-  const requiere = p._acceso?.requiere;
-  const accion = requiere === 'registro' ? 'Crea tu cuenta gratis para verla'
-    : requiere === 'cupo' ? 'Ábrela con tu cupo del mes'
-    : 'Desbloquear con suscripción';
-  // El icono va según lo que el usuario PUEDE hacer, no según lo que le falta.
-  //
-  // Antes era un candado siempre, y el cliente lo dijo claro: en el plan gratuito,
-  // donde estas fichas se abren con el cupo del mes, el candado transmite «esto
-  // está cerrado» a alguien que justo puede abrirlo. Quita las ganas en vez de
-  // darlas. Cuando hay cómo abrirla —registrarse o gastar cupo— se pone una mano
-  // pulsando, que invita; el candado se reserva para lo que de verdad exige pagar.
-  const invita = requiere === 'registro' || requiere === 'cupo';
-  // El mensaje se conserva tal cual —«dejar el mensaje pero cambiar o quitar el
-  // candado», dijo el cliente—. El porcentaje aparece ahora dos veces, aquí y en
-  // su etiqueta de arriba, y es a propósito: la etiqueta es el dato, en el sitio
-  // donde está en todas las tarjetas, y esto es el gancho.
-  // Desde el 8%, no desde el 20%. Las «Interesante» rondan el 7-10% y salían sin
-  // cifra, que era justo lo que el cliente echaba en falta: «¿cree usted que debería
-  // estar ese porcentaje también? … está entre el 7 y el 9». Por debajo de 8 el
-  // número no distingue nada y el nombre de la categoría dice más que él.
-  const titular = d != null && d >= MIN_DESCUENTO_MOSTRABLE ? `${d}% ${contra}` : 'Oportunidad detectada';
-  return `<div class="lock-overlay${invita ? ' es-invitacion' : ''}">${ic(invita ? 'tap' : 'lock')}`
-    + `<span>${titular}</span><em>${accion}</em></div>`;
-}
-
-/**
  * ¿Sabemos qué clase de bien se subasta?
  *
  * Uno de cada seis avisos del juzgado llega sin tipo, y la tarjeta lo titulaba
@@ -3057,29 +2654,6 @@ function selloSuscripcion(p) {
 const tipoIdentificado = (t) => Boolean(t) && t !== 'other' && t !== 'others';
 const TIPO_POR_CONFIRMAR = 'Tipo por confirmar';
 
-function avisoCuotaParte(p) {
-  if (!tieneCuotaParte(p)) return '';
-  return `<span class="cuota-badge" title="${TEXTO_CUOTA_PARTE}">${ic('alert')}Solo el ${Number(p.cuota_parte)}% del bien</span>`;
-}
-
-function remateCard(p, kind) {
-  const cover = p.image_url
-    ? `<img src="${esc(safeMediaUrl(p.image_url))}" loading="lazy" alt="${esc(nombreInmueble(p.property_type, p.city))}">`
-    : `<div class="card-ph">${ic('scale')}</div>`;
-  return `
-    <div class="card-img-wrap">${cover}<span class="source-badge">Remate</span>${countdownBadge(p.auction_date)}${favBtn(kind || 'remate', p.id)}${selloSuscripcion(p)}</div>
-    <div class="card-body">
-      <div class="card-price-label">Postura mínima</div>
-      <div class="card-price">${fmtCOP(p.minimum_bid)}</div>
-      ${p.appraisal_value ? `<div class="card-sub">Avalúo ${fmtCOP(p.appraisal_value)}${p.minimum_bid_pct ? ` · postura al ${p.minimum_bid_pct}%` : ''}</div>` : ''}
-      <div class="card-titulo">${esc(tipoIdentificado(p.property_type) ? typeLbl(p.property_type) : TIPO_POR_CONFIRMAR)}${avisoCuotaParte(p)}</div>
-      <div class="card-ubic">${ic('pin')}<span><strong>${esc(nombreCiudad(p.city))}</strong>${p.department ? ', ' + esc(nombreLugar(p.department)) : ''}</span></div>
-      <div class="card-meta">
-        ${p.auction_date ? `<span title="Fecha de audiencia">${ic('calendar')}${fmtDate(p.auction_date)}</span>` : ''}
-        ${p.auction_mode ? `<span class="e">${esc(cap(p.auction_mode))}</span>` : ''}
-      </div>
-    </div>`;
-}
 const fmtArea = (a) => (Number.isInteger(+a) ? a : (+a).toFixed(1)) + ' m²';
 
 // Días hasta la audiencia → badge sobre la foto (pedido del cliente).
@@ -3088,15 +2662,7 @@ function daysToAuction(iso) {
   const d = new Date(iso + 'T12:00:00');
   return Math.round((d - new Date()) / 86400000);
 }
-function countdownBadge(iso) {
-  const d = daysToAuction(iso);
-  if (d == null) return '';
-  if (d < 0) return '<span class="countdown past">Audiencia realizada</span>';
-  if (d === 0) return '<span class="countdown now">¡HOY!</span>';
-  if (d === 1) return `<span class="countdown soon">${ic('clock')}Mañana</span>`;
-  if (d <= 7) return `<span class="countdown soon">${ic('clock')}En ${d} días</span>`;
-  return `<span class="countdown">${ic('calendar')}En ${d} días</span>`;
-}
+
 // ── Calculadora de gastos de compra (pedido del cliente) ──
 // Tarifas Colombia (estimadas): notaría ~0.54% repartida 50/50 → comprador 0.27%;
 // impuesto de registro (beneficencia) ~1%; derechos de registro ~0.5%.
@@ -3786,21 +3352,16 @@ function mostrarCapa(capa) {
 /** Las tarjetas de una ficha: la misma puede estar en el listado y en la portada. */
 const tarjetasDe = (clave) => [...document.querySelectorAll(`article.card[data-ficha="${CSS.escape(clave)}"]`)];
 
-/**
- * Repinta una tarjeta del listado con la ficha que acaba de devolver el servidor.
- *
- * Se reconstruye entera en vez de quitarle la clase del candado: la ficha abierta
- * trae dirección, fotos y datos que la versión recortada no tenía, y dejar media
- * tarjeta actualizada es peor que no tocarla.
- */
+/** La ficha se acaba de abrir: su tarjeta deja de decir lo que cuesta abrirla. */
 function refrescarTarjeta(kind, id, ficha) {
-  // Sin cuenta llega igual de cerrada que estaba: la tarjeta ya lo dice.
   if (ficha._bloqueada) return;
+  const abierta = { ...ficha, _kind: kind };
+  // También en lo que se pintará al cambiar entre fotos y lista.
+  state.fichas = state.fichas.map((p) => (cardKind(p) === kind && String(p.id) === String(id) ? { ...p, ...abierta } : p));
   tarjetasDe(favKey(kind, id)).forEach((vieja) => {
     const caja = document.createElement('div');
-    // En Inicio la fuente de cada tarjeta es su `_kind`, y `/api/property` no lo trae: sin
-    // él, la tarjeta repintada no volvía a abrir su ficha.
-    renderCards([{ ...ficha, _kind: kind }], caja, true);
+    caja.className = vieja.parentElement.className;
+    renderCards([abierta], caja);
     const nueva = caja.firstElementChild;
     const teniaElFoco = vieja.contains(document.activeElement);
     vieja.replaceWith(nueva);
@@ -3949,16 +3510,11 @@ function fmtDate(iso) {
 function bankPlaceholder(p) {
   return `<div class="bank-ph"><div class="bank-ph-icon">${srcIcon(p.source)}</div><div class="bank-ph-label">Activo de banco</div><div class="bank-ph-type">${esc(typeLbl(p.type))}</div></div>`;
 }
-// Cuando una foto no carga se cambia SOLO la foto: banco → tarjeta branded; portal → icono.
-// El porcentaje, el corazón y el aviso de la cuenta van en el mismo marco y se quedan.
-window.__cardFallback = function (foto, source, type) {
-  foto.outerHTML = source && source !== 'fincaraiz'
-    ? bankPlaceholder({ source, type })
-    : `<div class="card-ph">${srcIcon(source)}</div>`;
-};
 
 // ---------- Modal ----------
 let gImgs = [], gIdx = 0;
+/** Qué se enseña si la ficha abierta se queda sin imágenes. */
+let gSinImagenes = '';
 
 /**
  * Qué ficha hay ahora mismo en el diálogo, para poder guardarla si el usuario se
@@ -4238,7 +3794,8 @@ function openInmueble(p) {
     <p class="ficha-accion-nota">El aviso original tiene las fotos completas, la descripción del anunciante y sus datos de contacto. Verifica ahí precio y disponibilidad antes de decidir.</p>
   </div>`;
 
-  $('modal-content').innerHTML = `${p._hoja_reservada && !gImgs.length ? hojaReservada(p) : gallery()}
+  gSinImagenes = p._hoja_reservada ? hojaReservada(p) : gallery([]);
+  $('modal-content').innerHTML = `${gImgs.length ? gallery() : gSinImagenes}
     <div class="detail">
       <div class="detail-top"><span class="pill-src">${esc(srcLbl(p.source))}</span>${fav}</div>
       <h2>${esc(nombreInmueble(p.type, p.city))}</h2>
@@ -4795,8 +4352,8 @@ function hojaReservada(p) {
   return `<div class="gallery"><div class="gallery-main">${bankPlaceholder(p)}</div>
     <p class="gallery-nota">${ic('lock')}<span>La hoja del banco se ve al abrir la ficha</span></p></div>`;
 }
-function gallery() {
-  if (!gImgs.length) return `<div class="gallery"><div class="gallery-main"><div class="card-ph">${ic('home', 'ic-xl')}</div></div></div>`;
+function gallery(imagenes = gImgs) {
+  if (!imagenes.length) return `<div class="gallery"><div class="gallery-main"><div class="card-ph">${ic('home', 'ic-xl')}</div></div></div>`;
   return `<div class="gallery"><div class="gallery-main" id="gmain"></div>
     ${gImgs.length > 1 ? `<button class="gnav prev" data-gallery-move="-1" aria-label="Foto anterior">‹</button><button class="gnav next" data-gallery-move="1" aria-label="Foto siguiente">›</button><div class="gcounter" id="gcount"></div><div class="gthumbs" id="gthumbs"></div>` : ''}</div>`;
 }
@@ -4811,6 +4368,15 @@ function gRender() {
     t.querySelectorAll('.gthumb').forEach((th) => th.addEventListener('click', () => { gIdx = Number(th.dataset.i); gRender(); }));
   }
   if (t) t.querySelectorAll('.gthumb').forEach((th, i) => th.classList.toggle('active', i === gIdx));
+}
+/** La hoja no traía foto: se quita de la ficha y se enseña lo siguiente, o el recuadro sin imagen. */
+function quitarDeLaGaleria(direccion) {
+  const galeria = document.querySelector('#modal-content .gallery');
+  if (!galeria) return;
+  gImgs = gImgs.filter((u) => safeMediaUrl(u) !== direccion);
+  gIdx = 0;
+  galeria.outerHTML = gImgs.length ? gallery() : gSinImagenes;
+  gRender();
 }
 window.gMove = (d) => { gIdx = (gIdx + d + gImgs.length) % gImgs.length; gRender(); };
 
@@ -5194,105 +4760,20 @@ async function loadStats() {
   renderLeyenda();
   renderVecinas();
 }
-/**
- * La casilla "Actualizado" del resumen.
- *
- * Antes era `new Date()` del navegador: decía "hoy" aunque el cron llevara un mes
- * muerto. Ahora sale de `radar_cron_jobs` (server/frescura.ts) y tiene tres
- * estados, porque "no lo sé" es una respuesta distinta de "está al día".
- */
-function renderActualizado(frescura) {
-  if (!frescura || !frescura.actualizadoEn) {
-    return `<div class="summary-stat muted" title="No se pudo consultar el estado de las corridas">
-      <div class="num">—</div><div class="lbl">Actualizado</div></div>`;
-  }
-  const fecha = new Date(frescura.actualizadoEn);
-  const etiqueta = fecha.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
-  // La fecha mostrada es siempre la corrida real. El estado degradado NO se
-  // anuncia al visitante: un aviso de operación interna en la portada no le dice
-  // nada útil a quien viene a buscar inmuebles, y la fecha por sí sola ya es
-  // honesta —si el pipeline se detiene, deja de avanzar—. El diagnóstico completo
-  // queda en el tooltip y, sobre todo, en `/api/stats`, que es de donde lo toman
-  // el panel de administración y el monitor de producción.
-  const detalle = frescura.degradada && frescura.motivo
-    ? `Última corrida: ${fecha.toLocaleString('es-CO')} · ${frescura.motivo}`
-    : `Última corrida: ${fecha.toLocaleString('es-CO')}`;
-  return `<div class="summary-stat muted" title="${esc(detalle)}">
-    <div class="num">${esc(etiqueta)}</div><div class="lbl">Actualizado</div></div>`;
-}
-/**
- * Qué significan las estrellas.
- *
- * Antes esta caja explicaba las etiquetas «Alta» y «Oportunidad», que eran el
- * sistema de clasificación de una versión anterior. Desde que el filtro habla en
- * categorías del Índice CRECE y las tarjetas llevan estrellas, la única
- * explicación que hacía falta no estaba en ninguna parte: alguien veía ★★★ en una
- * tarjeta y ☆ en otra sin nada que le dijera qué separa a una de la otra.
- *
- * Se genera desde `TABLA_CRECE`, la misma copia de la tabla maestra que alimenta
- * el filtro y las tarjetas. Escribirla a mano habría creado un tercer sitio donde
- * repetir los nombres de las categorías, y sería el primero en quedarse viejo.
- *
- * Solo se listan las que llevan estrella: las dos de «Precio de Mercado» no
- * marcan nada en la tarjeta, así que explicarlas aquí sería explicar la ausencia
- * de un símbolo que el usuario no ha visto.
- */
-function leyendaCrece() {
-  const filas = TABLA_CRECE.filter((t) => t.estrellasTexto).map((t) => (
-    `<span class="legend-item"><span class="legend-estrellas">${t.estrellasTexto}</span> ${esc(t.lectura)}${
-      t.umbral ? `<em class="legend-umbral">${esc(t.umbral)}</em>` : ''}</span>`
-  )).join('');
-  return `<details class="legend-card"${mobileQuery.matches ? '' : ' open'}>
-    <summary class="legend-title">${ic('chart')} Qué significan las estrellas</summary>
-    <div class="legend-body">
-      ${filas}
-      <span class="legend-item note">Cada inmueble se compara con los precios publicados de otros parecidos en su propia zona. Más estrellas, más por debajo de ese mercado.</span>
-    </div>
-  </details>`;
-}
 
-/**
- * La leyenda de las estrellas, según la sección.
- *
- * Antes esta función pintaba además una franja de cifras por sección
- * —«oportunidades altas», «ciudades cubiertas»—, que se retiró: repetía datos que el
- * hero ya da y, al bajar la navegación, compartía barra con las pestañas y competía
- * con ellas por la atención en el mismo renglón.
- *
- * La leyenda solo aparece en el portal abierto: es donde las estrellas se ven y donde
- * hace falta explicarlas. En bancos y remates el criterio es otro —dación en pago,
- * base legal del 70 %— y una leyenda de estrellas ahí sobra.
- */
+/** Las estrellas, a la derecha del total. En Remates no hay: no se comparan con un precio medio. */
 function renderLeyenda() {
-  if (!STATS) return;
-  // Portal Y Bancos: los dos pintan estrellas en sus tarjetas, así que en los dos
-  // hace falta saber qué significan. Solo estaba en Portal, y quien entraba
-  // directo a Bancos veía tres estrellas doradas sin ninguna explicación.
-  //
-  // En Remates no: ahí no hay Índice CRECE —no se calcula contra el mercado sino
-  // contra el avalúo del juzgado— y una leyenda de estrellas explicaría algo que
-  // esa pestaña no muestra.
-  const conEstrellas = state.tab === 'portal' || state.tab === 'bancos';
-  $('legend').innerHTML = introDeSeccion() + (conEstrellas ? leyendaCrece() : '');
+  $('legend').innerHTML = ['portal', 'bancos', 'todas'].includes(state.tab) ? RadarPiezas.leyenda() : '';
 }
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('[data-abre-estrellas]')) return;
+  const ventana = $('estrellas-ventana');
+  ventana.innerHTML ||= RadarPiezas.estrellas();
+  ventana.showModal();
+});
 
-/**
- * Qué es esta sección, dicho al entrar en ella.
- *
- * La explicación de qué son los inmuebles de banco existía y estaba bien escrita,
- * pero solo en la portada: quien entraba directo a la pestaña —o llegaba por un
- * enlace compartido— veía un listado de precios sin saber qué está mirando ni por
- * qué esos inmuebles están más baratos. Es una línea, y evita la pregunta.
- */
-function introDeSeccion() {
-  const textos = {
-    bancos: 'Inmuebles que los bancos recibieron de clientes que no pudieron pagar su crédito y ahora quieren vender.',
-    remates: 'Subastas ante un juez. La postura mínima la fija el juzgado, y participar exige consignar una caución antes de la audiencia.',
-    portal: 'Avisos publicados por inmobiliarias y propietarios.',
-  };
-  const texto = textos[state.tab];
-  return texto ? `<p class="seccion-intro">${esc(texto)}</p>` : '';
-}
+/** Una sección nueva se ve desde su título. */
+const alPrincipio = () => window.scrollTo(0, 0);
 
 /**
  * Cambia de sección: marca la pestaña, pone sus filtros y busca. Todo en el momento, sin esperar
@@ -5324,6 +4805,9 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
     else x.removeAttribute('aria-current');
   });
   state.tab = tab;
+  state.fichas = [];
+  ultimoAviso = null;
+  if (pasoNuevo) alPrincipio();
   // Cada sección arranca con el tamaño de página de las pestañas. Si la búsqueda
   // viene del buscador, su `antesDeCargar` lo baja a 20 justo después.
   state.pageSize = PAGE_SIZE;
@@ -5341,15 +4825,7 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
   antesDeCargar?.();
   renderRadarSetup();
   empujarProximaUrl = pasoNuevo;
-  const enPantalla = await load(pagina);
-  if (mobileQuery.matches && state.tab === tab) {
-    // Al cambiar de sección en móvil se sube a donde empiezan los resultados. Antes
-    // apuntaba a `.vstats`, la franja morada de cifras, que dejó de existir como
-    // barra propia al bajar la navegación: sus cifras viven ahora dentro de la barra
-    // de secciones. Sin el `?.` esto lanzaba y dejaba la carga a medias.
-    (document.querySelector('.tabs-bar') || $('results'))?.scrollIntoView({ block: 'start', behavior: suave() });
-  }
-  return enPantalla;
+  return load(pagina);
 }
 document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.addEventListener('click', () => {
   void activarPestana(b.dataset.tab);
@@ -5519,14 +4995,23 @@ document.addEventListener('input', (event) => {
     window.__recalcRent(event.target);
   }
 });
-document.addEventListener('error', (event) => {
-  const image = event.target;
-  if (!(image instanceof HTMLImageElement)) return;
-  if (image.matches('[data-card-source]')) {
-    window.__cardFallback(image, image.dataset.cardSource, image.dataset.cardType);
+/** Una imagen que no se puede enseñar deja paso al recuadro sin foto de su sitio. */
+function sinImagen(image) {
+  if (image.matches('[data-foto-de]')) {
+    image.outerHTML = RadarTarjetas.sinFoto({ area_m2: image.dataset.area }, image.dataset.fotoDe);
+  } else if (image.matches('[data-foto-semana]')) {
+    image.remove();
   } else if (image.matches('[data-rec-image]')) {
     window.__recFallback(image);
+  } else if (esHuecoDeFoto(image) && image.closest('#modal-content .gallery')) {
+    quitarDeLaGaleria(image.src);
   }
+}
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) sinImagen(event.target);
+}, true);
+document.addEventListener('load', (event) => {
+  if (event.target instanceof HTMLImageElement && esHuecoDeFoto(event.target)) sinImagen(event.target);
 }, true);
 document.addEventListener('keydown', (e) => {
   if (!ventanaAbierta()) return;
@@ -5693,7 +5178,7 @@ try {
     } else {
       enPantalla = await activarPestana(fuente, () => volcarEnPanel(fuente, extras));
     }
-    if (state.tab === fuente) $('results')?.scrollIntoView({ block: 'start', behavior: suave() });
+    if (state.tab === fuente) alPrincipio();
     return enPantalla;
   }
 
@@ -5705,6 +5190,12 @@ try {
   });
   // Cambiar de fuente reconfigura el formulario, no busca: son otras ciudades y
   // otro campo de precio, pero la persona todavía no ha dicho que quiera irse.
+  // En celular el buscador es un renglón hasta que se toca: así lo primero que se ve es un inmueble.
+  $('buscador-abrir').addEventListener('click', () => {
+    form.classList.add('es-abierto');
+    selFuente.focus();
+  });
+
   selFuente.addEventListener('change', () => {
     ajustarEtiquetaPrecio();
     traerListas(form, fuenteElegida());

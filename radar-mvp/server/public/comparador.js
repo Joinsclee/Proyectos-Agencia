@@ -28,11 +28,12 @@ const dibujo = (kind) => `<span class="compare-thumb compare-thumb-dibujo" aria-
  * `javascript:` acabaría dentro de un atributo `src`.
  */
 function fotoDe(property) {
-  // BBVA y Aval no publican fotos: su imagen es la hoja del inmueble. El listado
-  // tampoco la enseña en la tarjeta.
-  if (!property.image_url || ['bbva', 'aval'].includes(property.source)) return null;
+  // BBVA y Aval no publican fotos: su imagen es la hoja del inmueble, con la dirección
+  // impresa. Lo que se enseña es la foto que el servidor recorta de ella.
+  const direccion = property._foto_banco ?? (['bbva', 'aval'].includes(property.source) ? null : property.image_url);
+  if (!direccion) return null;
   try {
-    const parsed = new URL(String(property.image_url), location.origin);
+    const parsed = new URL(String(direccion), location.origin);
     return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
   } catch {
     return null;
@@ -148,9 +149,14 @@ document.getElementById('compare-picker').addEventListener('change', (event) => 
 
 // Un portal borra sus fotos cuando retira el aviso. El fallo de una imagen no sube por
 // la página, así que se escucha en la bajada (`true`).
-document.getElementById('comparison').addEventListener('error', (event) => {
+function ponerDibujo(event) {
   const foto = event.target;
   if (foto.matches?.('img.compare-thumb')) foto.outerHTML = dibujo(foto.dataset.dibujo);
+}
+document.getElementById('comparison').addEventListener('error', ponerDibujo, true);
+// Una hoja de banco sin foto contesta con una imagen de un punto.
+document.getElementById('comparison').addEventListener('load', (event) => {
+  if (event.target.naturalWidth === 1) ponerDibujo(event);
 }, true);
 
 async function init() {

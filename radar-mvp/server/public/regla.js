@@ -110,7 +110,9 @@
     const precio = Number(p?.price);
     if (p?.discount_pct == null || !Number.isFinite(d) || d >= 100 || !(precio > 0)) return null;
     const medio = precio / (1 - d / 100);
-    return Math.round(medio / 1e5) * 1e5;
+    // Es una estimación: por encima de cien millones, los decimales prometen una precisión que no tiene.
+    const paso = medio >= 100 * MILLON ? MILLON : MILLON / 10;
+    return Math.round(medio / paso) * paso;
   }
   function lineaDelMedio(p) {
     if (!CATEGORIAS.has(p?.crece_tier)) return motivoDe(p).linea;

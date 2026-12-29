@@ -179,6 +179,7 @@ test('redacción: la hoja del banco se quita y las fotos permitidas siguen siend
   assert.equal(salida.image_url, null);
   assert.doesNotMatch(textoDe(salida), /inmuebles-pdf/, 'la hoja sigue viajando en algún campo');
   assert.equal(salida._hoja_reservada, true, 'la ficha tiene que poder decir que hay una hoja');
+  assert.equal(salida._foto_banco, '/img/banco/b-2', 'la foto recortada sí se enseña');
 });
 
 test('redacción: la hoja también se quita cuando la galería trae objetos y no textos', () => {
@@ -194,6 +195,7 @@ test('redacción: las imágenes genéricas viven en el mismo almacén y no se to
   const salida = redactar({ ...remate(), image_url: GENERICA }, BLOQUEADA) as any;
   assert.equal(salida.image_url, GENERICA);
   assert.equal('_hoja_reservada' in salida, false, 'no hay ninguna hoja que anunciar');
+  assert.equal('_foto_banco' in salida, false, 'una ilustración no se recorta');
 });
 
 test('redacción: con la ficha abierta la hoja llega entera y en su sitio', () => {
@@ -201,6 +203,7 @@ test('redacción: con la ficha abierta la hoja llega entera y en su sitio', () =
   const salida = redactar({ id: 'b-4', image_url: HOJA, features: { images: imagenes } }, ABIERTA) as any;
   assert.equal(salida.image_url, HOJA);
   assert.deepEqual(salida.features.images, imagenes);
+  assert.equal(salida._foto_banco, '/img/banco/b-4');
   assert.equal('_hoja_reservada' in salida, false);
 });
 

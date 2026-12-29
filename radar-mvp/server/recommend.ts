@@ -19,7 +19,7 @@ import { haversineKm } from '../engine/stats.js';
 import { esPlausible } from '../engine/plausibilidad.js';
 import { normCity } from '../engine/zone-comps.js';
 import { hoyEnBogota } from './metricas.js';
-import { esHojaDeBanco } from './acceso.js';
+import { esHojaDeBanco, fotoDeLaHoja } from './acceso.js';
 
 export type RecKind = 'portal' | 'banco' | 'remate';
 
@@ -55,13 +55,13 @@ const REC_MAX_DISCOUNT = 60;
 
 /**
  * Primera imagen que se puede enseñar de un inmueble (features.images[] o columna).
- * La hoja del banco no cuenta: es contenido de la ficha, y esto es una sugerencia.
+ * La hoja del banco no cuenta: es contenido de la ficha, y esto es una sugerencia. Su foto recortada sí.
  */
 export function imagenDeSugerencia(row: any): string | null {
   const galeria = Array.isArray(row.features?.images) ? row.features.images : [];
   return [...galeria, row.image_url]
     .map((imagen: any) => (imagen && typeof imagen === 'object' ? imagen.image ?? imagen.url : imagen))
-    .find((url) => typeof url === 'string' && url !== '' && !esHojaDeBanco(url)) ?? null;
+    .find((url) => typeof url === 'string' && url !== '' && !esHojaDeBanco(url)) ?? fotoDeLaHoja(row);
 }
 
 const SAME_ZONE_KM = 2; // radio para considerar "mismo barrio" por geo

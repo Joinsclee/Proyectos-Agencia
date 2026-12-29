@@ -17,12 +17,12 @@ test('los filtros salen al momento, y buscar no espera a sus listas', async () =
   const p = await abrirPanel({ seccion: nunca });
   void p.ir('portal');
   assert.deepEqual(p.controles, [
-    'f-order', 'f-city', 'f-zone', 'f-type', 'f-opp', 'f-desbloqueadas', 'f-priceMin', 'f-priceMax',
-    'f-areaMin', 'f-areaMax', 'f-bedroomsMin', 'f-stratumMin', 'f-stratumMax',
+    'f-order', 'f-city', 'f-type', 'f-opp', 'f-zone', 'f-priceMin', 'f-priceMax',
+    'f-areaMin', 'f-areaMax', 'f-bedroomsMin', 'f-stratumMin', 'f-stratumMax', 'f-desbloqueadas',
   ]);
   assert.deepEqual([p.ciudad.seLee, p.ciudad.disabled], ['Cargando…', true]);
   await alLlegar();
-  assert.match(p.resultado, /resultado/);
+  assert.match(p.resultado, /inmueble/);
 });
 
 test('cada sección ofrece lo suyo al llegar sus listas', async () => {
@@ -31,12 +31,12 @@ test('cada sección ofrece lo suyo al llegar sus listas', async () => {
   const seOfrece = (id: string) => p.lista(id).options.map((o) => o.textContent);
 
   await p.ir('bancos');
-  assert.deepEqual(seOfrece('f-city'), ['Todas', 'Cali']);
-  assert.deepEqual(seOfrece('f-type'), ['Todas', 'house']);
+  assert.deepEqual(seOfrece('f-city'), ['Todas las ciudades', 'Cali']);
+  assert.deepEqual(seOfrece('f-type'), ['Todos los tipos', 'house']);
   assert.deepEqual(seOfrece('f-bank'), ['Todos los bancos', 'aval (9)', 'bbva (4)']);
 
   await p.ir('remates');
-  assert.deepEqual(seOfrece('f-city'), ['Todas', 'Yopal']);
+  assert.deepEqual(seOfrece('f-city'), ['Todas las ciudades', 'Yopal']);
   assert.deepEqual(seOfrece('f-bank'), ['Todos los demandantes', 'Solo bancos (todos)', 'Banco de ejemplo (3)']);
 });
 
@@ -86,7 +86,7 @@ test('si las listas se caen lo dicen, lo demás sigue filtrando y la búsqueda s
   p.cambiar('f-priceMax', '300');
   await p.dejarDeEscribir();
   assert.equal(p.busquedas.at(-1), 'tab=bancos&priceMax=300');
-  assert.deepEqual([p.ciudad.seLee, p.ciudad.options.length, p.ciudad.disabled], ['Todas', 2, false]);
+  assert.deepEqual([p.ciudad.seLee, p.ciudad.options.length, p.ciudad.disabled], ['Todas las ciudades', 2, false]);
 });
 
 test('lo que traía el enlace se puede quitar aunque su lista no llegue', async () => {
@@ -169,7 +169,7 @@ test('«Atrás» dos veces seguidas deja la búsqueda de la segunda', async () =
   await deBancos.soltar(conListado('pro', 0));
   assert.equal(p.busquedas.at(-1), 'tab=portal&city=medellin&page=2');
   assert.equal(p.puesto, 'tab=portal&city=medellin&page=2');
-  assert.match(p.resultado, /resultado/, 'el listado de Bancos, que venía vacío, se pintó encima');
+  assert.match(p.resultado, /inmueble/, 'el listado de Bancos, que venía vacío, se pintó encima');
   assert.ok(p.direcciones.every(({ pasoNuevo }) => !pasoNuevo), 'volver atrás no puede dejar pasos nuevos');
 });
 
@@ -406,7 +406,7 @@ for (const [como, respuesta] of Object.entries(guardadosTarde)) {
     await p.ir('bancos');
     const antes = p.resultado;
     await guardados.soltar(respuesta());
-    assert.match(antes, /resultado/);
+    assert.match(antes, /inmueble/);
     assert.equal(p.resultado, antes);
   });
 }

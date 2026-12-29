@@ -243,7 +243,8 @@ $('google-btn').addEventListener('click', () => entrarCon('google', 'Google'));
 })();
 
 renderPendingContext();
-setMode('register');
+// «Ingresar» trae directo a la pestaña de quien ya tiene cuenta.
+setMode(location.hash === '#ingresar' ? 'login' : 'register');
 
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
