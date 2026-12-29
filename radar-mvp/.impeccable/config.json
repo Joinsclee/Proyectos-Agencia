@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "server/correo.ts"
+        ],
+        "createdAt": "2026-12-29T03:54:08.482Z",
+        "reason": "Claude: es un correo; casi ningún programa de correo carga letras de la web, y DESIGN.md lo dice"
+      }
+    ]
+  }
+}

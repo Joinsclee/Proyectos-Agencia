@@ -2033,7 +2033,7 @@ function renderAvisoBloqueo(plan, bloqueo, cupo, caja = $('aviso-bloqueo')) {
   const titulo = sinCupo ? `Se te acabó el cupo del mes con ${fichas} todavía ${n === 1 ? 'cerrada' : 'cerradas'}`
     : `Puedes abrir ${quedan === 1 ? '1 inmueble más' : `${quedan} inmuebles más`} este mes`;
   const texto = sinCupo ? 'Son las de mayor descuento de esta búsqueda. Con Radar Pro no hay límite.'
-    : 'Con la dirección, el contacto y el aviso original.';
+    : state.tab === 'remates' ? 'Con el juzgado, el radicado y la publicación oficial.' : 'Con la dirección, el contacto y el aviso original.';
   caja.innerHTML = enInicio ? RadarPiezas.pieza({ titulo: 'Se te acabó el cupo del mes', texto, boton: 'Ver Radar Pro', href: '/planes' })
     : tiraDeAviso(titulo, texto, 'Ver Radar Pro', '/planes', sinCupo ? '' : ' es-saldo');
 }

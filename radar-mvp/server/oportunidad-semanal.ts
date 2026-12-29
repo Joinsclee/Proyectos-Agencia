@@ -77,6 +77,29 @@ export async function elegirOportunidad(
   return null;
 }
 
+const DESCANSO_ENTRE_BUSQUEDAS_MS = 60 * 60_000;
+
+/**
+ * Busca la oportunidad de una portada que no la tiene. Si ninguna cumplió, no se vuelven a medir las
+ * mismas en una hora; si alguna no se pudo medir, o `guardar` dice que ya no servía, se intenta en el
+ * próximo refresco.
+ */
+export function crearBuscador(
+  medir: (id: string) => Promise<Medida | null>,
+  guardar: (portada: Destacados & { semanal: OportunidadSemanal }) => boolean,
+  avisar: (mensaje: string) => void,
+  ahora: () => number = Date.now,
+): (portada: Destacados) => Promise<void> {
+  let proxima = 0;
+  return async (portada) => {
+    if (ahora() < proxima) return;
+    proxima = ahora() + DESCANSO_ENTRE_BUSQUEDAS_MS;
+    let fallo = false;
+    const semanal = await elegirOportunidad(portada.bloques, medir, (mensaje) => { fallo = true; avisar(mensaje); });
+    if (semanal ? !guardar({ ...portada, semanal }) : fallo) proxima = 0;
+  };
+}
+
 /** ¿Sigue valiendo la que ya se eligió? Mientras sea la misma semana y siga en la selección. */
 export function sigueValiendo(antes: Destacados | null, ahora: Destacados): OportunidadSemanal | null {
   if (!antes?.semanal || antes.semana !== ahora.semana) return null;

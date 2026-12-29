@@ -322,7 +322,8 @@ body:not(.sin-cuenta) .tablero:not(.es-dias) :is(.tablero-cab, .card.es-fila) {
 .fila-medio.es-mas { right: calc(30% + 10px); left: auto; }
 .fila-nota { color: var(--gris); font-size: var(--t-15); }
 .fila-fecha { display: none; }
-.es-baja { color: var(--verde); font-size: inherit; font-weight: 600; }
+.fila-precio .es-baja { color: var(--verde); font-size: inherit; }
+.es-baja { color: var(--verde); font-weight: 600; }
 .es-fila .opp-badge { font-size: var(--t-17); line-height: 1.2; }
 .es-fila .opp-badge .dif-igual { display: block; font-size: var(--t-15); line-height: 1.25; white-space: normal; text-wrap: balance; }
 .es-fila .card-valor { margin: 0; font-weight: 500; line-height: 1.25; }

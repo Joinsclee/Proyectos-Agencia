@@ -48,7 +48,7 @@ function cumple(valor: unknown, filtro: string): boolean {
 }
 
 /** Lo justo de PostgREST para una tabla: leer y cambiar filas con filtros. */
-function baseDeMentira(calendario: Fila[], colgarLoDemas = () => false) {
+function baseDeMentira(calendario: Fila[], colgarLoDemas = () => false, fallar = () => false) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://base');
     const partes: Buffer[] = [];
@@ -56,6 +56,8 @@ function baseDeMentira(calendario: Fila[], colgarLoDemas = () => false) {
 
     // Una tarea que nunca termina: lo que pide fuera del calendario no se contesta.
     if (url.pathname !== '/rest/v1/radar_cron_jobs' && colgarLoDemas()) return;
+
+    if (fallar()) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end('{"message":"sin base"}'); return; }
 
     const filtros = [...url.searchParams].filter(([clave]) => !['select', 'order'].includes(clave));
     const filas = url.pathname === '/rest/v1/radar_cron_jobs'
@@ -115,6 +117,15 @@ test('una pasada corre solo lo pendiente, y lo que no salió queda en rojo y por
 test('en modo demo no arranca: las cargas escribirían al vacío sin que nadie se enterara', async () => {
   const sinBase = 9;
   assert.equal(await correrElPlanificador(sinBase, { RADAR_DEMO_DATOS: '1' }), 1);
+});
+
+test('si el calendario no se deja leer a la primera, se vuelve a pedir', async () => {
+  let fallos = 1;
+  const base = baseDeMentira([trabajo('motor', 1, haceDias(0.1))], () => false, () => fallos-- > 0).listen(0, '127.0.0.1');
+  after(() => base.close());
+  await once(base, 'listening');
+
+  assert.equal(await correrElPlanificador((base.address() as AddressInfo).port), 0);
 });
 
 test('un calendario vacío es un error, no «nada pendiente»', async () => {

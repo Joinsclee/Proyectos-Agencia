@@ -4,7 +4,7 @@
  * topes — se devuelven todos los resultados de cada ciudad, paginados.
  */
 import { compararInmueble, type InmuebleAComparar } from './analysis.js';
-import { elegirOportunidad, sigueValiendo } from './oportunidad-semanal.js';
+import { crearBuscador, sigueValiendo } from './oportunidad-semanal.js';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
 import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES, normalizeCity } from '../lib/types.js';
@@ -1253,7 +1253,7 @@ function refreshDestacados(): Promise<Destacados> {
       const armada = armarDestacados(pools);
       const data = { ...armada, semanal: sigueValiendo(destacadosCache?.data ?? null, armada) };
       destacadosCache = { at: Date.now(), data };
-      if (!data.semanal) buscarOportunidad(data);
+      if (!data.semanal) void buscarOportunidad(data);
       return data;
     })
     .finally(() => { destacadosInFlight = null; });
@@ -1264,20 +1264,20 @@ function refreshDestacados(): Promise<Destacados> {
  * Busca por detrás la oportunidad que abre la portada. Medirla trae todos los avisos de su
  * ciudad, así que nadie espera por ella: hasta que llega, la portada abre con las tarjetas.
  */
-const DESCANSO_ENTRE_BUSQUEDAS_MS = 60 * 60_000;
-let ultimaBusqueda = 0;
-function buscarOportunidad(data: Destacados): void {
-  // Si ninguna cumplió, no se vuelven a medir las mismas cada diez minutos.
-  if (Date.now() - ultimaBusqueda < DESCANSO_ENTRE_BUSQUEDAS_MS) return;
-  ultimaBusqueda = Date.now();
-  const medir = async (id: string) => {
+const buscarOportunidad = crearBuscador(
+  async (id) => {
     const fila = await getProperty('portal', id) as (FilaInmueble & InmuebleAComparar) | null;
     return fila && { fila, ...(await compararInmueble(fila)) };
-  };
-  void elegirOportunidad(data.bloques, medir, (m) => log.warn(m)).then((semanal) => {
-    if (semanal && destacadosCache?.data === data) destacadosCache = { ...destacadosCache, data: { ...data, semanal } };
-  });
-}
+  },
+  (portada) => {
+    // La portada se pudo refrescar mientras se medía: vale si el inmueble sigue ahí y al mismo precio.
+    const semanal = destacadosCache && sigueValiendo(portada, destacadosCache.data);
+    if (!destacadosCache || !semanal) return false;
+    destacadosCache = { ...destacadosCache, data: { ...destacadosCache.data, semanal } };
+    return true;
+  },
+  (mensaje) => log.warn(mensaje),
+);
 
 /** Precalienta la portada al arrancar: es lo primero que verá el primer visitante. */
 export async function warmDestacados(): Promise<void> {

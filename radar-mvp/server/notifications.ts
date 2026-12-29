@@ -6,7 +6,7 @@ import { createLogger } from '../lib/logger.js';
 import { metadatosDeCuenta } from './account-metadata.js';
 import { correoListo, mandarCorreo } from './correo.js';
 import { todasLasCuentas } from './cuentas.js';
-import { enFila } from './fila-por-cuenta.js';
+import { enFilaInsistiendo } from './fila-por-cuenta.js';
 import {
   alertasQueCubre,
   entitledPlanFromMetadata,
@@ -210,7 +210,7 @@ export function nextAlertRetryAt(failures: number, now = new Date()): string {
   return new Date(now.getTime() + delay * 60 * 1000).toISOString();
 }
 
-async function sendDigest(to: string, alert: RadarAlert, matches: AlertMatch[], clave: string): Promise<string> {
+async function sendDigest(to: string, alert: RadarAlert, matches: AlertMatch[], clave: string): Promise<string | undefined> {
   return mandarCorreo({
     para: to,
     asunto: asuntoDeAlerta(alert, matches),
@@ -250,25 +250,19 @@ async function anotarEnvios(userId: string, revisados: RadarAlert[], entregas: R
   if (alEscribir) throw alEscribir;
 }
 
-const PAUSAS_AL_ANOTAR_MS = [500, 2_000];
-
 /**
  * Lo anota, y devuelve el fallo si no pudo.
  *
- * Tres intentos, porque sin anotar el correo se repite. Pero si la cuenta no se deja leer
+ * Insiste, porque sin anotar el correo se repite. Pero si la cuenta no se deja leer
  * no se escribe lo que había al empezar: repetir un correo molesta, y devolverle a alguien
  * el aviso que borró es seguir escribiéndole después de que dijera que no.
  */
 async function anotarConReintentos(...envio: Parameters<typeof anotarEnvios>): Promise<Error | undefined> {
-  for (let intento = 0; ; intento += 1) {
-    try {
-      await enFila(envio[0], () => anotarEnvios(...envio));
-      return undefined;
-    } catch (fallo) {
-      const pausa = PAUSAS_AL_ANOTAR_MS[intento];
-      if (pausa === undefined) return fallo instanceof Error ? fallo : new Error(String(fallo));
-      await new Promise((listo) => { setTimeout(listo, pausa); });
-    }
+  try {
+    await enFilaInsistiendo(envio[0], () => anotarEnvios(...envio));
+    return undefined;
+  } catch (fallo) {
+    return fallo instanceof Error ? fallo : new Error(String(fallo));
   }
 }
 

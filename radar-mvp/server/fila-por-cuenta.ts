@@ -18,3 +18,17 @@ export function enFila<T>(userId: string, tarea: () => Promise<T>): Promise<T> {
   turno.then(soltar, soltar);
   return turno;
 }
+
+const PAUSAS_MS = [500, 2_000];
+
+/** Lo mismo, y si falla lo intenta otras dos veces. Para lo que no se puede perder: anotar que un correo ya salió. */
+export async function enFilaInsistiendo<T>(userId: string, tarea: () => Promise<T>): Promise<T> {
+  for (const pausa of PAUSAS_MS) {
+    try {
+      return await enFila(userId, tarea);
+    } catch {
+      await new Promise((listo) => { setTimeout(listo, pausa); });
+    }
+  }
+  return enFila(userId, tarea);
+}

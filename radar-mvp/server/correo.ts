@@ -88,10 +88,16 @@ export const alPie = (dentro: string, arriba = 0): string => parrafo(dentro, { p
 /** Sin la llave o sin remitente no sale ninguno. */
 export const correoListo = (): boolean => Boolean(env.RESEND_API_KEY && env.ALERTS_FROM_EMAIL);
 
-/** Manda uno por Resend y devuelve su número. Con `clave`, repetirlo no lo entrega dos veces. */
+/** Así contesta Resend cuando en las últimas 24 horas ya mandó otro con esa clave y este dice algo distinto. */
+const YA_SALIO = 'invalid_idempotent_request';
+
+/**
+ * Manda uno por Resend y devuelve su número. Con `clave`, repetirlo no lo entrega dos veces, aunque
+ * el texto haya cambiado («Faltan 34 días» donde decía 35): entonces ya salió y no hay número que dar.
+ */
 export async function mandarCorreo({ para, asunto, html, texto, clave }: {
   para: string; asunto: string; html: string; texto: string; clave?: string;
-}): Promise<string> {
+}): Promise<string | undefined> {
   const response = await fetchDeCorreo('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -101,6 +107,10 @@ export async function mandarCorreo({ para, asunto, html, texto, clave }: {
     },
     body: JSON.stringify({ from: env.ALERTS_FROM_EMAIL, to: [para], subject: asunto, html, text: texto }),
   });
+  if (clave && response.status === 409) {
+    const { name } = await response.json().catch(() => ({})) as { name?: string };
+    if (name === YA_SALIO) return undefined;
+  }
   if (!response.ok) throw new Error(`Proveedor de correo respondió HTTP ${response.status}`);
   const { id } = await response.json().catch(() => ({})) as { id?: string };
   // Se repite con la misma clave, así que si el correo sí salió no llega dos veces.

@@ -18,7 +18,7 @@ import { supabase } from '../lib/supabase.js';
 import { alPie, boton, COLOR, correo, correoListo, enlace, enLaWeb, franja, mandarCorreo, parrafo, raya } from './correo.js';
 import { tipoSuelto } from './correo-alerta.js';
 import { todasLasCuentas } from './cuentas.js';
-import { enFila } from './fila-por-cuenta.js';
+import { enFilaInsistiendo } from './fila-por-cuenta.js';
 import { diaBogota } from './metricas.js';
 import { nombreDeCiudad, nombreDeLugar } from './nombres.js';
 import { diaLegible, escaparHtml } from './papel.js';
@@ -76,7 +76,7 @@ function loQueSeDice(p: RemateNuevo, hoy: string) {
     titulo: [`${tipoSuelto(p.property_type)} en ${nombreDeCiudad(p.city) || 'Colombia'}`, nombreDeLugar(p.department)].filter(Boolean).join(', '),
     audiencia: `Audiencia el ${diaLegible(`${p.auction_date.slice(0, 10)}T12:00:00-05:00`)}${p.auction_time ? ` a las ${p.auction_time}` : ''}${p.auction_mode ? `, ${p.auction_mode.toLowerCase()}` : ''}`,
     postura: p.minimum_bid ? RadarRegla.millones(p.minimum_bid) : 'Postura por confirmar',
-    base: base ? `${base}% del avalúo` : '',
+    base: p.minimum_bid ? `postura mínima${base ? `, ${base}% del avalúo` : ''}` : '',
     parte: parte ? `Se remata solo el ${parte}% del bien.` : '',
     ficha: enLaWeb(`/?kind=remate&id=${encodeURIComponent(p.id)}`),
   };
@@ -111,7 +111,7 @@ export function correoDeRemates(remates: RemateNuevo[], hoy: string): { asunto: 
         + visibles.map((p) => remate(p, hoy)).join('')
         + franja(boton(todos, verTodos, true), 40),
       pie: alPie(ANTES)
-        + alPie(`Recibes este correo porque pediste que te avisáramos de los remates. ${enlace(enLaWeb('/cuenta'), 'Dejar de recibirlo', COLOR.blanco)}`, 12),
+        + alPie(`Recibes este correo porque pediste que te avisáramos de los remates. ${enlace(enLaWeb('/cuenta#correos'), 'Dejar de recibirlo', COLOR.blanco)}`, 12),
     }),
     texto: [
       asunto,
@@ -121,7 +121,7 @@ export function correoDeRemates(remates: RemateNuevo[], hoy: string): { asunto: 
       }),
       `${verTodos}:\n${todos}`,
       ANTES,
-      `Dejar de recibir este aviso:\n${enLaWeb('/cuenta')}`,
+      `Dejar de recibir este aviso:\n${enLaWeb('/cuenta#correos')}`,
     ].join('\n\n'),
   };
 }
@@ -169,7 +169,7 @@ export async function enviarAvisosDeRemates(ahora = new Date()): Promise<Resulta
       sent += 1;
       // Hasta el último que se leyó, y no hasta ahora: uno que entre mientras tanto queda para el siguiente.
       const hasta = nuevos.map((p) => p.first_seen_at).sort((a, b) => Date.parse(b) - Date.parse(a))[0]!;
-      await enFila(id, () => anotar(id, { hasta: new Date(hasta).toISOString(), enviado: ahora.toISOString() }));
+      await enFilaInsistiendo(id, () => anotar(id, { hasta: new Date(hasta).toISOString(), enviado: ahora.toISOString() }));
     } catch (causa) {
       errors.push(`${id.slice(0, 8)} ${causa instanceof Error ? causa.message : String(causa)}`);
     }

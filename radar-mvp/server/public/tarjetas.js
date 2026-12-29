@@ -205,12 +205,13 @@
     const plazo = dias == null || dias < 0 ? ''
       : `<div class="plazo" style="--x:${x.toFixed(1)}%"><span class="plazo-tramo"></span><span class="plazo-punto"></span>`
         + `<span class="plazo-fecha">${esc(fechaCorta(p.auction_date))}</span></div>`;
-    const modo = p.auction_mode ? `audiencia ${String(p.auction_mode).toLowerCase()}` : '';
-    const detalle = [medidas(p, opciones.modulos), p.department && lugar(p.department), modo].filter(Boolean).join(', ');
-    // En celular no hay línea de plazo: la fecha va escrita.
-    const fecha = plazo && `<p class="fila-fecha">Audiencia el ${esc(fechaCorta(p.auction_date))}</p>`;
+    const modo = p.auction_mode ? esc(String(p.auction_mode).toLowerCase()) : '';
+    const donde = [medidas(p, opciones.modulos), p.department && lugar(p.department)].filter(Boolean).map(esc).join(', ');
+    // En celular no hay línea de plazo: la fecha va escrita, y cómo es la audiencia se dice con ella.
+    const fecha = plazo && `<p class="fila-fecha">Audiencia ${modo ? `${modo} ` : ''}el ${esc(fechaCorta(p.auction_date))}</p>`;
+    const enComputador = modo && `<span${plazo ? ' class="solo-computador"' : ''}>${donde ? ', ' : ''}audiencia ${modo}</span>`;
     return articulo(p, 'remate', ['es-fila'], `<p class="fila-faltan">${faltan(dias)}</p>
-      <div class="fila-que"><h3>${abrir(p, 'remate', opciones, esc(titulo(p)))}</h3><p>${esc(detalle)}</p>${fecha}${alerta(p)}${cupo(p, opciones.limite)}</div>
+      <div class="fila-que"><h3>${abrir(p, 'remate', opciones, esc(titulo(p)))}</h3><p>${donde}${enComputador}</p>${fecha}${alerta(p)}${cupo(p, opciones.limite)}</div>
       <p class="fila-precio">${millonesHTML(p.minimum_bid)}<small>${contraElAvaluo(p)}</small></p>
       <div class="fila-regla">${plazo}</div>${opciones.corazon ?? ''}`);
   }

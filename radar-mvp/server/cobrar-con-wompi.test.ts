@@ -152,6 +152,17 @@ test('no se cobra dos veces a quien acaba de pagar, y se deja renovar en la últ
   await pagar();
 });
 
+test('a quien se lo dieron con fecha también se le deja pagar en la última semana', async () => {
+  const dado = (hasta?: string) => { permisos = { plan: 'pro', subscription_status: 'active', subscription_source: 'admin', subscription_valid_until: hasta }; };
+  dado(enDias(20));
+  assert.equal((await getAccount(ANA)).puedeRenovar, false);
+  dado();
+  assert.equal((await getAccount(ANA)).puedeRenovar, false, 'sin fecha no se le acaba');
+  dado(enDias(2));
+  await avisa((await pagar()).reference, 'APPROVED');
+  assert.equal((await getAccount(ANA)).subscriptionSource, 'wompi');
+});
+
 test('si se anula uno de dos pagos, el plan sigue con el otro; si se anula el último, se quita', async () => {
   const [uno, dos] = [await pagar(30), await pagar(60)];
   await avisa(uno.reference, 'APPROVED');

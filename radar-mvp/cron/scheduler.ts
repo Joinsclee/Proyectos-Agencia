@@ -359,9 +359,18 @@ async function ejecutar(nombre: string): Promise<void> {
 
 /** Si la última lectura falló, se deja de latir y el contenedor se ve enfermo. */
 let calendarioLegible = true;
+/** Un corte de un momento no es un calendario ilegible: la siguiente revisión es en un cuarto de hora. */
+const PAUSAS_AL_LEER_MS = [2_000, 10_000];
 
 async function leerCalendario(): Promise<Job[]> {
-  const { data, error } = await supabase.from('radar_cron_jobs').select('*').order('nombre');
+  const pedir = () => supabase.from('radar_cron_jobs').select('*').order('nombre');
+  let { data, error } = await pedir();
+  for (const pausa of PAUSAS_AL_LEER_MS) {
+    if (!error) break;
+    log.warn(`No se pudo leer el calendario (${error.message}); se intenta otra vez`);
+    await new Promise((listo) => { setTimeout(listo, pausa); });
+    ({ data, error } = await pedir());
+  }
   calendarioLegible = !error && Boolean(data?.length);
   if (error) throw new Error(`No se pudo leer el calendario: ${error.message}`);
   if (!data?.length) throw new Error('El calendario está vacío (radar_cron_jobs): aplica scripts/instalar/configuracion.sql');

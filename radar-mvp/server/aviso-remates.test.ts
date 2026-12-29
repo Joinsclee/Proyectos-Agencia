@@ -26,7 +26,8 @@ let remates: Array<ReturnType<typeof remate>>;
 let personas: Persona[];
 let correos: Array<{ to: string[]; subject: string; html: string; text: string; clave: string | null }>;
 let pedido: URLSearchParams;
-let alMandar: () => void;
+let alMandar: () => void | Response;
+let alAnotar: () => boolean;
 
 const base = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://base.local');
@@ -36,6 +37,7 @@ const base = createServer(async (req, res) => {
   if (url.pathname === '/rest/v1/remates') { pedido = url.searchParams; respuesta = remates; }
   if (url.pathname === '/auth/v1/admin/users') respuesta = { users: personas };
   const una = personas.find(({ id }) => url.pathname === `/auth/v1/admin/users/${id}`);
+  if (una && req.method === 'PUT' && !alAnotar()) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"msg":"sin base"}'); return; }
   if (una && req.method === 'PUT') Object.assign(una.user_metadata, JSON.parse(cuerpo).user_metadata);
   if (una) respuesta = una;
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -46,7 +48,8 @@ await new Promise<void>((listo) => { base.listen(0, '127.0.0.1', listo); });
 const fetchReal = globalThis.fetch;
 globalThis.fetch = async (entrada, opciones) => {
   if (!String(entrada).startsWith('https://api.resend.com/')) return fetchReal(entrada, opciones);
-  alMandar();
+  const respuesta = alMandar();
+  if (respuesta) return respuesta;
   correos.push({ ...JSON.parse(String(opciones?.body)), clave: new Headers(opciones?.headers).get('idempotency-key') });
   return Response.json({ id: `correo-${correos.length}` });
 };
@@ -61,6 +64,7 @@ after(() => { globalThis.fetch = fetchReal; base.closeAllConnections(); base.clo
 beforeEach(() => {
   correos = [];
   alMandar = () => {};
+  alAnotar = () => true;
   remates = [remate('nuevo'), remate('de-antes', { first_seen_at: '2026-12-20T08:00:00.000Z' })];
   personas = [persona(1, { active: true, hasta: ANTES }), persona(2, { active: false, hasta: ANTES }), persona(3)];
 });
@@ -110,6 +114,26 @@ test('si un correo no sale se dice, los demás salen y ese se intenta otra vez',
   assert.deepEqual(correos.map(({ to }) => to[0]), ['p2@ejemplo.test', 'p1@ejemplo.test']);
 });
 
+test('si la base falla justo después de mandarlo, se vuelve a anotar y no le llega dos veces', async () => {
+  let fallos = 1;
+  alAnotar = () => fallos-- <= 0;
+  const resultado = await enviarAvisosDeRemates(AHORA);
+  assert.deepEqual([resultado.ok, resultado.sent, resultado.errors], [true, 1, []]);
+  await enviarAvisosDeRemates(new Date('2027-01-04T10:05:00.000Z'));
+  assert.equal(correos.length, 1);
+});
+
+test('si el proveedor dice que esa clave ya salió, cuenta como enviado; otro fallo, no', async () => {
+  // Resend contesta así cuando la clave se repite con otro texto: «Faltan 34 días» donde decía 35.
+  alMandar = () => Response.json({ statusCode: 409, name: 'invalid_idempotent_request', message: 'ya se usó' }, { status: 409 });
+  assert.deepEqual((({ ok, sent }) => [ok, sent])(await enviarAvisosDeRemates(AHORA)), [true, 1]);
+  assert.equal(personas[0]!.user_metadata.radar_aviso_remates!.enviado, AHORA.toISOString());
+
+  personas = [persona(1, { active: true, hasta: ANTES })];
+  alMandar = () => Response.json({ statusCode: 409, name: 'concurrent_idempotent_requests', message: 'en curso' }, { status: 409 });
+  assert.deepEqual((({ ok, sent }) => [ok, sent])(await enviarAvisosDeRemates(AHORA)), [false, 0]);
+});
+
 test('al encenderlo se empieza de cero, y marcarlo dos veces no mueve la fecha', () => {
   const una = conAvisoDeRemates({ otra: 'cosa' }, true, AHORA);
   assert.deepEqual(una, { otra: 'cosa', radar_aviso_remates: { active: true, hasta: AHORA.toISOString() } });
@@ -123,7 +147,7 @@ test('el correo dice cuánto falta, desde cuánto se ofrece y si solo se remata 
   assert.equal(asunto, 'Radar CRECE: 2 remates nuevos');
   for (const leido of [textoDe(html), texto]) {
     for (const dice of ['Faltan 35 días', 'Finca en Líbano, Tolima', 'Audiencia el 1 de febrero de 2027 a las 9:00 a. m., virtual', '$560 millones',
-      '70% del avalúo', 'Se remata solo el 50% del bien.', 'Postura por confirmar', 'Dejar de recibir']) assert.ok(leido.includes(dice), `falta «${dice}» en: ${leido}`);
+      'postura mínima, 70% del avalúo', 'Se remata solo el 50% del bien.', 'Postura por confirmar', 'Dejar de recibir']) assert.ok(leido.includes(dice), `falta «${dice}» en: ${leido}`);
     assert.doesNotMatch(leido, /null|undefined|NaN/);
   }
   assert.match(correoDeRemates([remate('r-1', { auction_date: '2026-12-28' })], '2026-12-28').texto, /La audiencia es hoy/);

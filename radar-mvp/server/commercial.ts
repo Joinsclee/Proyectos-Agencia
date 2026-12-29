@@ -229,9 +229,9 @@ export const venceEnSuFecha = (origen: unknown): boolean => (
 /** Cuántos días antes de que termine se puede pagar el siguiente. */
 export const DIAS_PARA_RENOVAR = 7;
 
-/** ¿Le queda poco a lo que pagó? Antes no se le ofrece: casi siempre sería pagar dos veces sin querer. */
+/** ¿Le queda poco a su plan? Antes no se le ofrece: casi siempre sería pagar dos veces sin querer. Sin fecha no se acaba. */
 export function puedeRenovar(metadata: Record<string, unknown> | null | undefined, now = new Date()): boolean {
-  if (!esDePago(metadata?.subscription_source) || subscriptionStatusFromMetadata(metadata, now) !== 'active') return false;
+  if (!venceEnSuFecha(metadata?.subscription_source) || subscriptionStatusFromMetadata(metadata, now) !== 'active') return false;
   const leQueda = Date.parse(String(metadata?.subscription_valid_until ?? '')) - now.getTime();
   return leQueda <= DIAS_PARA_RENOVAR * 86_400_000;
 }

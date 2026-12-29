@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Destacados } from './destacados.js';
-import { elegirOportunidad, sigueValiendo, sinLaQueAbre, type Medida } from './oportunidad-semanal.js';
+import { crearBuscador, elegirOportunidad, sigueValiendo, sinLaQueAbre, type Medida } from './oportunidad-semanal.js';
 
 const FOTOS = ['https://fotos.radar.example/1.jpg', 'https://fotos.radar.example/2.jpg'];
 const ficha = (id: string, descuento: number): any => ({
@@ -41,6 +41,27 @@ test('si una falla se avisa y se prueba otra; si ninguna cumple, la portada abre
   const medir = async (id: string) => { if (id === 'a') throw new Error('sin base'); return medida({ total: 3 }); };
   assert.equal(await elegirOportunidad(bloques(ficha('a', 58), ficha('b', 57)), medir, (m) => avisos.push(m)), null);
   assert.equal(avisos.length, 1);
+});
+
+test('si ninguna cumplió descansa una hora; si algo falló o no se pudo guardar, lo intenta en el próximo refresco', async () => {
+  let [medidas, minuto, cabe] = [0, 0, true];
+  let medir = async (): Promise<Medida> => medida({ total: 3 });
+  const guardadas: unknown[] = [];
+  const buscar = crearBuscador(
+    async () => { medidas += 1; return medir(); },
+    ({ semanal }) => { if (cabe) guardadas.push(semanal); return cabe; }, () => {}, () => minuto * 60_000,
+  );
+  const portada = { semana: 52, bloques: bloques(ficha('a', 58)) } as unknown as Destacados;
+  const enElMinuto = async (m: number) => { minuto = m; medidas = 0; await buscar(portada); return medidas; };
+
+  assert.deepEqual([await enElMinuto(100), await enElMinuto(110), await enElMinuto(161)], [1, 0, 1]);
+  medir = async () => { throw new Error('sin base'); };
+  assert.deepEqual([await enElMinuto(230), await enElMinuto(240)], [1, 1]);
+  medir = async () => medida();
+  cabe = false;
+  assert.deepEqual([await enElMinuto(250), await enElMinuto(260), guardadas.length], [1, 1, 0]);
+  cabe = true;
+  assert.deepEqual([await enElMinuto(270), guardadas.length], [1, 1]);
 });
 
 test('se conserva toda la semana mientras siga publicada y al mismo precio', () => {
