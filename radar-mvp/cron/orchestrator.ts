@@ -77,57 +77,57 @@ async function limpiar(): Promise<PortalSummary> {
   }
 }
 
+/** Carga un banco y, si se leyó casi entero, da de baja lo que ya no publica. No lanza. */
+async function cargar(portal: PortalRunner): Promise<PortalSummary> {
+  log.info(`▶ ${portal.name}`);
+  // Marca de inicio para lifecycle: cualquier inmueble cuyo last_seen_at
+  // quede por debajo de este timestamp tras el run = no se vio.
+  const runStartISO = new Date().toISOString();
+  try {
+    const r = await portal.run();
+    const item: PortalSummary = {
+      portal: portal.name,
+      status: ESTADO_EN_EL_RESUMEN[estadoDeCarga(r)],
+      found: r.records_found,
+      inserted: r.records_inserted,
+      errors: r.errors.length,
+      incompleta: !sePuedenDarBajas(r),
+    };
+
+    // Lifecycle: solo si se guardó casi todo lo que el portal enseñaba. Si no, lo que
+    // falta puede ser culpa nuestra y darlo de baja vaciaría el catálogo.
+    if (!item.incompleta) {
+      try {
+        const lc = await markStaleInmuebles(portal.name, env.DEFAULT_COUNTRY_CODE, runStartISO);
+        item.bumped = lc.incremented;
+        item.deactivated = lc.deactivated;
+      } catch (e) {
+        item.incompleta = true;
+        log.error((e as Error).message);
+      }
+    } else {
+      log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}${r.incompleta ? ' y partes sin leer' : ''}, sin dar de baja a nadie`);
+    }
+
+    const lifecycleStr = item.deactivated || item.bumped
+      ? ` · lifecycle: +${item.bumped ?? 0} missed, ${item.deactivated ?? 0} desactivados`
+      : '';
+    log.info(`✓ ${portal.name}: ${r.records_inserted} insertados / ${r.records_found} encontrados (${r.errors.length} errores)${lifecycleStr}`);
+    return item;
+  } catch (err) {
+    log.error(`✗ ${portal.name} falló: ${(err as Error).message}`);
+    return { portal: portal.name, status: 'error', found: 0, inserted: 0, errors: 1 };
+  }
+}
+
 /**
- * Corre todos los portales en secuencia. No aborta si uno falla:
- * captura el error, lo registra y sigue con el siguiente.
+ * Corre todos los portales a la vez: cada uno espera a su propio servidor y guarda en su
+ * propia carpeta. Que uno falle no para a los demás. La limpieza va cuando han acabado.
  */
 export async function runAll(portales: PortalRunner[] = PORTALS): Promise<PortalSummary[]> {
   const startedAt = Date.now();
-  const summary: PortalSummary[] = [];
-
-  for (const portal of portales) {
-    log.info(`▶ ${portal.name}`);
-    // Marca de inicio para lifecycle: cualquier inmueble cuyo last_seen_at
-    // quede por debajo de este timestamp tras el run = no se vio.
-    const runStartISO = new Date().toISOString();
-    try {
-      const r = await portal.run();
-      const item: PortalSummary = {
-        portal: portal.name,
-        status: ESTADO_EN_EL_RESUMEN[estadoDeCarga(r)],
-        found: r.records_found,
-        inserted: r.records_inserted,
-        errors: r.errors.length,
-        incompleta: !sePuedenDarBajas(r),
-      };
-
-      // Lifecycle: solo si se guardó casi todo lo que el portal enseñaba. Si no, lo que
-      // falta puede ser culpa nuestra y darlo de baja vaciaría el catálogo.
-      if (!item.incompleta) {
-        try {
-          const lc = await markStaleInmuebles(portal.name, env.DEFAULT_COUNTRY_CODE, runStartISO);
-          item.bumped = lc.incremented;
-          item.deactivated = lc.deactivated;
-        } catch (e) {
-          item.incompleta = true;
-          log.error((e as Error).message);
-        }
-      } else {
-        log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}${r.incompleta ? ' y partes sin leer' : ''}, sin dar de baja a nadie`);
-      }
-
-      summary.push(item);
-      const lifecycleStr = item.deactivated || item.bumped
-        ? ` · lifecycle: +${item.bumped ?? 0} missed, ${item.deactivated ?? 0} desactivados`
-        : '';
-      log.info(`✓ ${portal.name}: ${r.records_inserted} insertados / ${r.records_found} encontrados (${r.errors.length} errores)${lifecycleStr}`);
-    } catch (err) {
-      summary.push({ portal: portal.name, status: 'error', found: 0, inserted: 0, errors: 1 });
-      log.error(`✗ ${portal.name} falló: ${(err as Error).message}`);
-    }
-  }
-
-  summary.push(await limpiar());
+  const cargas = await Promise.all(portales.map(cargar));
+  const summary = [...cargas, await limpiar()];
 
   const secs = ((Date.now() - startedAt) / 1000).toFixed(0);
   log.info(`──────── Resumen orchestrator (${secs}s) ────────`);
