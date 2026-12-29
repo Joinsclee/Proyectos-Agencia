@@ -1,5 +1,9 @@
 # Puesta en producción con la base nueva (20/10/2026)
 
+> **Para instalar el Radar desde cero, sigue [INSTALACION.md](./INSTALACION.md).** Este documento
+> cuenta cómo se recuperó una base concreta en esa fecha: sus cifras, su plan gratuito y sus
+> aplicaciones de Google y Azure ya creadas no valen para una instalación nueva.
+
 El proyecto de Supabase anterior (`uqlfgnylvnefhyuvtncd`) se borró tras quedar
 restringido por cuota. El actual es **`aspscrnvukrpuhsinswa`**, región
 `us-east-1`, plan gratuito.
@@ -53,7 +57,6 @@ toma las variables nuevas.
 ```
 SUPABASE_URL=https://aspscrnvukrpuhsinswa.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<la de role:service_role del panel>
-SUPABASE_ANON_KEY=<la de role:anon>
 RADAR_DATABASE_URL=postgresql://postgres.aspscrnvukrpuhsinswa:CLAVE@aws-0-us-east-1.pooler.supabase.com:5432/postgres
 APP_BASE_URL=https://<el dominio de produccion>
 ```
