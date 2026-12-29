@@ -249,7 +249,7 @@ const MAX_CUERPO_ASISTENTE = 16 * 1024 * 1024;
 const ADJUNTAR_REQUIERE_PLAN = {
   ok: false,
   motivo: 'adjunto_requiere_plan',
-  error: 'Adjuntar documentos e imágenes es parte del plan completo. '
+  error: 'Adjuntar documentos e imágenes es parte de Radar Pro. '
     + 'Puedes preguntarme lo que necesites escribiéndolo.',
 };
 

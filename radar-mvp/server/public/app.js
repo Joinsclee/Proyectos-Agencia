@@ -1729,7 +1729,7 @@ function montarGrupoHome(caja, pie, fichas, primeras) {
   const boton = document.createElement('button');
   const rotular = (abierto) => {
     boton.setAttribute('aria-expanded', String(abierto));
-    boton.textContent = abierto ? `Ver solo las primeras ${primeras}` : `Ver las ${restantes} restantes`;
+    boton.textContent = abierto ? 'Mostrar menos' : `Mostrar ${restantes} más`;
   };
   boton.type = 'button';
   boton.className = 'home-mas-btn boton boton-linea';
@@ -2032,10 +2032,10 @@ function renderAvisoBloqueo(plan, bloqueo, cupo, caja = $('aviso-bloqueo')) {
   const fichas = n === 1 ? '1 ficha de inmueble' : `${n} fichas de inmuebles`;
   const titulo = sinCupo ? `Se te acabó el cupo del mes con ${fichas} todavía ${n === 1 ? 'cerrada' : 'cerradas'}`
     : `Puedes abrir ${quedan === 1 ? '1 inmueble más' : `${quedan} inmuebles más`} este mes`;
-  const texto = sinCupo ? 'Son las de mayor descuento de esta búsqueda. Con el plan completo no hay límite.'
-    : 'Cada uno te muestra la dirección, el contacto y el aviso original.';
-  caja.innerHTML = enInicio ? RadarPiezas.pieza({ titulo: 'Se te acabó el cupo del mes', texto, boton: 'Ver el plan completo', href: '/planes' })
-    : tiraDeAviso(titulo, texto, 'Ver el plan completo', '/planes', sinCupo ? '' : ' es-saldo');
+  const texto = sinCupo ? 'Son las de mayor descuento de esta búsqueda. Con Radar Pro no hay límite.'
+    : 'Con la dirección, el contacto y el aviso original.';
+  caja.innerHTML = enInicio ? RadarPiezas.pieza({ titulo: 'Se te acabó el cupo del mes', texto, boton: 'Ver Radar Pro', href: '/planes' })
+    : tiraDeAviso(titulo, texto, 'Ver Radar Pro', '/planes', sinCupo ? '' : ' es-saldo');
 }
 const tiraDeAviso = (titulo, texto, boton, href, clase = '') => `<aside class="aviso-bloqueo${clase}">
   <div class="aviso-texto"><strong>${esc(titulo)}</strong><p>${esc(texto)}</p></div>
@@ -2686,6 +2686,8 @@ for (const caja of [$('ventana'), $('visor')]) {
  * el servidor y `c` lo que se sabe de la cuenta.
  */
 let fichaEnPantalla = null;
+/** La sección a la que pertenece cada clase de ficha, para marcarla en la barra. */
+const SECCION_DE = { portal: 'portal', banco: 'bancos', remate: 'remates' };
 /** La que quería abrir quien se quedó sin cupo. */
 let fichaSinCupo = null;
 let alturaDelListado = 0;
@@ -2769,6 +2771,7 @@ function pintarFicha(kind, p, { cupo = null, altura = 0 } = {}) {
   $('ficha-guardar').innerHTML = c.conCuenta ? botonDeGuardar(kind, p.id) : '';
   $('modal').classList.add('open');
   document.body.classList.add('con-ficha');
+  if (state.tab !== 'guardados') marcarPestana(SECCION_DE[kind]);
   document.title = `${c.titulo} | Radar CRECE`;
   historial.mostrada();
   irA(altura);
@@ -2784,6 +2787,7 @@ function ocultarFicha() {
   $('modal').classList.remove('open');
   $('modal-content').innerHTML = '';
   document.body.classList.remove('con-ficha');
+  marcarPestana(state.tab);
   document.title = TITULO_DE_LA_PAGINA;
   irA(alturaDelListado);
   devolverFoco();

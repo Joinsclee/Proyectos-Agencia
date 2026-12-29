@@ -471,7 +471,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       page.on('request', espia);
 
       const boton = seccion.locator('.home-mas-btn').first();
-      assert.equal(await boton.textContent(), `Ver las ${grupo.fichas.length - deEntrada} restantes`);
+      assert.equal(await boton.textContent(), `Mostrar ${grupo.fichas.length - deEntrada} más`);
       await boton.click();
       await tarjetas.nth(grupo.fichas.length - 1).waitFor();
       assert.equal(await tarjetas.count(), grupo.fichas.length);
@@ -484,7 +484,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await tarjetas.filter({ has: page.locator(MOTIVO) }).count(), grupo.fichas.length);
 
       // Y se puede volver a plegar.
-      assert.match((await boton.textContent()) ?? '', /Ver solo las primeras/);
+      assert.match((await boton.textContent()) ?? '', /Mostrar menos/);
       await boton.click();
       await tarjetas.nth(deEntrada).waitFor({ state: 'detached' });
       assert.equal(await tarjetas.count(), deEntrada);

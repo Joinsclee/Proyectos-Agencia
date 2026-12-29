@@ -148,19 +148,24 @@ body > main { flex: 1 0 auto; width: 100%; }
   display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; border: 3px solid var(--morado-oscuro);
   border-radius: 50%; background: var(--dorado); color: var(--noche); font-size: var(--t-15); font-weight: 600; line-height: 1;
 }
-.comparar table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* Separados: con los bordes fundidos, la columna que se queda quieta pierde su raya. */
+.comparar table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .comparar thead td { width: 19%; }
 .comparar :is(th, td) { padding: 0; text-align: left; vertical-align: top; }
 .comparar :is(th, td) + :is(th, td) { padding-left: 24px; }
 .comparar thead th { padding-bottom: 18px; }
 .comparar thead a { display: block; margin-top: 12px; font-size: var(--t-19); font-weight: 600; line-height: 1.25; }
-.comparar thead a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.comparar thead a { color: var(--morado); text-decoration: underline; text-underline-offset: 4px; }
 .comparar-foto { position: relative; }
 .comparar-foto :is(.card-img-wrap, .sin-foto) { aspect-ratio: 2 / 1; }
 .comparar-foto .numero { position: absolute; top: 10px; left: 10px; width: 32px; height: 32px; font-size: var(--t-17); }
 /* El área ya está en su fila: aquí le quitaría el sitio al número y al rótulo. */
 .comparar-foto .sin-foto { justify-content: center; text-align: center; }
 .comparar-foto .sin-foto b { display: none; }
+/* El número y «El mayor descuento» van encima de la foto: en una caja pequeña el aviso no cabe entre los dos. */
+@media (max-width: 1100px) {
+  .comparar-foto .sin-foto-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .premio { position: absolute; bottom: 10px; left: 10px; padding: 5px 11px; border-radius: var(--r-chico); background: var(--verde); color: var(--blanco); font-size: var(--t-15); font-weight: 600; }
 .comparar tbody :is(th, td) { padding-block: 13px; border-top: 1px solid var(--linea); }
 .comparar tbody th { color: var(--gris); font-weight: 400; }

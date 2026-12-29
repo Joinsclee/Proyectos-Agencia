@@ -24,7 +24,7 @@
     const requiere = p._acceso?.requiere ?? (conCuenta ? 'suscripcion' : 'registro');
     if (requiere === 'registro') return { llave: true, boton: 'Crear cuenta gratis', href: '/login', nota: `Con ella ${abre}` };
     if (requiere === 'cupo') return { llave: true, boton: 'Abrirla con mi cupo', href: propia, nota: `Usa una de tus fichas del mes: ${abre}` };
-    return { llave: true, boton: 'Ver el plan Pro', href: '/planes', nota: `Con el plan Pro ${abre}` };
+    return { llave: true, boton: 'Ver Radar Pro', href: '/planes', nota: `Con Radar Pro ${abre}` };
   }
   /** «La abriste con tu cupo», para quien tiene uno. */
   function loQueQueda(p, { cupo, limite }) {
@@ -36,7 +36,7 @@
     if (!c.aviso) return { nota: `Este aviso no trae un enlace a ${esc(fuente(p.source))}.${loQueQueda(p, c)}` };
     return {
       boton: `Ver el aviso en ${esc(fuente(p.source))}`, corto: 'Ver el aviso', href: c.aviso, fuera: true,
-      nota: `Ahí están el contacto y las condiciones de quien vende.${loQueQueda(p, c)}`,
+      nota: `En el aviso están el contacto y las condiciones de quien vende.${loQueQueda(p, c)}`,
     };
   }
   const enlaceDe = ({ boton, corto, href, fuera, baja }, enCorto = false) => {
@@ -153,7 +153,7 @@
     const d = ficha.discount_pct == null ? null : diferencia(ficha.discount_pct);
     return d && d.clase !== 'igual' ? `${d.texto} que el medio de su ${nivelDe(ficha.cascada_nivel)}` : valoracion(ficha).nombre;
   }
-  const rotulosDe = (nivel) => ['Precio por m² de este inmueble', `Precio medio de comparables en la ${nivel === 'ciudad' ? 'ciudad' : 'zona'}`];
+  const rotulosDe = (nivel) => ['Precio por m² de este inmueble', `Precio medio de comparables en ${{ ciudad: 'la ciudad', zona: 'la zona' }[nivelDe(nivel)] ?? 'el sector'}`];
   const porM2 = (ficha, propio, medio) => {
     const [suyo, elMedio] = rotulosDe(ficha.cascada_nivel);
     return `<dt>${suyo}</dt><dd>${pesos(propio)}</dd><dt>${elMedio}</dt><dd>${pesos(medio)}</dd>`;
@@ -245,7 +245,7 @@
 
   /** Lo que una ficha protegida guarda, en una frase y sin candados. */
   function cerrado(p, c, que = 'La dirección, el mapa, la descripción del anuncio y el contacto') {
-    const con = { '/login': 'tu cuenta gratis', '/planes': 'el plan Pro' };
+    const con = { '/login': 'tu cuenta gratis', '/planes': 'Radar Pro' };
     const { href } = llave(p, c);
     return `<p class="fic-cerrado muro-sus">${que} se abren con <a class="enlace" href="${esc(href)}">${con[href] ?? 'una de tus fichas del mes'}</a>.</p>`;
   }
@@ -270,7 +270,7 @@
     if (!estado) return `El plan gratuito incluye ${limite} reportes al mes.`;
     if (estado.ilimitado) return 'Tu plan incluye descargas ilimitadas.';
     const quedan = Number(estado.restantes ?? 0);
-    if (quedan <= 0) return `Agotaste los ${limite} reportes de este mes. El plan Pro los deja sin límite.`;
+    if (quedan <= 0) return `Agotaste los ${limite} reportes de este mes. Con Radar Pro no hay límite.`;
     return `Te ${quedan === 1 ? 'queda 1 reporte' : `quedan ${quedan} reportes`} de ${limite} este mes.`;
   }
   /** Lo que trae, según el archivo que genera `server/reporte.ts`: prometer otra cosa se descubre al abrirlo. */
@@ -285,7 +285,7 @@
         : `<button class="boton boton-linea boton-chico reporte-cta" type="button" data-reporte-kind="${esc(kind)}" data-reporte-id="${esc(p.id)}"><span>Descargar</span></button>`;
     return `<li class="reporte-box"><div><h3>Reporte para guardar o imprimir</h3><p>${textoDelReporte(kind)} <span data-reporte-cupo aria-live="polite">${esc(conCuenta ? queda : textoCupoReportes(null, limiteReportes))}</span></p></div>${boton}</li>`;
   }
-  const opinion = (kind, p) => `<li class="ai-wrap"><div><h3>Análisis con IA</h3><p>Compara con el mercado de la zona y da una opinión preliminar.</p></div>
+  const opinion = (kind, p) => `<li class="ai-wrap"><div><h3>Análisis con IA</h3><p>Compara con el mercado del sector y da una opinión preliminar.</p></div>
       <button class="boton boton-linea boton-chico ai-btn" type="button" data-ai-kind="${esc(kind)}" data-ai-id="${esc(p.id)}">Analizar</button></li>`;
   const listaCon = (encabezado, puntos) => (puntos?.length ? `<div><h4>${encabezado}</h4><ul>${puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
   const VEREDICTOS = { atractiva: 'atractiva', neutral: 'neutral', riesgosa: 'riesgosa' };

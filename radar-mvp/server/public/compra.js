@@ -13,8 +13,11 @@
   const MANTENIMIENTO = 0.05;
   /** Lo que deja de arriendo bruto al año, sobre lo que costó, un inmueble normal en Colombia. */
   const HABITUAL_PCT = { desde: 5, hasta: 8 };
-  /** Hasta dónde llega el mando. Por encima, casi siempre hay un dato mal escrito. */
+  /** Por encima, si lo escribió la persona, casi siempre hay un dato mal puesto. */
   const TOPE_PCT = 12;
+  /** El mando crece de cuatro en cuatro puntos hasta aquí: un inmueble muy barato frente a su sector pasa de 12%. */
+  const TOPE_MAXIMO_PCT = 24;
+  const TRAMO_DEL_TOPE_PCT = 4;
   /** El mando salta de cincuenta mil en cincuenta mil: nadie cobra un arriendo de $2.413.517. */
   const PASO_DEL_ARRIENDO = 50_000;
   const MESES = 12;
@@ -75,6 +78,8 @@
     const sobreLaCompra = (n) => (compra > 0 ? (n / compra) * 100 : 0);
     return { bruta: sobreLaCompra(alAno), neta: sobreLaCompra(neto), neto };
   }
+  /** Hasta dónde llega el mando para que ese arriendo quede dentro. */
+  const topeDelMando = (bruta) => Math.min(TOPE_MAXIMO_PCT, Math.max(TOPE_PCT, Math.ceil(bruta / TRAMO_DEL_TOPE_PCT) * TRAMO_DEL_TOPE_PCT));
   const arriendoDe = (compra, pct) => Math.round((compra * pct) / 100 / MESES / PASO_DEL_ARRIENDO) * PASO_DEL_ARRIENDO;
   const esHabitual = (bruta) => bruta >= HABITUAL_PCT.desde - 0.05 && bruta <= HABITUAL_PCT.hasta + 0.05;
 
@@ -84,8 +89,8 @@
     const { bruta, neta, neto } = rentabilidad(compra, arriendo, administracion);
     return `<b>${decimal(neta)}%</b> neto al año, ${millones(neto) === 'Sin precio' ? '$0' : millones(neto)}<small>${decimal(bruta)}% bruto</small>`;
   }
-  /** De dónde sale la neta, o qué falta por escribir. */
-  function explicacion(compra, arriendo, administracion) {
+  /** De dónde sale la neta, o qué falta por escribir. `estimado`: el arriendo de los avisos parecidos, si es el que hay puesto. */
+  function explicacion(compra, arriendo, administracion, estimado = 0) {
     if (!(arriendo > 0)) return 'Escribe cuánto crees que podrías cobrar de arriendo al mes, o mueve el control.';
     if (!(compra > 0)) return 'Escribe arriba el precio de compra para saber qué rentabilidad deja ese arriendo.';
     const conAdministracion = administracion > 0;
@@ -93,6 +98,9 @@
       + `${conAdministracion ? ` y ${pesos(administracion)} al mes de administración` : ''}. `
       + `${conAdministracion ? 'No incluye predial.' : 'No incluye administración ni predial.'}`;
     if (rentabilidad(compra, arriendo, administracion).bruta <= TOPE_PCT) return cuenta;
+    if (arriendo === estimado) {
+      return `<strong>Deja más de lo habitual porque aquí se paga poco por la compra frente a lo que se cobra de arriendo cerca.</strong> Confirma ese arriendo antes de contar con él. ${cuenta}`;
+    }
     return `<strong class="rent-atipico">Revisa este número: lo habitual es entre 5% y 8% bruto al año.</strong> ${cuenta}`;
   }
 
@@ -106,7 +114,7 @@
       <div class="rent-box">
         <div class="rent-cifras"><label class="rent-mes"><input class="rent-input" data-rent type="text" inputmode="numeric" autocomplete="off" placeholder="$ 0" value="${esc(importes.arriendo)}" aria-label="Arriendo al mes"> al mes</label>
           <p class="rent-result" aria-live="polite"></p></div>
-        <div class="mueve-eje"><ul class="mueve-zonas" aria-hidden="true"><li style="--parte:${desde}"></li><li class="es-habitual" style="--parte:${hasta - desde}"><span>Lo habitual, de ${desde}% a ${hasta}%</span></li><li style="--parte:${TOPE_PCT - hasta}"></li></ul>
+        <div class="mueve-eje"><ul class="mueve-zonas" aria-hidden="true"><li style="--parte:${desde}"></li><li class="es-habitual" style="--parte:${hasta - desde}"><span>Lo habitual, de ${desde}% a ${hasta}%</span></li><li data-resto style="--parte:${TOPE_PCT - hasta}"></li></ul>
           <input type="range" data-rent-mando min="0" max="${TOPE_PCT}" step="0.1" value="0" aria-label="Arriendo al mes, según lo que deja al año"></div>
         <p class="nota rent-nota"></p>
         <div class="rent-pie"><label class="rent-admin">Administración al mes <input class="rent-input" data-admin type="text" inputmode="numeric" autocomplete="off" placeholder="$ 0" value="${esc(importes.administracion)}"></label>${guardar}</div>
@@ -126,6 +134,6 @@
   }
 
   global.RadarCompra = {
-    TOPE_PCT, gastos, escribirGastos, costos, rentabilidad, arriendoDe, esHabitual, deja, explicacion, arriendo, arriendoMedio,
+    HABITUAL_PCT, gastos, escribirGastos, costos, rentabilidad, arriendoDe, topeDelMando, esHabitual, deja, explicacion, arriendo, arriendoMedio,
   };
 })(globalThis);

@@ -407,7 +407,7 @@
       <p><strong>Se te acabaron las consultas de este mes.</strong></p>
       <p>Puedes seguir usando el Radar con normalidad${
         dias ? `, y el ${dias === 1 ? 'mañana' : `día 1, en ${dias} días`} vuelves a tener consultas` : ''
-      }. Con el plan Pro no hay límite.</p>
+      }. Con Radar Pro no hay límite.</p>
       <a class="boton boton-chico" href="/planes">Quitar el límite</a>`;
     hilo.appendChild(aviso);
     hilo.scrollTop = hilo.scrollHeight;
@@ -493,7 +493,7 @@
       const clip = $('asistente-adjuntar');
       if (clip) clip.hidden = true;
       const pie = document.querySelector('.asis-pie');
-      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte del plan completo.';
+      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte de Radar Pro.';
     }
     if (Array.isArray(window.__asistenteLimites)) limites = null;
   }

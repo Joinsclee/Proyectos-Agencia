@@ -305,8 +305,11 @@
   .vecina { min-height: 44px; }
   .aviso-bloqueo:not(.pieza) .boton { width: 100%; }
   /* Mientras le queden, el saldo es un dato: el paso a los planes va como enlace, no como botón. */
-  .aviso-bloqueo.es-saldo { gap: 0; padding: 14px 16px 4px; margin-bottom: 20px; }
-  .aviso-bloqueo.es-saldo .boton { justify-content: flex-start; padding: 0; box-shadow: none; }
+  .aviso-bloqueo.es-saldo { flex-wrap: nowrap; gap: 14px; padding: 8px 16px; margin-bottom: 16px; }
+  .aviso-bloqueo.es-saldo .boton { flex: none; width: auto; padding: 0; box-shadow: none; text-decoration: underline; text-underline-offset: 4px; }
+  .aviso-bloqueo.es-saldo .aviso-texto { flex: 1 1 auto; line-height: 1.25; }
+  /* Lo que trae cada uno ya lo dice su tarjeta. */
+  .aviso-bloqueo.es-saldo .aviso-texto p { display: none; }
   .filtros-campos { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .filtros-pie { position: sticky; bottom: -20px; margin: 22px -20px -20px; padding: 14px 20px 20px; background: var(--blanco); }
   .filtros-pie .boton { flex: 1; }

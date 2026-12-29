@@ -68,9 +68,11 @@ test('la invitación dice cuántas al mes, con el cupo que manda el servidor, y 
 
 test('las estrellas se explican con las categorías del motor, y sin palabras de estadístico', () => {
   const conEstrellas = (['oportunidad_fuerte', 'oportunidad', 'interesante', 'abajo_mercado'] as const).map((t) => clasePorTier(t)!.lectura);
+  for (const lectura of conEstrellas) assert.ok(dice(estrellas()).includes(lectura), `falta «${lectura}»`);
+  // El nombre va en cada tarjeta: la leyenda dice cuánto menos hay que pedir para ganarlas.
+  assert.match(dice(leyenda()), /25% o más por debajo.*entre 20% y 25%.*entre 10% y 20%.*menos del 10%/);
   for (const html of [leyenda(), estrellas()]) {
     const texto = dice(html);
-    for (const lectura of conEstrellas) assert.ok(texto.includes(lectura), `falta «${lectura}»`);
     assert.doesNotMatch(texto, /mediana|cuartil|decil|percentil|Índice CRECE/i);
   }
   assert.match(leyenda(), /<button[^>]*data-abre-estrellas/);

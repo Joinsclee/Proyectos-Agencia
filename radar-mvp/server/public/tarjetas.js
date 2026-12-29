@@ -92,7 +92,7 @@
     const { desbloqueada, requiere } = p._acceso ?? {};
     const texto = desbloqueada ? 'Ya la abriste'
       : requiere === 'cupo' && limite ? `Usa 1 de tus ${limite}`
-        : requiere === 'suscripcion' ? 'Se abre con el plan Pro' : '';
+        : requiere === 'suscripcion' ? 'Se abre con Radar Pro' : '';
     return texto && `<p class="card-cupo">${texto}</p>`;
   }
 

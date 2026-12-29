@@ -128,7 +128,7 @@
 
   function accion(p, c, tapado) {
     if (tapado) return llave(p, { ...c, abre: LO_QUE_ABRE });
-    const nota = `Ahí están el juzgado, el radicado y las condiciones para participar.${loQueQueda(p, c)}`;
+    const nota = `Incluye el juzgado, el radicado y las condiciones para participar.${loQueQueda(p, c)}`;
     if (p.features?.copia_publicacion) return { boton: 'Ver la publicación oficial', corto: 'Ver la publicación', baja: 'fic-publicacion', nota };
     if (hayDato(p.court) || hayDato(p.case_number)) return { boton: 'Ver los datos del proceso', corto: 'Ver el proceso', baja: 'fic-proceso', nota };
     return { nota: `El aviso no trae los datos del proceso.${loQueQueda(p, c)}` };

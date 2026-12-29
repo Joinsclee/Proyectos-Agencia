@@ -741,7 +741,7 @@ export function bloqueDeFuente(
       // Llamar «mercancía» a la casa de alguien es frío para lo que se está
       // vendiendo, y la frase explicaba una obviedad del canal.
       criterio: `Una oportunidad por ciudad, todas al menos ${DESCUENTO_MIN_PORTADA_PORTAL}% por debajo de `
-        + 'ofertas similares de su zona.',
+        + 'ofertas similares de su sector.',
     },
     banco: {
       id: 'bancos',
@@ -751,7 +751,7 @@ export function bloqueDeFuente(
       // cómo ordenamos por dentro, no qué está mirando quien lee. Y de paso
       // pedía perdón por un descuento pequeño antes de que nadie se quejara.
       criterio: 'Inmuebles que los bancos recibieron de clientes que no pudieron pagar su crédito y '
-        + 'ahora quieren vender, ordenados por descuento contra ofertas similares de su zona.',
+        + 'ahora quieren vender, ordenados por descuento contra ofertas similares de su sector.',
     },
     remate: {
       id: 'remates',

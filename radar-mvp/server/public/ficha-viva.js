@@ -8,7 +8,7 @@
  */
 (function (global) {
   const { pesos } = global.RadarRegla;
-  const { TOPE_PCT, escribirGastos, rentabilidad, arriendoDe, esHabitual, deja, explicacion, arriendoMedio } = global.RadarCompra;
+  const { HABITUAL_PCT, escribirGastos, rentabilidad, arriendoDe, topeDelMando, esHabitual, deja, explicacion, arriendoMedio } = global.RadarCompra;
 
   /* ── Las cuentas ── */
 
@@ -35,12 +35,17 @@
     if (!mando) return;
     const compra = base > 0 ? acquisitionTotal : 0;
     const { bruta } = rentabilidad(compra, monthlyRent, monthlyAdmin);
-    if (!mueveElMando) mando.value = String(Math.min(TOPE_PCT, bruta));
+    if (!mueveElMando) {
+      const tope = topeDelMando(bruta);
+      mando.max = String(tope);
+      calc.querySelector('[data-resto]')?.style.setProperty('--parte', String(tope - HABITUAL_PCT.hasta));
+      mando.value = String(Math.min(tope, bruta));
+    }
     mando.disabled = !compra;
     mando.setAttribute('aria-valuetext', monthlyRent > 0 ? `${pesos(monthlyRent)} al mes` : 'Sin arriendo');
     calc.querySelector('.es-habitual')?.classList.toggle('es-activa', monthlyRent > 0 && esHabitual(bruta));
     pintar(calc, '.rent-result', deja(compra, monthlyRent, monthlyAdmin));
-    pintar(calc, '.rent-nota', explicacion(compra, monthlyRent, monthlyAdmin));
+    pintar(calc, '.rent-nota', explicacion(compra, monthlyRent, monthlyAdmin, Number(calc.dataset.arriendoEstimado) || 0));
   }
   /** El mando va en porcentaje de lo que cuesta la compra; lo que se escribe es el arriendo que sale de ahí. */
   function moverArriendo(mando, tarifas) {
@@ -96,6 +101,7 @@
     estado.hidden = !dice;
     const campo = calc.querySelector('[data-rent]');
     if (!dice || campo.value) return;
+    calc.dataset.arriendoEstimado = String(Math.round(mercado.median_monthly_rent));
     campo.value = pesos(mercado.median_monthly_rent);
     recalcular(calc, tarifas);
   }

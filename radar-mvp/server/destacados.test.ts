@@ -494,7 +494,7 @@ test('portada: a portales no entra nada por debajo de 25% ni sin foto; a bancos,
 test('portada: el bloque de portales dice la regla con la que elige', () => {
   assert.equal(
     bloqueDeFuente('portal', cincoPorCiudad(12), 31).criterio,
-    'Una oportunidad por ciudad, todas al menos 25% por debajo de ofertas similares de su zona.',
+    'Una oportunidad por ciudad, todas al menos 25% por debajo de ofertas similares de su sector.',
   );
 });
 

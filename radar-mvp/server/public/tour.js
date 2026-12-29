@@ -153,7 +153,7 @@ const PASOS = [
     texto: `Con una cuenta gratuita puedes consultar ${window.CUPO_FREE_MENSUAL ?? 20} fichas completas al mes: `
       + 'dirección exacta, todas las fotos, el análisis y los comparables (los inmuebles parecidos de la '
       + 'zona con los que calculamos el precio). Las que consultes quedan disponibles en tu cuenta. '
-      + 'Con el plan completo no hay límite.',
+      + 'Con Radar Pro no hay límite.',
   },
 ];
 

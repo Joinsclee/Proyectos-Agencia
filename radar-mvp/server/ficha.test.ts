@@ -46,7 +46,7 @@ test('una ficha abierta trae la acción, lo que se vende, los costos y el arrien
   const texto = dice(html);
   for (const parte of [
     'Oportunidad Fuerte', 'Apartamento en Laureles, Medellín', '67 m², 3 habitaciones, 2 baños, 1 garaje, estrato 4', 'Publicado en FincaRaíz', '$158 millones',
-    '60% menos', 'Ver el aviso en FincaRaíz', 'Ahí están el contacto y las condiciones de quien vende.', 'Qué se vende', '$220.000 al mes', 'Balcón, Ascensor',
+    '60% menos', 'Ver el aviso en FincaRaíz', 'En el aviso están el contacto y las condiciones de quien vende.', 'Qué se vende', '$220.000 al mes', 'Balcón, Ascensor',
     'Calle de Ejemplo 1', 'Apartamento con vista al parque.', 'Ubicación aproximada', 'Reporte para guardar o imprimir', 'Análisis con IA',
     'Lo que cuesta comprarlo', 'Con ese precio, la compra completa rondaría $160,8 millones', 'Si lo arriendas',
   ]) assert.ok(texto.includes(parte), `falta «${parte}» en: ${texto}`);
@@ -68,7 +68,7 @@ test('una ficha protegida dice qué se gana y no deja huecos donde falta el dato
 test('lo que falta para abrirla depende de la cuenta', () => {
   const con = (requiere: string) => RadarFicha.inmueble({ ...PROTEGIDA, _acceso: { completa: false, requiere } }, contexto({ aviso: null }));
   assert.match(con('cupo'), /href="\/\?kind=portal&amp;id=7">Abrirla con mi cupo/);
-  assert.match(con('suscripcion'), /href="\/planes">Ver el plan Pro/);
+  assert.match(con('suscripcion'), /href="\/planes">Ver Radar Pro/);
   const abierta = { ...ABIERTA, _acceso: { completa: true, desbloqueada: true } };
   assert.match(dice(RadarFicha.inmueble(abierta, contexto({ cupo: { ilimitado: false, restantes: 14 } }))), /La abriste con tu cupo\. Te quedan 14 de 20 este mes/);
   assert.doesNotMatch(dice(RadarFicha.inmueble(abierta, contexto({ cupo: { ilimitado: true } }))), /con tu cupo/);
@@ -96,7 +96,7 @@ test('la comparación sale entera de una respuesta: precio medio, parecidos y re
   assert.match(dice(frases), /Al precio medio de su sector costaría unos \$394 millones\. De 31 apartamentos parecidos, ninguno pide menos/);
   assert.deepEqual([regla.propio, regla.medio, regla.total], [2_358_209, 5_883_117, 31]);
   assert.equal(enCorto, '60% menos que el medio de su sector');
-  assert.equal(dice(porM2), 'Precio por m² de este inmueble $2.358.209 Precio medio de comparables en la zona $5.883.117');
+  assert.equal(dice(porM2), 'Precio por m² de este inmueble $2.358.209 Precio medio de comparables en el sector $5.883.117');
 });
 
 test('sin parecidos no hay regla ni diferencia, y se dice por qué', () => {
@@ -187,6 +187,19 @@ test('la rentabilidad descuenta los meses vacíos, el mantenimiento y la adminis
   assert.ok(Math.abs(neta - 4.62) < 0.001);
   assert.equal(RadarCompra.rentabilidad(200_000_000, 100_000, 500_000).neto, 0, 'nunca deja menos de cero');
   assert.deepEqual([RadarCompra.esHabitual(5), RadarCompra.esHabitual(8), RadarCompra.esHabitual(11.8)], [true, true, false]);
+});
+
+test('el arriendo que estima Radar no se pone en duda, y el que escribe la persona sí', () => {
+  // 15% bruto: una compra muy barata frente a lo que se cobra cerca.
+  const [compra, arriendo] = [160_000_000, 2_000_000];
+  assert.match(RadarCompra.explicacion(compra, arriendo, 0), /Revisa este número/);
+  const deRadar = RadarCompra.explicacion(compra, arriendo, 0, arriendo);
+  assert.doesNotMatch(deRadar, /Revisa este número|rent-atipico/);
+  assert.match(dice(deRadar), /Deja más de lo habitual .* Confirma ese arriendo antes de contar con él/);
+});
+
+test('el mando del arriendo llega hasta el estimado, sin pasar de un tope', () => {
+  assert.deepEqual([0, 7, 12, 12.1, 15, 80].map(RadarCompra.topeDelMando), [12, 12, 12, 16, 16, 24]);
 });
 
 test('lo que ajustó la persona vuelve con su fecha, y manda sobre lo del aviso', () => {

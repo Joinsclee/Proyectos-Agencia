@@ -69,7 +69,7 @@
   /* ── Estrellas ── */
 
   function leyenda() {
-    return `<ul>${CON_ESTRELLAS.map((t) => `<li>${estrellasHTML(t.estrellas, t.huecas)}${t.lectura}</li>`).join('')}</ul>
+    return `<ul>${CON_ESTRELLAS.map((t) => `<li>${estrellasHTML(t.estrellas, t.huecas)}${t.umbral}</li>`).join('')}</ul>
       <button class="enlace" type="button" data-abre-estrellas>Qué significan las estrellas</button>`;
   }
 
