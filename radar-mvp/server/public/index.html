@@ -176,7 +176,13 @@
   </dialog>
   <dialog class="visor sistema" id="visor" aria-label="Fotos del inmueble"></dialog>
 
-  <!-- Asistente. Lo abre «Pregúntale a Mateo», en la barra de secciones. -->
+  <!-- Mateo. El botón flota sobre toda la página, solo con cuenta y con el asistente configurado. Ver `asistente.js`. -->
+  <div class="mateo-flotante sistema">
+    <button class="boton boton-dorado" id="asistente-btn" type="button" hidden aria-label="Pregúntale a Mateo" aria-expanded="false" aria-controls="asistente-panel">
+      <svg class="icono" aria-hidden="true"><use href="#s-charla"/></svg>
+      <span><span class="solo-computador">Pregúntale a </span>Mateo</span>
+    </button>
+  </div>
   <section class="asis-panel sistema" id="asistente-panel" role="dialog" aria-modal="false"
            aria-label="Mateo, el asistente del Radar" aria-hidden="true">
     <header class="asis-cab">

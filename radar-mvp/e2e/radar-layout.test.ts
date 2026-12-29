@@ -605,7 +605,7 @@ async function abrirComo(cuenta: Cuenta, width: number) {
   }
   const cuentaDePrueba = { ok: true, account: { plan: cuenta === 'pro' ? 'pro' : 'free', hitos: ['bienvenida'] } };
   const respuestas: Record<string, unknown> = {
-    '/api/config': { comunidadUrl: 'https://comunidad.example/', formacion: { kitUrl: 'https://formacion.example/' } },
+    '/api/config': { comunidadUrl: 'https://comunidad.example/', formacion: { kitUrl: 'https://formacion.example/' }, asistenteReady: true },
     '/api/favorites': {
       ok: true,
       user: { name: 'Persona de prueba', email: 'persona@example.com' },
@@ -626,6 +626,35 @@ async function abrirComo(cuenta: Cuenta, width: number) {
   await page.evaluate(() => document.fonts.ready);
   return { context, page };
 }
+
+test('con cuenta, Mateo flota a la vista en toda la página y no tapa lo que hay abajo', async () => {
+  for (const width of [390, 1280]) {
+    const { context, page } = await abrirComo('gratis', width);
+    const boton = page.getByRole('button', { name: 'Pregúntale a Mateo', exact: true });
+    await boton.waitFor();
+    // Con todo lo demás sin contestar, la página puede quedarse corta: aquí hace falta que baje.
+    await page.addStyleTag({ content: 'body { min-height: 3000px; }' });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const { arriba, abajo, tope } = await page.evaluate(() => {
+      const caja = document.querySelector('#asistente-btn')!.getBoundingClientRect();
+      const barras = Array.from(document.querySelectorAll('.tabs-bar, #cookie-banner'))
+        .filter((barra) => getComputedStyle(barra).position === 'fixed')
+        .map((barra) => barra.getBoundingClientRect().top);
+      return { arriba: caja.top, abajo: caja.bottom, tope: Math.min(innerHeight, ...barras) };
+    });
+    assert.ok(arriba > 0 && abajo <= tope, `${width} px: el botón va de ${arriba} a ${abajo} y solo hay sitio hasta ${tope}`);
+
+    await boton.click();
+    await page.locator('#asistente-panel.abierto').waitFor();
+    assert.equal(await boton.isVisible(), false, 'el botón se queda encima de la conversación');
+    await page.locator('#asistente-cerrar').click();
+    assert.equal(await boton.evaluate((uno) => uno === document.activeElement), true, 'al cerrar, el foco no vuelve al botón');
+    await context.close();
+  }
+  const { context, page } = await abrirComo('sin cuenta', 390);
+  assert.equal(await page.locator('#asistente-btn').isVisible(), false);
+  await context.close();
+});
 
 test('la cabecera cabe en el celular con cada tipo de cuenta', async () => {
   for (const cuenta of ['sin cuenta', 'gratis', 'pro'] as const) {
