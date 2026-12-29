@@ -1478,6 +1478,15 @@ const server = createServer({ maxHeaderSize: CABECERA_MAXIMA }, manejarPeticion)
 /** Ciudades con más inventario: se precargan sus comparables para que la primera
  *  ficha abra al instante en vez de esperar a que se cargue el baseline. */
 const WARM_CITIES = ['bogota', 'medellin', 'cali'];
+/**
+ * Las que siguen, todas con más de 3.000 avisos (28 de diciembre de 2026). Leer una de estas por
+ * primera vez cuesta entre 4 y 8 páginas de unos 2,5 s: quien abría la primera ficha de Envigado
+ * esperaba más de 20 s por la comparación. Las demás ciudades caben en una o dos páginas.
+ */
+const WARM_CITIES_DESPUES = [
+  'barranquilla', 'envigado', 'pereira', 'manizales', 'rionegro', 'cartagena', 'sabaneta', 'bucaramanga', 'santa marta', 'chia',
+  'el retiro', 'cajica',
+];
 
 /**
  * En modo demo, traer el volcado ANTES de escuchar.
@@ -1632,6 +1641,9 @@ server.listen(PORT, () => {
     // solo al administrador y no tienen por qué adelantarse a nada.
     .then(() => warmMetricas())
     .then(() => log.info('Métricas de operación precalculadas'))
+    // Al final del todo: son unas sesenta páginas y varios minutos, que no pueden retrasar lo de arriba.
+    .then(() => warmCityPools(WARM_CITIES_DESPUES, 0))
+    .then(() => log.info('Comparables precargados: ' + WARM_CITIES_DESPUES.join(', ')))
     .catch(() => { /* el precalentamiento es best-effort */ });
 });
 }
