@@ -21,6 +21,7 @@ let permisos: Record<string, any>;
 /** Hasta cuándo deja la base cada pago al aprobarlo. */
 let dura: Record<string, string>;
 let baseCaida: boolean;
+let cuentasCaidas: boolean;
 
 const cuenta = () => ({ id: ANA, aud: 'authenticated', email: 'ana@ejemplo.test', user_metadata: {}, app_metadata: permisos });
 const cumple = (pago: Pago, filtros: URLSearchParams) => [...filtros].every(([campo, valor]) => (
@@ -39,6 +40,7 @@ const base = createServer(async (req, res) => {
   };
 
   if (url.pathname === `/auth/v1/admin/users/${ANA}`) {
+    if (req.method === 'PUT' && cuentasCaidas) return contestar({ message: 'sin cuentas' }, 500);
     if (req.method === 'PUT') permisos = { ...permisos, ...cuerpo.app_metadata };
     return contestar(cuenta());
   }
@@ -95,7 +97,7 @@ const avisa = (reference: string, status: string) => {
   }, checksum.toUpperCase());
 };
 
-beforeEach(() => { pagos = []; permisos = {}; dura = {}; baseCaida = false; });
+beforeEach(() => { pagos = []; permisos = {}; dura = {}; baseCaida = false; cuentasCaidas = false; });
 
 test('con llaves de producción se cobra de verdad: ni la página ni el pago dicen que sea de prueba', async () => {
   assert.deepEqual(estadoDelCobro(), { paymentReady: true, paymentSandbox: false });
@@ -182,5 +184,34 @@ test('si la base falla a mitad, el aviso se da por fallido para que Wompi lo rep
 
   baseCaida = false;
   await avisa(reference, 'APPROVED');
+  assert.equal((await getAccount(ANA)).plan, 'pro');
+});
+
+test('un aviso repetido no deshace lo que un administrador decidió después', async () => {
+  const { reference } = await pagar();
+  await avisa(reference, 'APPROVED');
+  permisos = { ...permisos, subscription_status: 'canceled', plan: 'free', subscription_source: 'admin' };
+
+  await avisa(reference, 'APPROVED');
+  await getWompiPayment(ANA, reference);
+
+  assert.deepEqual([permisos.subscription_status, permisos.plan], ['canceled', 'free']);
+
+  permisos.subscription_valid_until = undefined;
+  await avisa((await pagar(60)).reference, 'APPROVED');
+  assert.equal((await getAccount(ANA)).plan, 'pro', 'si vuelve a pagar, vuelve a tenerlo');
+});
+
+test('no se dice que Radar Pro está activo si la cuenta no se pudo cambiar, y al volver a mirar se arregla', async () => {
+  const { reference } = await pagar();
+  cuentasCaidas = true;
+  await assert.rejects(avisa(reference, 'APPROVED'));
+
+  const aMedias = await getWompiPayment(ANA, reference);
+  assert.deepEqual([aMedias.ok, !aMedias.ok && aMedias.status], [false, 503]);
+
+  cuentasCaidas = false;
+  const visto = await getWompiPayment(ANA, reference);
+  assert.equal(visto.ok && visto.payment.status, 'APPROVED');
   assert.equal((await getAccount(ANA)).plan, 'pro');
 });

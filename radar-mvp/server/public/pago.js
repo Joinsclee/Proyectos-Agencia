@@ -47,6 +47,12 @@ const PANTALLAS = {
     texto: 'Ya puedes abrir todas las fichas durante 30 días.',
     boton: { texto: 'Explorar como Pro', href: '/' },
   },
+  vencido: {
+    icono: 'voided',
+    titulo: 'Este pago ya venció',
+    texto: 'Tuviste Radar Pro hasta la fecha de abajo. Puedes renovarlo cuando quieras.',
+    boton: { texto: 'Renovar Radar Pro', href: '/planes' },
+  },
   rechazado: {
     icono: 'error',
     titulo: 'El pago no pasó',
@@ -137,7 +143,8 @@ async function consultar() {
     preguntarDeNuevo();
     return;
   }
-  const final = SEGUN_WOMPI[datos.payment.status];
+  const vencido = datos.payment.status === 'APPROVED' && Date.parse(datos.payment.validUntil) <= Date.now();
+  const final = vencido ? 'vencido' : SEGUN_WOMPI[datos.payment.status];
   if (final) return mostrar(final, datos.payment);
   mostrar(lleva() < TARDA_MS ? 'espera' : 'tarda', datos.payment);
   preguntarDeNuevo();

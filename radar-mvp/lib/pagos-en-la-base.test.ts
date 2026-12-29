@@ -22,9 +22,9 @@ const crear = (letra: string, quien = ANA, entorno = 'prod') => base.sql(
    values ('${referencia(letra)}', '${quien}', '${entorno}', 4990000);`, 'service_role',
 );
 let avisos = 0;
-const orden = (letra: string, estado: string, cuando: number, firma?: string) => {
+const orden = (letra: string, estado: string, cuando: number, firma?: string, transaccion = `tx-${letra}`) => {
   avisos += 1;
-  return `select applied from public.apply_wompi_payment_event('${referencia(letra)}', 'tx-${letra}', '${estado}', 'CARD',
+  return `select applied from public.apply_wompi_payment_event('${referencia(letra)}', '${transaccion}', '${estado}', 'CARD',
     4990000, 'COP', ${cuando}, '${firma ?? avisos.toString(16).padStart(64, '0')}', 30);`;
 };
 const avisar = (...args: Parameters<typeof orden>) => base.sql(orden(...args), 'service_role');
@@ -105,6 +105,27 @@ describe('pagos', { skip: posible ? false : 'sin Postgres en este equipo' }, () 
       assert.equal(avisar('A', 'PENDING', dia(4)), 'f');
 
       assert.equal(hasta('A'), '2027-02-04');
+    });
+
+    test('si el primer intento no pasa y el segundo sí, manda el que se cobró', () => {
+      crear('A');
+      avisar('A', 'DECLINED', dia(1), undefined, 'intento-1');
+      avisar('A', 'APPROVED', dia(2), undefined, 'intento-2');
+      const cobrado = () => base.sql(`select status || ' ' || transaction_id from public.radar_payments where reference = '${referencia('A')}';`);
+      assert.equal(cobrado(), 'APPROVED intento-2');
+
+      avisar('A', 'VOIDED', dia(3), undefined, 'intento-1');
+      assert.equal(cobrado(), 'APPROVED intento-2', 'anular el que no se cobró no quita lo pagado');
+    });
+
+    test('borrar la cuenta no borra lo que se cobró', () => {
+      base.sql(`insert into auth.users (id, email) values ('33333333-3333-4333-8333-333333333333', 'eva@ejemplo.test');`, 'supabase_admin');
+      crear('E', '33333333-3333-4333-8333-333333333333');
+      avisar('E', 'APPROVED', dia(1));
+      base.sql(`delete from auth.users where email = 'eva@ejemplo.test';`, 'supabase_admin');
+
+      assert.equal(base.sql(`select status || coalesce(user_id::text, ' sin cuenta') from public.radar_payments where reference = '${referencia('E')}';`), 'APPROVED sin cuenta');
+      assert.equal(avisar('E', 'VOIDED', dia(2)), 't', 'Wompi puede seguir avisando');
     });
   });
 

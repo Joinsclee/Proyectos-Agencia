@@ -643,6 +643,10 @@ export async function applyWompiSubscription(
     // Sin nada pagado por delante solo se quita lo que se pagó: ni la cortesía ni lo que dio un administrador.
     if (!vigente && (evento.status === 'APPROVED' || !esDePago(metadata.subscription_source))) return metadata;
 
+    // Una anulación no devuelve el plan a quien se lo quitó un administrador.
+    const mandaUnAdministrador = metadata.subscription_source === 'admin';
+    if (mandaUnAdministrador && evento.status === 'VOIDED') return metadata;
+
     const history = readSubscriptionAudit(metadata);
     const pago = evento.dePrueba ? 'Pago de prueba' : 'Pago';
     const note = evento.status === 'APPROVED' ? `${pago} confirmado por Wompi`
@@ -650,6 +654,8 @@ export async function applyWompiSubscription(
     const anotado = history.some((event) => (
       event.providerReference === evento.reference && event.providerTransactionId === evento.transactionId && event.note === note
     ));
+    // Wompi repite sus avisos: uno ya visto no deshace lo que se decidió después a mano.
+    if (anotado && mandaUnAdministrador) return metadata;
     const toStatus = vigente ? 'active' : 'canceled';
     if (
       anotado && metadata.subscription_status === toStatus

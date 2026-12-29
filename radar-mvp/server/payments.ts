@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { env } from '../lib/env.js';
+import { createLogger } from '../lib/logger.js';
 import { supabase } from '../lib/supabase.js';
 import { applyWompiSubscription, getAccount, type PagoVigente } from './account.js';
 import { DIAS_PARA_RENOVAR } from './commercial.js';
@@ -17,6 +18,8 @@ import {
   type EntornoDeWompi,
   type WompiPaymentStatus,
 } from './wompi.js';
+
+const log = createLogger('pagos');
 
 const PaymentReferenceSchema = z.string()
   .trim()
@@ -138,7 +141,31 @@ export async function getWompiPayment(userId: string, referenceInput: unknown) {
     .maybeSingle();
   if (error) return { ok: false as const, status: 500, error: 'No se pudo consultar el pago' };
   if (!data) return { ok: false as const, status: 404, error: 'Pago no encontrado' };
-  return { ok: true as const, payment: publicPayment(data as PaymentRow) };
+  const pago = data as PaymentRow;
+  try {
+    await ponerLaCuentaAlDia(userId, pago);
+  } catch (causa) {
+    log.error(`el pago ${pago.reference} está aprobado y la cuenta no se pudo actualizar: ${String(causa)}`);
+    return { ok: false as const, status: 503, error: 'El pago está aprobado. Estamos activando tu plan.' };
+  }
+  return { ok: true as const, payment: publicPayment(pago) };
+}
+
+/**
+ * Quien mira un pago aprobado va a leer que Radar Pro está activo, así que tiene que ser verdad:
+ * el aviso de Wompi pudo guardar el pago y fallar justo al cambiar la cuenta.
+ */
+async function ponerLaCuentaAlDia(userId: string, pago: PaymentRow): Promise<void> {
+  const aprobadoYVigente = pago.status === 'APPROVED' && Date.parse(pago.valid_until ?? '') > Date.now();
+  // Un pago de prueba no da nada cuando ya se cobra de verdad.
+  if (!aprobadoYVigente || !pago.transaction_id || pago.environment !== llavesDeWompi()?.entorno) return;
+  await applyWompiSubscription(userId, {
+    status: 'APPROVED',
+    reference: pago.reference,
+    transactionId: pago.transaction_id,
+    eventAt: pago.paid_at ?? pago.updated_at,
+    dePrueba: pago.environment === 'test',
+  }, () => pagoVigente(userId, pago.environment));
 }
 
 /** Si no se puede leer, lanza: Wompi repite el aviso y la cuenta se pone al día entonces. */
@@ -185,15 +212,16 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
     p_checksum: verified.event.signature.checksum.toLowerCase(),
     p_access_days: RADAR_PRO_ACCESS_DAYS,
   });
-  const row = (Array.isArray(data) ? data[0] : data) as (PaymentRow & { user_id: string; applied: boolean }) | null;
+  const row = (Array.isArray(data) ? data[0] : data) as (PaymentRow & { user_id: string | null; applied: boolean }) | null;
   if (error || !row) {
     return { ok: false as const, status: 500, error: 'No se pudo conciliar el evento de pago' };
   }
 
   // Se reconcilia incluso en eventos duplicados: si Supabase Auth falló después
   // de persistir el primer webhook, el reintento de Wompi repara el acceso.
-  if (row.status === 'APPROVED' || row.status === 'VOIDED') {
-    const { user_id: userId, status, reference } = row;
+  // Sin `user_id`, la cuenta se borró después de pagar y no hay a quién cambiarle el plan.
+  const { user_id: userId, status, reference } = row;
+  if (userId && (status === 'APPROVED' || status === 'VOIDED')) {
     await applyWompiSubscription(userId, {
       status,
       reference,

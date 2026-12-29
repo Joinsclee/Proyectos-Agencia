@@ -5,6 +5,10 @@
 --
 -- Ahora los pagos aprobados de una persona van uno detrás de otro. Si uno se anula, los demás
 -- se recolocan. No borra ni cambia pagos ya hechos. Se puede aplicar dos veces.
+--
+-- Una referencia puede llevar varios intentos: si el primero no pasa y el segundo sí, el que
+-- vale es el que se cobró. Y borrar una cuenta ya no borra sus pagos: quedan sin nombre, que
+-- hacen falta para la contabilidad y para las devoluciones.
 
 alter table public.radar_payments add column if not exists access_days integer;
 
@@ -15,6 +19,11 @@ alter table public.radar_payments add constraint radar_payments_access_days_chec
 alter table public.radar_payments drop constraint if exists radar_payments_environment_check;
 alter table public.radar_payments add constraint radar_payments_environment_check
   check (environment in ('test', 'prod'));
+
+alter table public.radar_payments alter column user_id drop not null;
+alter table public.radar_payments drop constraint if exists radar_payments_user_id_fkey;
+alter table public.radar_payments add constraint radar_payments_user_id_fkey
+  foreign key (user_id) references auth.users(id) on delete set null;
 
 create or replace function public.apply_wompi_payment_event(
   p_reference text,
@@ -89,8 +98,11 @@ begin
     raise exception 'Transacción ya asociada a otra referencia';
   end if;
 
+  -- Ya cobrado, solo cuenta lo que diga la transacción que se cobró.
   if v_payment.last_event_checksum is distinct from p_checksum
-     and p_event_timestamp >= coalesce(v_payment.event_timestamp, 0) then
+     and p_event_timestamp >= coalesce(v_payment.event_timestamp, 0)
+     and (v_payment.status not in ('APPROVED', 'VOIDED')
+          or coalesce(v_payment.transaction_id, p_transaction_id) = p_transaction_id) then
     v_event_at := to_timestamp(p_event_timestamp::numeric / 1000);
     v_next_status := case
       when v_payment.status = 'VOIDED' then 'VOIDED'
@@ -100,7 +112,7 @@ begin
 
     update public.radar_payments rp
        set status = v_next_status,
-           transaction_id = coalesce(rp.transaction_id, p_transaction_id),
+           transaction_id = p_transaction_id,
            payment_method_type = coalesce(p_payment_method_type, rp.payment_method_type),
            event_timestamp = p_event_timestamp,
            last_event_checksum = p_checksum,
