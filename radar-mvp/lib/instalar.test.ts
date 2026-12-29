@@ -137,6 +137,28 @@ describe('instalación desde cero', { skip: posible ? false : 'sin Postgres en e
     assert.equal(instalada.sql(`select habilitado from public.radar_cron_jobs where nombre = 'alertas';`), 't');
   });
 
+  test('en un proyecto que ya usa otra aplicación se niega antes de cerrarle nada', () => {
+    const proyecto = servidor.proyectoNuevo();
+    proyecto.sql('create table public.pedidos (id int); grant select on public.pedidos to anon;');
+
+    const { codigo, salida } = instalar(proyecto);
+
+    assert.equal(codigo, 1, salida);
+    assert.match(salida, /otra aplicación \(pedidos\)/);
+    assert.equal(proyecto.sql(`select has_table_privilege('anon', 'public.pedidos', 'select');`), 't');
+  });
+
+  test('si no se puede saber qué hay en la base, tampoco se toca', () => {
+    const proyecto = servidor.proyectoNuevo();
+    proyecto.sql('create view public.inmuebles as select 1 / 0 as id from generate_series(1, 2) n where n / 0 > 0;');
+
+    const { codigo, salida } = instalar(proyecto);
+
+    assert.notEqual(codigo, 0, salida);
+    assert.match(salida, /division by zero/);
+    assert.doesNotMatch(salida, /cerrar_permisos/, 'ni siquiera empieza');
+  });
+
   test('sin la conexión lo dice', () => {
     const { codigo, salida } = instalar(null);
 

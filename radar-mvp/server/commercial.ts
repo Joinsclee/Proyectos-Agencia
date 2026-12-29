@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { env } from '../lib/env.js';
 import { ciudadParaGuardar } from './ciudades-guardadas.js';
+import { entornoDeLaLlave } from './wompi.js';
 
 export const PLAN_CATALOG = [
   {
@@ -234,6 +235,11 @@ export function puedeRenovar(metadata: Record<string, unknown> | null | undefine
   return leQueda <= DIAS_PARA_RENOVAR * 86_400_000;
 }
 
+/** Lo pagado con la tarjeta de prueba de Wompi deja de valer en cuanto se cobra de verdad. */
+const fueDePruebaYYaSeCobra = (origen: unknown): boolean => (
+  origen === 'wompi_sandbox' && !!env.WOMPI_PUBLIC_KEY && entornoDeLaLlave(env.WOMPI_PUBLIC_KEY) === 'prod'
+);
+
 export function subscriptionStatusFromMetadata(
   metadata: Record<string, unknown> | null | undefined,
   now = new Date(),
@@ -242,6 +248,7 @@ export function subscriptionStatusFromMetadata(
   if (['trialing', 'active'].includes(value) && venceEnSuFecha(metadata?.subscription_source)) {
     const validUntil = Date.parse(String(metadata?.subscription_valid_until ?? ''));
     if (Number.isFinite(validUntil) && validUntil <= now.getTime()) return 'past_due';
+    if (fueDePruebaYYaSeCobra(metadata?.subscription_source)) return 'past_due';
   }
   if (['none', 'trialing', 'active', 'past_due', 'canceled'].includes(value)) return value as SubscriptionStatus;
   if (commercialPlanFromMetadata(metadata) === 'pro') return 'active';

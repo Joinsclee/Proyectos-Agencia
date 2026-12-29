@@ -68,15 +68,16 @@ function simularBase(recuento: Contestar) {
   const base = {
     recuento, leer: paginaLlena, estimacion: contado(ESTIMACION_BUENA), peticiones: [] as Peticion[],
     /** Las funciones de la base, por su nombre. Las que no están contestan como si faltara la migración. */
-    funciones: {} as Record<string, (parametros: Record<string, unknown>) => unknown>,
+    funciones: {} as Record<string, (parametros: Record<string, unknown>, senal?: AbortSignal | null) => unknown>,
   };
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const destino = new URL(String(url));
     const funcion = /\/rpc\/(\w+)$/.exec(destino.pathname)?.[1];
     if (funcion) {
       const contestar = base.funciones[funcion];
-      return contestar ? Response.json(contestar(JSON.parse(String(init?.body))))
-        : Response.json({ code: 'PGRST202', message: `no existe ${funcion}` }, { status: 404 });
+      if (!contestar) return Response.json({ code: 'PGRST202', message: `no existe ${funcion}` }, { status: 404 });
+      const contestado = await contestar(JSON.parse(String(init?.body)), init?.signal);
+      return contestado instanceof Response ? contestado : Response.json(contestado);
     }
     const p: Peticion = {
       tabla: destino.pathname.split('/').pop() ?? '',
@@ -712,4 +713,30 @@ test('los barrios salen de todos los avisos de la ciudad, escrita como esté', a
 
   assert.deepEqual((await facetsDeMemoria('portal', 'bogota')).zones, ['Chapinero', 'Usaquén']);
   assert.deepEqual(pedidas, ['bogota', 'bogota d.c.']);
+});
+
+test('si la base no da las listas enteras, los filtros salen de una muestra y queda dicho', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const registro = t.mock.method(console, 'error', () => {});
+  const fallos = {
+    'falla': () => agotaElTiempo(),
+    'contesta otra cosa': () => ({ portal: 'cali' }),
+    'no contesta': (_: unknown, senal?: AbortSignal | null) => hastaQueLaCorten(senal),
+  };
+  for (const [caso, contestar] of Object.entries(fallos)) {
+    const base = simularBase(contado(TOTAL_REAL));
+    base.funciones.ciudades_con_avisos = contestar;
+    base.funciones.barrios_de_portales = contestar;
+    base.leer = () => Array.from({ length: 8 }, () => ({ city: 'cali', zone: 'Granada', type: 'house' }));
+    const { facetsDeMemoria } = await servidorRecienArrancado();
+
+    const pedidos = facetsDeMemoria('portal', 'cali');
+    const segundos = await segundosHastaTerminar(t, pedidos);
+
+    const { cities, zones } = await pedidos;
+    assert.deepEqual([cities, zones], [['cali'], ['Granada']], caso);
+    assert.ok(segundos < 10, `${caso}: tardó ${segundos} s y a los 10 se rinde el filtro entero`);
+  }
+  const dicho = registro.mock.calls.map(({ arguments: [linea] }) => String(linea)).join('\n');
+  assert.match(dicho, /ciudades_con_avisos: .*Los filtros salen de una muestra/);
 });

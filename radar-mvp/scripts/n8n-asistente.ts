@@ -488,7 +488,8 @@ export async function construirWorkflow(urlRadar: string, credencialWebhook?: Cr
     name: NOMBRE,
     nodes: nodos(ajustarPrompt(prompt, destino.tutores !== null), destino, credencialWebhook),
     connections: conexiones(destino.tutores !== null),
-    settings: { executionOrder: 'v1' as const },
+    // Las consultas traen lo que escribe cada persona y sus documentos: n8n no guarda las que salen bien.
+    settings: { executionOrder: 'v1' as const, saveDataSuccessExecution: 'none' as const },
   };
 }
 

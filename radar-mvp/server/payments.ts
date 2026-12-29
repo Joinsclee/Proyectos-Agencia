@@ -72,14 +72,16 @@ function publicPayment(row: PaymentRow) {
   };
 }
 
+const SIN_COBRO = { ok: false as const, status: 503, error: 'El pago en línea todavía no está disponible' };
+
 export async function createWompiCheckout(
   user: { id: string; email?: string; user_metadata?: Record<string, unknown> | null },
 ) {
   const llaves = llavesDeWompi();
-  if (!llaves) {
-    return { ok: false as const, status: 503, error: 'El pago en línea todavía no está disponible' };
-  }
+  if (!llaves) return SIN_COBRO;
   const cuenta = await getAccount(user.id);
+  // La tarjeta de prueba de Wompi es pública: con ella cualquiera se daría Radar Pro.
+  if (llaves.entorno === 'test' && cuenta.role !== 'admin') return SIN_COBRO;
   if (cuenta.plan === 'pro' && !cuenta.puedeRenovar) {
     return {
       ok: false as const, status: 409,
@@ -188,17 +190,15 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
   const llaves = llavesDeWompi();
   if (!llaves) return { ok: false as const, status: 503, error: 'El cobro con Wompi no está configurado' };
   const verified = verifyWompiEvent(input, llaves, headerChecksum);
-  if (!verified.ok) return { ok: false as const, status: 401, error: verified.error };
+  if (!verified.ok) {
+    // Con el secreto de eventos mal copiado se cobra, pero ningún pago activa nada. Esto es lo único que lo delata.
+    log.error(`aviso de Wompi rechazado: ${JSON.stringify(verified.error).slice(0, 200)}`);
+    return { ok: false as const, status: 401, error: verified.error };
+  }
 
   const transaction = verified.event.data.transaction;
   if (!transaction.reference.startsWith(RADAR_PAYMENT_REFERENCE_PREFIX)) {
     return { ok: true as const, status: 200, received: true, ignored: true };
-  }
-  if (
-    transaction.amount_in_cents !== RADAR_PRO_AMOUNT_IN_CENTS
-    || transaction.currency !== WOMPI_CURRENCY
-  ) {
-    return { ok: false as const, status: 400, error: 'El evento no corresponde al producto Radar Pro' };
   }
 
   const { data, error } = await supabase.rpc('apply_wompi_payment_event', {
@@ -214,7 +214,13 @@ export async function processWompiEvent(input: unknown, headerChecksum?: string)
   });
   const row = (Array.isArray(data) ? data[0] : data) as (PaymentRow & { user_id: string | null; applied: boolean }) | null;
   if (error || !row) {
+    // El importe y la moneda los compara la base con lo que se pidió al crear el pago.
+    log.error(`el pago ${transaction.reference} (transacción ${transaction.id}, ${transaction.status}) no se pudo anotar: ${error?.message ?? 'sin respuesta'}`);
     return { ok: false as const, status: 500, error: 'No se pudo conciliar el evento de pago' };
+  }
+
+  if (transaction.status === 'APPROVED' && row.transaction_id !== transaction.id) {
+    log.error(`se cobró dos veces el pago ${transaction.reference}: hay que devolver la transacción ${transaction.id}. La que cuenta es ${row.transaction_id}`);
   }
 
   // Se reconcilia incluso en eventos duplicados: si Supabase Auth falló después

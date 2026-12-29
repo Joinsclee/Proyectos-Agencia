@@ -157,8 +157,9 @@ async function init() {
     leerLaCuenta(),
   ]);
   plans = plansData.plans;
-  sePaga = config.paymentReady === true;
+  // Con las llaves de prueba solo paga un administrador, igual que en el servidor.
   pagoDePrueba = config.paymentSandbox === true;
+  sePaga = config.paymentReady === true && (!pagoDePrueba || account?.role === 'admin');
   demoPlanActivation = config.demoPlanActivation === true;
   const availability = document.getElementById('payment-availability');
   availability.textContent = demoPlanActivation
