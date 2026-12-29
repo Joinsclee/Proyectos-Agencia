@@ -20,6 +20,8 @@ type Aviso = { source_id: string; city: string };
 /** Lo que el portal enseña: páginas por ciudad. */
 let ciudades: Record<string, number> = {};
 let desconocidas: string[] = [];
+/** Ciudades que enseñan los avisos de una vecina. */
+let vecinas: Record<string, string> = {};
 let alPedirPagina: (ruta: string) => Promise<Response | void> = async () => {};
 let alGuardar: (avisos: Aviso[]) => Promise<Response | void> = async () => {};
 let guardados: Map<string, Aviso>;
@@ -42,7 +44,7 @@ function contestarPortal(ruta: string): Response {
   const numero = Number(pagina.replace('pagina', ''));
   const lastPage = ciudades[ciudad] ?? 0;
   const data = numero <= lastPage
-    ? Array.from({ length: POR_PAGINA }, (_, i) => aviso(ciudad, (numero - 1) * POR_PAGINA + i)) : [];
+    ? Array.from({ length: POR_PAGINA }, (_, i) => aviso(vecinas[ciudad] ?? ciudad, (numero - 1) * POR_PAGINA + i)) : [];
   const props = { pageProps: { fetchResult: { searchFast: { data, paginatorInfo: { lastPage, total: lastPage * POR_PAGINA } } } } };
   const respuesta = new Response(`<script id="__NEXT_DATA__">${JSON.stringify({ props })}</script>`);
   Object.defineProperty(respuesta, 'url', { value: PORTAL + (desconocidas.includes(ciudad) ? '/venta' : ruta) });
@@ -69,7 +71,7 @@ async function contestarBase(url: URL, metodo: string, cuerpo: string): Promise<
 
 const fetchDeVerdad = globalThis.fetch;
 beforeEach(() => {
-  ciudades = {}; desconocidas = []; guardados = new Map(); bajas = []; cierre = {};
+  ciudades = {}; desconocidas = []; vecinas = {}; guardados = new Map(); bajas = []; cierre = {};
   alPedirPagina = async () => {}; alGuardar = async () => {};
   globalThis.fetch = async (entrada, opciones) => {
     const url = new URL(entrada instanceof Request ? entrada.url : String(entrada));
@@ -122,6 +124,22 @@ test('un lugar que el portal no conoce no trae avisos de otras ciudades, y se di
   assert.equal(bajas.length, 0, 'no se vio todo lo pedido');
   assert.equal(r.incompleta, false, 'repetir la carga no lo arregla');
 });
+
+for (const lenta of ['envigado', 'medellin']) {
+  test(`un aviso que sale en dos ciudades acaba siempre en la misma, aunque ${lenta} tarde más`, async () => {
+    ciudades = { envigado: 12, medellin: 12 };
+    vecinas = { medellin: 'envigado' };
+    let tropiezo = true;
+    alPedirPagina = async (ruta) => { if (ruta.includes(lenta)) await esperar(8); };
+    // Y aunque un grupo se quede para la segunda vuelta, que va al final.
+    alGuardar = async () => { if (tropiezo) { tropiezo = false; return json({ message: 'fetch failed' }, 500); } };
+
+    const r = await run({ ritmo: { ...RITMO, guardado: { ...RITMO.guardado, pausasMs: [] } } });
+
+    assert.deepEqual([...new Set([...guardados.values()].map((a) => a.city))], ['medellin']);
+    assert.deepEqual([guardados.size, r.records_inserted, r.incompleta], [252, 504, false]);
+  });
+}
 
 test('un grupo que tropieza se repite y no se pierde', async () => {
   ciudades = { tunja: 12 };

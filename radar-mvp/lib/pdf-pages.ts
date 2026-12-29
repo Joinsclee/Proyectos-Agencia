@@ -15,6 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { turnoDeFirecrawl } from './limite.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('pdf-pages');
@@ -71,7 +72,7 @@ export async function downloadPdfViaFirecrawl(url: string, outPath: string): Pro
 
   try {
     const servicio = process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev';
-    const res = await fetch(`${servicio}/v2/scrape`, {
+    const res = await turnoDeFirecrawl(() => fetch(`${servicio}/v2/scrape`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -83,7 +84,7 @@ export async function downloadPdfViaFirecrawl(url: string, outPath: string): Pro
         parsers: [],
       }),
       signal: AbortSignal.timeout(DESCARGA_MAX_MS),
-    });
+    }));
 
     if (!res.ok) return { ok: false, error: `Firecrawl HTTP ${res.status}: ${await res.text()}` };
     const data = await res.json() as { success?: boolean; data?: { rawBase64?: string } };

@@ -173,6 +173,8 @@ export const contarErroresDeCobertura = (errores: Array<{ message?: string; inde
 
 type Operacion = 'venta' | 'arriendo';
 type Item = Inmueble | RentalListing;
+/** Un aviso y el puesto en la lista de la zona donde se leyó. */
+interface Leido { item: Item; zona: number }
 interface ErrorDeCarga { message: string; index?: number }
 
 interface LecturaDeZonas {
@@ -285,12 +287,18 @@ async function runOperation(operation: Operacion, opts: Opts) {
     COUNTRY,
   );
 
-  const cola = crearColaDeGuardado<Item>(async (grupo) => {
-    const r = operation === 'arriendo' ? await upsertRentalListings(grupo) : await upsertInmuebles(grupo);
-    log.info(`  ⤓ guardados ${r.inserted} de ${grupo.length}`);
-    return r;
+  // Un aviso puede salir en dos ciudades vecinas. Se queda en la última de la lista, acabe
+  // cuando acabe cada una: si no, cambiaría de ciudad de una carga a otra.
+  const ultimaZona = new Map<string, number>();
+  const cola = crearColaDeGuardado<Leido>(async (grupo) => {
+    const propios = grupo.filter(({ item, zona }) => ultimaZona.get(item.source_id) === zona).map(({ item }) => item);
+    const deOtraZona = grupo.length - propios.length;
+    if (propios.length === 0) return { inserted: deOtraZona, errors: [] };
+    const r = operation === 'arriendo' ? await upsertRentalListings(propios) : await upsertInmuebles(propios);
+    log.info(`  ⤓ guardados ${r.inserted + deOtraZona} de ${grupo.length}`);
+    return { ...r, inserted: r.inserted + deOtraZona };
   }, opts.ritmo?.guardado);
-  let sueltos: Item[] = [];
+  let sueltos: Leido[] = [];
   const guardarSueltos = (minimo: number) => {
     while (sueltos.length >= minimo && sueltos.length > 0) {
       if (!opts.dry) cola.meter(sueltos.slice(0, AVISOS_POR_GRUPO));
@@ -299,20 +307,21 @@ async function runOperation(operation: Operacion, opts: Opts) {
   };
 
   const errors: ErrorDeCarga[] = [];
-  const lectura: LecturaDeZonas = {
+  const lectura: Omit<LecturaDeZonas, 'recibir'> = {
     operation,
     descarga: crearDescarga(opts.ritmo?.descarga),
     limitePaginas: crearLimite(PAGINAS_A_LA_VEZ),
     maxPages: opts.maxPages,
     sitio: cola.sitio,
-    recibir: (items) => {
-      sueltos = [...sueltos, ...items];
-      guardarSueltos(AVISOS_POR_GRUPO);
-    },
     errors,
   };
+  const recibirDe = (zona: number) => (items: Item[]): void => {
+    for (const { source_id } of items) ultimaZona.set(source_id, Math.max(ultimaZona.get(source_id) ?? 0, zona));
+    sueltos = [...sueltos, ...items.map((item) => ({ item, zona }))];
+    guardarSueltos(AVISOS_POR_GRUPO);
+  };
   const limiteZonas = crearLimite(ZONAS_A_LA_VEZ);
-  const stats = await Promise.all(zonas.map((z) => limiteZonas(() => leerZona(z, lectura)))).catch(async (causa: Error) => {
+  const stats = await Promise.all(zonas.map((z, i) => limiteZonas(() => leerZona(z, { ...lectura, recibir: recibirDe(i) })))).catch(async (causa: Error) => {
     errors.push({ message: `fatal: ${causa.message}` });
     await finishScrapingLog(logId, 'error', { records_found: 0, records_inserted: 0, records_updated: 0, errors, meta: { run_start: runStartISO } });
     throw causa;

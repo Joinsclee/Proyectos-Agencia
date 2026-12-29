@@ -409,14 +409,17 @@ export async function markStaleRentalListings(
  */
 export async function purgarNoVistos(dias: number): Promise<number> {
   let borrados = 0;
-  for (;;) {
-    // Cada llamada borra lo que le da tiempo, así que solo el cero quiere decir que acabó.
-    const { data, error } = await supabase.rpc('purgar_no_vistos', { p_days: dias });
-    if (error) throw new Error(`limpieza parada tras borrar ${borrados}: ${error.message}`);
-    const tanda = Number(data) || 0;
-    if (tanda === 0) return borrados;
-    borrados += tanda;
+  for (const tabla of ['inmuebles', 'rental_listings']) {
+    for (;;) {
+      // Cada llamada borra lo que le da tiempo, así que solo el cero quiere decir que acabó.
+      const { data, error } = await supabase.rpc('purgar_no_vistos', { p_days: dias, p_tabla: tabla });
+      if (error) throw new Error(`limpieza parada tras borrar ${borrados}: ${error.message}`);
+      const tanda = Number(data) || 0;
+      if (tanda === 0) break;
+      borrados += tanda;
+    }
   }
+  return borrados;
 }
 
 /**

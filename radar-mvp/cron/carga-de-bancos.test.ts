@@ -14,8 +14,8 @@ import { after, beforeEach, test } from 'node:test';
 import type { ScrapingRunResult } from '../lib/types.js';
 
 let llamadas: Array<{ funcion: string; datos: Record<string, unknown> }> = [];
-/** Lo que queda por limpiar en la base; cada llamada borra una tanda. */
-let porLimpiar = 0;
+/** Lo que queda por limpiar en cada tabla; cada llamada borra una tanda de una. */
+let porLimpiar: Record<string, number> = {};
 /** La base borra lo que le da tiempo, que puede ser menos de lo que se le pide. */
 const loQueCabeEnUnaVez = 700;
 let limpiezaRota = false;
@@ -35,8 +35,9 @@ const base = createServer(async (req, res) => {
   res.writeHead(falla ? 500 : 200, { 'Content-Type': 'application/json' });
   if (falla) { res.end(JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout' })); return; }
   if (funcion !== 'purgar_no_vistos') { res.end(JSON.stringify([{ incremented: 0, deactivated: 0 }])); return; }
-  const tanda = Math.min(porLimpiar, loQueCabeEnUnaVez);
-  porLimpiar -= tanda;
+  const tabla = String(datos.p_tabla);
+  const tanda = Math.min(porLimpiar[tabla] ?? 0, loQueCabeEnUnaVez);
+  porLimpiar[tabla] = (porLimpiar[tabla] ?? 0) - tanda;
   res.end(JSON.stringify(tanda));
 });
 await new Promise<void>((listo) => { base.listen(0, '127.0.0.1', listo); });
@@ -52,7 +53,7 @@ const banco = (name: string, found: number, inserted: number, incompleta = false
 });
 const conBajas = () => llamadas.filter((l) => l.funcion === 'mark_stale_inmuebles').map((l) => l.datos.p_source);
 
-beforeEach(() => { llamadas = []; porLimpiar = 0; limpiezaRota = false; bajasRotas = false; });
+beforeEach(() => { llamadas = []; porLimpiar = {}; limpiezaRota = false; bajasRotas = false; });
 after(() => {
   base.closeAllConnections();
   base.close();
@@ -96,12 +97,12 @@ test('si la base no deja dar de baja lo que el banco ya no publica, la carga que
 });
 
 test('la limpieza va por tandas hasta terminar, para no agotar el tiempo de la base', async () => {
-  porLimpiar = 12_000;
+  porLimpiar = { inmuebles: 5_000, rental_listings: 7_000 };
 
   const borrados = await purgarNoVistos(45);
 
   assert.equal(borrados, 12_000);
-  assert.equal(porLimpiar, 0);
+  assert.deepEqual(porLimpiar, { inmuebles: 0, rental_listings: 0 });
   assert.ok(llamadas.length > 1, 'todo de una vez no cabe en el tiempo de una consulta');
 });
 

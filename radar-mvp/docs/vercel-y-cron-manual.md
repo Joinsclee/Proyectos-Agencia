@@ -149,7 +149,8 @@ queda en error.
 A mano, si hace falta, repitiendo hasta que devuelva 0:
 
 ```bash
-psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45)"
+psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45, p_tabla => 'inmuebles')"
+psql "$RADAR_DATABASE_URL" -c "select purgar_no_vistos(45, p_tabla => 'rental_listings')"
 ```
 
 Rechaza menos de 15 días, así que un número mal escrito no vacía la tabla. Borrar no

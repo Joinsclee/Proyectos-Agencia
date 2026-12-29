@@ -24,3 +24,10 @@ export function crearLimite(maximo: number): Limite {
     }
   };
 }
+
+/**
+ * Los bancos se cargan a la vez y comparten la cuenta de Firecrawl, que deja en cola lo que pasa
+ * del límite del plan (dos páginas en el gratuito) y cuenta esa espera contra el plazo de cada
+ * página. Por turnos no se pierde tiempo: quien más tarda es Aval, que no lo usa.
+ */
+export const turnoDeFirecrawl: Limite = crearLimite(1);

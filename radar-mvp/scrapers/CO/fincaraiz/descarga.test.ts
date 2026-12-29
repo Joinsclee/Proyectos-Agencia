@@ -117,6 +117,33 @@ test('la misma negativa a varias páginas a la vez cuenta como una', async () =>
   assert.deepEqual(leidas.map((p) => p.estado), Array(5).fill('leida'));
 });
 
+test('lo que se espera por pedir calma el portal no gasta los intentos de la página', async () => {
+  let negativas = 0;
+  responder = (_, respuesta) => {
+    if (negativas < 4) { negativas += 1; respuesta.statusCode = 429; respuesta.end(); return; }
+    enviar(respuesta, pagina(21, 9));
+  };
+
+  const leida = await crearDescarga({ ...SIN_ESPERAS, frenosSeguidosMaximo: 6 }).pagina(`${base}/venta/tunja/boyaca`, 1);
+
+  assert.equal(leida.estado, 'leida');
+});
+
+test('una página que siempre se niega se deja, aunque las demás sigan llegando', async () => {
+  responder = (peticion, respuesta) => {
+    if (peticion.url?.endsWith('pagina2')) { respuesta.statusCode = 403; respuesta.end(); return; }
+    enviar(respuesta, pagina(21, 9));
+  };
+  const descarga = crearDescarga(SIN_ESPERAS);
+  let acabada = false;
+
+  const negada = descarga.pagina(`${base}/venta/tunja/boyaca/pagina2`, 2).finally(() => { acabada = true; });
+  while (!acabada && pedidas.length < 200) await descarga.pagina(`${base}/venta/tunja/boyaca/pagina3`, 3);
+
+  assert.ok(acabada, 'se insistía sin fin');
+  assert.equal((await negada).estado, 'caida');
+});
+
 test('si el portal cierra la puerta, se deja de insistir', async () => {
   responder = (_, respuesta) => { respuesta.statusCode = 403; respuesta.end(); };
   const descarga = crearDescarga(SIN_ESPERAS);

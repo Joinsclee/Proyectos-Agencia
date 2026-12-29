@@ -85,6 +85,7 @@ export function crearDescarga(ritmo: RitmoDeDescarga = RITMO_DE_DESCARGA): Desca
 
   return {
     async pagina(url, numero) {
+      let negativas = 0;
       for (let intento = 1; intento <= INTENTOS && !cerrado(); intento += 1) {
         while (Date.now() < calmaHasta) await esperar(calmaHasta - Date.now());
         if (cerrado()) break;
@@ -95,7 +96,14 @@ export function crearDescarga(ritmo: RitmoDeDescarga = RITMO_DE_DESCARGA): Desca
           return leida;
         } catch (causa) {
           const motivo = causa instanceof Error ? causa.message : String(causa);
-          if (causa instanceof PideCalma) frenar(motivo);
+          if (causa instanceof PideCalma) {
+            frenar(motivo);
+            negativas += 1;
+            // Esperar no gasta intentos, salvo que la negativa sea solo con esta página.
+            if (negativas < ritmo.frenosSeguidosMaximo) { intento -= 1; continue; }
+            log.error(`  ✖ ${url}: ${negativas} negativas (${motivo})`);
+            break;
+          }
           if (intento === INTENTOS) log.error(`  ✖ ${url} falló tras ${INTENTOS} intentos: ${motivo}`);
           else {
             log.warn(`  ⚠ intento ${intento} falló (${motivo}); reintento…`);

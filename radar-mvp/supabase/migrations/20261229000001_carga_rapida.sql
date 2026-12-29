@@ -71,11 +71,13 @@ grant execute on function public.guardar_veredictos(jsonb) to service_role;
 -- Buscaba lo caducado de mil en mil, y cada búsqueda leía las tablas enteras: el 2026-12-29
 -- borró 4.000 fichas a 27 s la tanda y la quinta pasó de los 30 s que da la base. Ahora
 -- busca una vez y borra de 500 en 500 mientras le quede tiempo, y cada llamada limpia una
--- tabla: los arriendos van cuando no quedan ventas. Qué se puede borrar no cambia: la regla
--- está explicada en `20261227000002_limpieza_por_fuente.sql`.
+-- tabla, que buscar en las dos podía gastar el tiempo de la segunda. Qué se puede borrar no
+-- cambia: la regla está explicada en `20261227000002_limpieza_por_fuente.sql`.
 --
 -- Devuelve cuántas borró; se repite hasta que devuelva cero.
-create or replace function public.purgar_no_vistos(p_days integer default 45, p_max integer default 20000)
+drop function if exists public.purgar_no_vistos(integer, integer);
+create or replace function public.purgar_no_vistos(
+  p_days integer default 45, p_max integer default 20000, p_tabla text default 'inmuebles')
 returns integer
 language plpgsql
 security definer
@@ -86,77 +88,76 @@ declare
   hasta constant timestamptz := statement_timestamp() + interval '15 seconds';
   por_vez constant integer := 500;
   plazo timestamptz;
-  ventas uuid[];
-  arriendos uuid[];
+  ids uuid[];
   tocadas integer;
   borradas integer := 0;
 begin
   if p_days is null or p_days < 15 then
     raise exception 'plazo demasiado corto (% días): el mínimo es 15', p_days;
   end if;
+  if p_tabla is null or p_tabla not in ('inmuebles', 'rental_listings') then
+    raise exception 'no se limpia «%»', p_tabla;
+  end if;
   plazo := now() - make_interval(days => p_days);
 
-  with guardadas as materialized (
-    select ficha ->> 'id' as id
-      from auth.users u
-     cross join lateral (values (u.raw_user_meta_data -> 'favorites'), (u.raw_user_meta_data -> 'radar_simulations')) lista(fichas)
-     cross join lateral jsonb_array_elements(case when jsonb_typeof(fichas) = 'array' then fichas else '[]' end) ficha
-    union
-    select desbloqueada.id
-      from auth.users u
-     cross join lateral (values (u.raw_app_meta_data -> 'unlock_quota' -> 'desbloqueadas')) lista(fichas)
-     cross join lateral jsonb_array_elements_text(case when jsonb_typeof(fichas) = 'array' then fichas else '[]' end) desbloqueada(id)
-  ), leidas as materialized (
-    select f.source, c.ciudad, c.desde
-      from (select distinct source from public.scraping_logs) f
-     cross join lateral public.ciudades_comprobadas(f.source) c
-  ), caducadas as (
-    select i.id, i.last_seen_at
-      from public.inmuebles i
-      left join leidas l on l.source = i.source and l.ciudad = i.city
-     where i.last_seen_at < plazo
-       and (not i.is_active or i.last_seen_at < l.desde)
-       and not exists (select 1 from guardadas g where g.id = i.id::text)
-     order by i.last_seen_at
-     limit p_max
-  )
-  select coalesce(array_agg(c.id order by c.last_seen_at), '{}') into ventas from caducadas c;
+  if p_tabla = 'inmuebles' then
+    with guardadas as materialized (
+      select ficha ->> 'id' as id
+        from auth.users u
+       cross join lateral (values (u.raw_user_meta_data -> 'favorites'), (u.raw_user_meta_data -> 'radar_simulations')) lista(fichas)
+       cross join lateral jsonb_array_elements(case when jsonb_typeof(fichas) = 'array' then fichas else '[]' end) ficha
+      union
+      select desbloqueada.id
+        from auth.users u
+       cross join lateral (values (u.raw_app_meta_data -> 'unlock_quota' -> 'desbloqueadas')) lista(fichas)
+       cross join lateral jsonb_array_elements_text(case when jsonb_typeof(fichas) = 'array' then fichas else '[]' end) desbloqueada(id)
+    ), leidas as materialized (
+      select f.source, c.ciudad, c.desde
+        from (select distinct source from public.scraping_logs) f
+       cross join lateral public.ciudades_comprobadas(f.source) c
+    ), caducadas as (
+      select i.id, i.last_seen_at
+        from public.inmuebles i
+        left join leidas l on l.source = i.source and l.ciudad = i.city
+       where i.last_seen_at < plazo
+         and (not i.is_active or i.last_seen_at < l.desde)
+         and not exists (select 1 from guardadas g where g.id = i.id::text)
+       order by i.last_seen_at
+       limit p_max
+    )
+    select coalesce(array_agg(c.id order by c.last_seen_at), '{}') into ids from caducadas c;
+  else
+    with leidas as materialized (
+      select f.source, c.ciudad, c.desde
+        from (select distinct source from public.scraping_logs) f
+       cross join lateral public.ciudades_comprobadas(f.source) c
+    ), caducados as (
+      select r.id, r.last_seen_at
+        from public.rental_listings r
+        left join leidas l on l.source = r.source || '-arriendo' and l.ciudad = r.city
+       where r.last_seen_at < plazo
+         and (not r.is_active or r.last_seen_at < l.desde)
+       order by r.last_seen_at
+       limit p_max
+    )
+    select coalesce(array_agg(c.id order by c.last_seen_at), '{}') into ids from caducados c;
+  end if;
 
-  for i in 1 .. cardinality(ventas) by por_vez loop
+  for i in 1 .. cardinality(ids) by por_vez loop
     exit when borradas > 0 and clock_timestamp() > hasta;
     -- La fecha se vuelve a mirar al borrar: si una carga renueva la ficha mientras tanto, se queda.
-    delete from public.inmuebles where id = any (ventas[i:i + por_vez - 1]) and last_seen_at < plazo;
-    get diagnostics tocadas = row_count;
-    borradas := borradas + tocadas;
-  end loop;
-
-  if borradas > 0 then return borradas; end if;
-
-  with leidas as materialized (
-    select f.source, c.ciudad, c.desde
-      from (select distinct source from public.scraping_logs) f
-     cross join lateral public.ciudades_comprobadas(f.source) c
-  ), caducados as (
-    select r.id, r.last_seen_at
-      from public.rental_listings r
-      left join leidas l on l.source = r.source || '-arriendo' and l.ciudad = r.city
-     where r.last_seen_at < plazo
-       and (not r.is_active or r.last_seen_at < l.desde)
-     order by r.last_seen_at
-     limit p_max
-  )
-  select coalesce(array_agg(c.id order by c.last_seen_at), '{}') into arriendos from caducados c;
-
-  for i in 1 .. cardinality(arriendos) by por_vez loop
-    exit when borradas > 0 and clock_timestamp() > hasta;
-    delete from public.rental_listings where id = any (arriendos[i:i + por_vez - 1]) and last_seen_at < plazo;
+    if p_tabla = 'inmuebles' then
+      delete from public.inmuebles where id = any (ids[i:i + por_vez - 1]) and last_seen_at < plazo;
+    else
+      delete from public.rental_listings where id = any (ids[i:i + por_vez - 1]) and last_seen_at < plazo;
+    end if;
     get diagnostics tocadas = row_count;
     borradas := borradas + tocadas;
   end loop;
 
   return borradas;
 end $$;
-comment on function public.purgar_no_vistos(integer, integer) is
-  'Borra fichas y arriendos que su fuente ya no enseña, hasta p_max o hasta que se acaba el tiempo. Devuelve cuántos: repetir hasta que dé cero.';
-revoke all on function public.purgar_no_vistos(integer, integer) from public, anon, authenticated;
-grant execute on function public.purgar_no_vistos(integer, integer) to service_role;
+comment on function public.purgar_no_vistos(integer, integer, text) is
+  'Borra de una tabla lo que su fuente ya no enseña, hasta p_max o hasta que se acaba el tiempo. Devuelve cuántos: repetir hasta que dé cero.';
+revoke all on function public.purgar_no_vistos(integer, integer, text) from public, anon, authenticated;
+grant execute on function public.purgar_no_vistos(integer, integer, text) to service_role;

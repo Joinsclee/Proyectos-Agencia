@@ -104,7 +104,7 @@ async function main() {
       if (!cs) return;
       const ds = r.department ? slug(r.department) : null;
       if (ds && !cityDept.has(cs)) cityDept.set(cs, ds);
-      const cur = cands.get(cs) ?? { city: r.city, citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
+      const cur = cands.get(cs) ?? { city: normalizeCity(r.city), citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
       cur.demand++; cur.src.add('remate');
       if (!cur.deptSlug && ds) cur.deptSlug = ds;
       cands.set(cs, cur);
@@ -120,7 +120,7 @@ async function main() {
       const cs = norm(slug(normalizeCity(r.city)));
       if (!cs) return;
       const ds = cityDept.get(cs) ?? null; // depto resuelto vía mapa de remates
-      const cur = cands.get(cs) ?? { city: r.city, citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
+      const cur = cands.get(cs) ?? { city: normalizeCity(r.city), citySlug: cs, deptSlug: ds, demand: 0, src: new Set<string>() };
       cur.demand++; cur.src.add('banco');
       if (!cur.deptSlug && ds) cur.deptSlug = ds;
       cands.set(cs, cur);
