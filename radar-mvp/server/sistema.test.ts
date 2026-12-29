@@ -1,15 +1,19 @@
 /**
- * Vigila que las hojas que ya pasaron al sistema visual no se salgan de él.
+ * Vigila que ninguna hoja se salga del sistema visual.
  *
  * El diseño anterior no creció por una mala decisión, sino por cientos de pequeñas: un gris nuevo
  * aquí, 0,82 rem allá, un redondeo de 11. Aquí cada tamaño, color, redondeo y sombra sale de una
  * lista corta, y lo que no esté en ella no entra. Las reglas, en palabras, están en `DESIGN.md`.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 
-const HOJAS = ['sistema.css', 'listados.css', 'ficha.css'];
+/** Las de la web, y la del papel: el reporte y el resumen que se descargan. */
+const HOJAS = [
+  ...(await readdir(new URL('./public/', import.meta.url))).filter((nombre) => nombre.endsWith('.css')).map((nombre) => `public/${nombre}`),
+  'partes/papel/papel.css',
+];
 const TAMANOS = [13, 15, 17, 19, 22, 26, 30, 36, 44, 56, 72];
 const COLORES = [
   '#24102f', '#120718', '#321844', '#5b3d6b', '#ffffff', '#d6c8de', '#613174', '#421c55', '#f1c901', '#ffda1f',
@@ -17,11 +21,13 @@ const COLORES = [
 ];
 /** Crecen con la pantalla el titular de Inicio y la cifra que ocupa el sitio de las fotos en una ficha sin ellas. */
 const CRECE_CON_LA_PANTALLA = ['.hero-titulo .gold', '.fic-fotos .sin-foto b', '.fic-plazo b'];
+/** Al imprimir, los once tamaños se achican a la vez. */
+const ESCALA_DEL_PAPEL = 'partes/papel/papel.css · html';
 
 interface Declaracion { hoja: string; selector: string; propiedad: string; valor: string }
 
 const leer = async (hoja: string): Promise<string> =>
-  (await readFile(new URL(`./public/${hoja}`, import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  (await readFile(new URL(`./${hoja}`, import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
 
 const declaraciones = (hoja: string, css: string): Declaracion[] =>
   [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(([, selector, cuerpo]) => cuerpo.split(';')
@@ -61,7 +67,7 @@ const esConTope = (valor: string): boolean => {
 };
 
 test('ningún texto usa un tamaño fuera de la lista', () => {
-  const malos = fueraDeLaRaiz.filter(({ propiedad, valor, selector }) => (propiedad === 'font-size'
+  const malos = fueraDeLaRaiz.filter(({ hoja, propiedad, valor, selector }) => `${hoja} · ${selector}` !== ESCALA_DEL_PAPEL && (propiedad === 'font-size'
     ? !/^(var\(--t-\d+\)|inherit)$/.test(valor) && !esConTope(valor) && !CRECE_CON_LA_PANTALLA.some((cual) => selector.endsWith(cual))
     : propiedad === 'font' && !/var\(--t-\d+\)|^inherit$/.test(valor)));
   assert.deepEqual(seSalen(malos), []);
@@ -106,7 +112,7 @@ test('el texto se lee: 4,5 a 1 o más en cada pareja que se usa', () => {
 test('las variables que se usan existen', () => {
   const definidas = new Set(todas.filter((d) => d.propiedad.startsWith('--')).map((d) => d.propiedad));
   // Las pone el JavaScript en cada dibujo o las escribe `cookies.js`.
-  const deFuera = new Set(['--x', '--espera', '--ancho', '--alto-aviso', '--turno', '--parte']);
+  const deFuera = new Set(['--x', '--espera', '--ancho', '--alto-aviso', '--turno', '--parte', '--gastado']);
   const usadas = todas.flatMap((d) => [...d.valor.matchAll(/var\((--[\w-]+)/g)].map(([, nombre]) => nombre));
   assert.deepEqual([...new Set(usadas)].filter((nombre) => !definidas.has(nombre) && !deFuera.has(nombre)), []);
 });

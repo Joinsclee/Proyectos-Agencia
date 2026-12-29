@@ -95,7 +95,13 @@ const TAREAS: Record<string, Tarea> = {
   alertas: {
     plazoHoras: 1,
     reintentoDias: 1,
-    correr: async () => (await import('../server/notifications.js')).runAlertDispatch(),
+    correr: async () => {
+      const remates = await (await import('../server/aviso-remates.js')).enviarAvisosDeRemates()
+        .catch((causa: unknown) => ({ ok: false, error: String(causa) }));
+      const alertas = await (await import('../server/notifications.js')).runAlertDispatch();
+      // Un solo resultado: si falla cualquiera de los dos se repite mañana, y a quien ya le llegó no le llega otra vez.
+      return { ...alertas, ok: alertas.ok && remates.ok, remates };
+    },
   },
 };
 

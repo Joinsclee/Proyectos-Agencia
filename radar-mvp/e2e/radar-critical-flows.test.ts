@@ -77,9 +77,9 @@ async function hayRemates(page: Page): Promise<boolean> {
 
 /** Cambia de pestaña y espera a que quede seleccionada, sin adivinar tiempos. */
 async function irAPestana(page: Page, pestana: string) {
-  await page.locator(`button[data-tab="${pestana}"]`).click();
+  await page.locator(`#tabs [data-tab="${pestana}"]`).click();
   await page.waitForFunction(
-    (destino) => document.querySelector(`button[data-tab="${destino}"]`)?.getAttribute('aria-current') === 'page',
+    (destino) => document.querySelector(`#tabs [data-tab="${destino}"]`)?.getAttribute('aria-current') === 'page',
     pestana,
     { timeout: 30_000 },
   );
@@ -877,7 +877,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       // La web pinta la portada antes de saber si hay sesión: Guardados asoma ese
       // instante y se retira. Lo que no puede es quedarse.
-      await page.locator('button[data-tab="guardados"]').waitFor({ state: 'hidden', timeout: 10_000 });
+      await page.locator('.tab-btn[data-tab="guardados"]').waitFor({ state: 'hidden', timeout: 10_000 });
       // El corazón se retira junto con la pestaña: dejar uno sin la otra sería
       // dar un botón de guardar que no lleva a ninguna parte.
       assert.equal(await page.locator('#home .fav-btn:visible').count(), 0);
@@ -907,7 +907,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       const password = page.locator('#password');
       assert.equal(await password.getAttribute('minlength'), '8');
       assert.equal(await password.getAttribute('autocomplete'), 'new-password');
-      await page.getByRole('tab', { name: 'Iniciar sesión' }).click();
+      await page.getByRole('button', { name: 'Inicia sesión' }).click();
       assert.equal(await password.getAttribute('minlength'), null);
       assert.equal(await password.getAttribute('autocomplete'), 'current-password');
 
@@ -990,7 +990,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       if (alertDispatch.status() === 503) assert.equal(alertDispatchBody.configured, false);
 
       await page.goto(`${baseUrl}/planes`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: 'Elige cuánto quieres profundizar' }).waitFor();
+      await page.getByRole('heading', { name: 'Planes', exact: true }).waitFor();
       await page.getByText('$49.900', { exact: false }).waitFor();
       // Son tres estados y se ven distintos. Mientras Radar Pro se regala, lo dice el precio
       // y no hay insignia. Sin cortesía, la insignia dice si el pago es de prueba (cobrando de
@@ -1001,7 +1001,8 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
         assert.equal((await page.locator('.plan-card.featured .plan-price').textContent())?.trim(), 'Gratis por ahora');
         assert.deepEqual(insignias, []);
       } else {
-        assert.deepEqual(insignias, publicConfig.paymentReady && !publicConfig.paymentSandbox ? [] : ['Próximamente']);
+        const conPagos = publicConfig.paymentSandbox ? ['Pago de prueba'] : [];
+        assert.deepEqual(insignias, publicConfig.paymentReady ? conPagos : ['Próximamente']);
       }
       assert.equal(await page.getByText('sin cobros automáticos', { exact: false }).count() >= 1, true);
       await page.screenshot({ path: `${screenshotsDir}/06-planes-wompi-demo.png`, fullPage: true });
@@ -1016,7 +1017,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await page.locator('#export-csv-link').getAttribute('href'), '/api/account/export.csv');
 
       await page.goto(`${baseUrl}/comparador`, { waitUntil: 'domcontentloaded' });
-      await page.waitForURL(/\/login$/);
+      await page.waitForURL(/\/login\?next=\/comparador/);
       assertClean();
     } finally {
       await context.close();
@@ -1032,7 +1033,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // Sin 'guardados': esa pestaña solo existe con cuenta, y este recorrido es
       // el de un visitante anónimo en móvil.
       for (const tab of ['home', 'portal', 'bancos', 'remates']) {
-        await page.locator(`button[data-tab="${tab}"]`).waitFor({ state: 'visible' });
+        await page.locator(`#tabs [data-tab="${tab}"]`).waitFor({ state: 'visible' });
       }
       // La barra inferior sigue siendo UNA fila con la pestaña nueva dentro: si se
       // partiera en dos, el pulgar taparía media pantalla de resultados.

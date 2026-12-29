@@ -17,11 +17,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <!-- `styles.css` guarda lo que todavía no pasó al sistema: la ficha y el asistente. -->
   <link rel="stylesheet" href="/sistema.css">
-  <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/listados.css">
   <link rel="stylesheet" href="/ficha.css">
+  <link rel="stylesheet" href="/capas.css">
   <link rel="stylesheet" href="/cookies.css">
 </head>
 <body>
@@ -35,30 +34,16 @@
     currentColor y escalan con la tipografía.
   -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-    <defs>
-      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h3.5v-5.5h5V21H18a1 1 0 0 0 1-1v-9.5"/></symbol>
-      <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 3 8 5H4l8-5Z"/></symbol>
-      <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M7 21h10"/><path d="M3.5 7h3c2 0 4-1 5.5-1.8C13.5 6 15.5 7 17.5 7h3"/><path d="m5 8-3 6.5c1.8 1.3 4.2 1.3 6 0L5 8Z"/><path d="m19 8-3 6.5c1.8 1.3 4.2 1.3 6 0L19 8Z"/></symbol>
-      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m13 3-1.6 4.9a2 2 0 0 1-1.3 1.3L5 11l5.1 1.8a2 2 0 0 1 1.3 1.3L13 19l1.6-4.9a2 2 0 0 1 1.3-1.3L21 11l-5.1-1.8a2 2 0 0 1-1.3-1.3L13 3Z"/><path d="M5 4v3"/><path d="M3.5 5.5h3"/></symbol>
-      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></symbol>
-      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
-      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
-    </defs>
     <!-- Los del sistema visual: rellenos, y con la clase `icono`. -->
-    <symbol id="s-inicio" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21Zm0 2.6a7.9 7.9 0 0 1 4.6 1.5l-3.3 3.3a3.4 3.4 0 1 0 1.8 1.8l3.3-3.3A7.9 7.9 0 1 1 12 4.1Z"/></symbol>
-    <symbol id="s-portales" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2 1.8 10.3l1.7 2L5 11.1V21h5.2v-6h3.6v6H19v-9.9l1.5 1.2 1.7-2L12 2Z"/></symbol>
-    <symbol id="s-bancos" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.8 2 7.2v2.6h20V7.2L12 1.8ZM4 11.6h3V18H4v-6.4Zm6.5 0h3V18h-3v-6.4Zm6.5 0h3V18h-3v-6.4ZM2 19.6h20v2.6H2v-2.6Z"/></symbol>
-    <symbol id="s-remates" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m13.6 1.8 6.9 6.9-2 2-1-.4-3.9 3.9 7.7 7.7-2.4 2.4-7.7-7.7-1.7 1.7.4 1-2 2-6.9-6.9 2-2 1 .4 6.8-6.8-.4-1 2-2Z"/></symbol>
     <symbol id="s-lupa" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.5 2a8.5 8.5 0 1 0 5.2 15.2l4.7 4.7 1.8-1.8-4.7-4.7A8.5 8.5 0 0 0 10.5 2Zm0 2.6a5.9 5.9 0 1 1 0 11.8 5.9 5.9 0 0 1 0-11.8Z"/></symbol>
-    <symbol id="s-abajo" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 16.9 3.8 8.7l1.9-1.9 6.3 6.3 6.3-6.3 1.9 1.9L12 16.9Z"/></symbol>
     <symbol id="s-filtros" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 5h20v2.6H2V5Zm4 5.7h12v2.6H6v-2.6Zm4 5.7h4V19h-4v-2.6Z"/></symbol>
-    <symbol id="s-persona" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.2a4.7 4.7 0 1 0 0 9.4 4.7 4.7 0 0 0 0-9.4Zm0 11.6c-5 0-8.8 2.9-8.8 7.1V22h17.6v-1.1c0-4.2-3.8-7.1-8.8-7.1Z"/></symbol>
     <symbol id="s-lista" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 4.3h4.4v4.4H2V4.3Zm7 .9h13v2.6H9V5.2ZM2 9.8h4.4v4.4H2V9.8Zm7 .9h13v2.6H9v-2.6ZM2 15.3h4.4v4.4H2v-4.4Zm7 .9h13v2.6H9v-2.6Z"/></symbol>
     <symbol id="s-fotos" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 3h9v8H2V3Zm11 0h9v8h-9V3ZM2 13h9v8H2v-8Zm11 0h9v8h-9v-8Z"/></symbol>
-    <symbol id="s-charla" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.5C6 2.5 1.5 6.4 1.5 11.2c0 2.6 1.3 4.9 3.4 6.5L4 22l4.9-2.5c1 .2 2 .4 3.1.4 6 0 10.5-3.9 10.5-8.7S18 2.5 12 2.5Z"/></symbol>
     <symbol id="s-volver" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m7.1 12 8.2 8.2 1.9-1.9-6.3-6.3 6.3-6.3-1.9-1.9L7.1 12Z"/></symbol>
     <symbol id="s-seguir" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m16.900 12-8.200 8.200-1.900-1.900 6.300-6.300-6.300-6.300 1.900-1.900 8.200 8.200Z"/></symbol>
     <symbol id="s-compartir" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.700 5.900 7.800l1.900 1.900 2.900-2.900V16h2.600V6.800l2.900 2.900 1.900-1.900L12 1.700ZM3 12.400h2.600v7h12.800v-7H21v9.600H3v-9.600Z"/></symbol>
+    <symbol id="s-adjuntar" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m20 11-8.3 8.3a5.2 5.2 0 0 1-7.4-7.4l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.5a1.7 1.7 0 0 1-2.4-2.4L14 7.3"/></symbol>
+    <symbol id="s-enviar" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 20V5m-6.5 6.5L12 5l6.5 6.5"/></symbol>
     <symbol id="s-cerrar" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m5.6 3.8 6.4 6.4 6.4-6.4 1.8 1.8-6.4 6.4 6.4 6.4-1.8 1.8-6.4-6.4-6.4 6.4-1.8-1.8 6.4-6.4-6.4-6.4 1.8-1.8Z"/></symbol>
   </svg>
 
@@ -68,59 +53,7 @@
        cifras y había que rodar para encontrar por dónde entrar. Puesta arriba,
        el visitante ve desde el primer píxel las tres secciones del producto. -->
   <!-- Dos barras: arriba la cuenta, debajo las secciones. En celular las secciones bajan al borde de la pantalla. -->
-  <header class="cabecera noche sistema">
-    <nav class="cuenta-bar" aria-label="Tu cuenta">
-      <div class="cuenta-inner ancho">
-        <a class="cuenta-marca" href="/" aria-label="Radar CRECE, ir al inicio">
-          <img class="marca-radar" src="/radar/radar-crece-blanco.png" alt="" width="256" height="244">
-          <span class="marca-nombre">Radar CRECE</span>
-          <!-- Con el sello, un fallo es algo esperado y se reporta. Va pegado al nombre porque es parte de él. -->
-          <span class="sello-beta" title="Estamos afinando el Radar con las primeras personas que lo usan">beta</span>
-        </a>
-        <div class="nav-right" id="nav-right">
-          <span id="consumo-slot"></span>
-          <!-- Nace oculto: lo enciende `/api/config` cuando hay a dónde ir. -->
-          <a class="cuenta-enlace solo-computador" id="comunidad-link" data-comunidad href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
-          <button class="tab-btn tab-fav" data-tab="guardados" type="button" aria-label="Guardados" hidden>
-            <svg class="corazon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.600 4.200 12.900a5.100 5.100 0 0 1 7.200-7.200l.6.6.6-.6a5.100 5.100 0 0 1 7.200 7.200L12 20.600Z"/></svg>
-            <span>Guardados <span id="c-guardados">0</span></span>
-          </button>
-          <div class="authbar" id="authbar"></div>
-          <!-- La marca de Andrés se ve siempre. Con destinos configurados, además abre el menú. -->
-          <div class="aprende" id="aprende-wrap">
-            <button class="aprende-btn" id="aprende-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="aprende-menu" hidden>
-              <span class="aprende-eyebrow">Aprende con</span>
-              <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
-              <svg class="icono" aria-hidden="true"><use href="#s-abajo"/></svg>
-            </button>
-            <span class="aprende-marca" id="aprende-marca">
-              <img class="marca-ag" src="/radar/andres-giraldo.png" alt="Andrés Giraldo" width="306" height="36">
-            </span>
-            <div class="aprende-menu" id="aprende-menu" hidden></div>
-          </div>
-        </div>
-      </div>
-    </nav>
-
-    <nav class="tabs-bar" aria-label="Secciones principales">
-      <div class="tabs-inner ancho">
-        <!-- «Todas las fuentes» no tiene botón: se llega buscando. Mientras se ve, ninguna queda marcada. -->
-        <div class="tabs-group" id="tabs">
-          <button class="tab-btn active" data-tab="home" type="button" aria-current="page"><svg class="icono" aria-hidden="true"><use href="#s-inicio"/></svg>Inicio</button>
-          <button class="tab-btn" data-tab="portal" type="button"><svg class="icono" aria-hidden="true"><use href="#s-portales"/></svg>Portales</button>
-          <button class="tab-btn" data-tab="bancos" type="button"><svg class="icono" aria-hidden="true"><use href="#s-bancos"/></svg>Inmuebles de banco</button>
-          <button class="tab-btn" data-tab="remates" type="button"><svg class="icono" aria-hidden="true"><use href="#s-remates"/></svg>Remates judiciales</button>
-        </div>
-        <!-- En celular, sin cuenta: ocupa el sitio que con ella es de Mateo. -->
-        <a class="tab-cuenta" href="/login"><svg class="icono" aria-hidden="true"><use href="#s-persona"/></svg>Crear cuenta</a>
-        <!-- Solo con cuenta y con el asistente configurado. Ver `asistente.js`. -->
-        <button class="boton-mateo" id="asistente-btn" type="button" hidden aria-expanded="false" aria-controls="asistente-panel">
-          <svg class="icono" aria-hidden="true"><use href="#s-charla"/></svg>
-          <span class="solo-computador">Pregúntale a Mateo</span><span class="solo-celular">Asistente Mateo</span>
-        </button>
-      </div>
-    </nav>
-  </header>
+  <!--CABECERA-->
 
   <!--
     El buscador vive solo en Inicio. Ofrece lo que el servidor sabe filtrar y escribe en los mismos
@@ -244,58 +177,34 @@
   <dialog class="visor sistema" id="visor" aria-label="Fotos del inmueble"></dialog>
 
   <!-- Asistente. Lo abre «Pregúntale a Mateo», en la barra de secciones. -->
-  <section class="asis-panel" id="asistente-panel" role="dialog" aria-modal="false"
-           aria-label="Asistente del Radar" aria-hidden="true">
+  <section class="asis-panel sistema" id="asistente-panel" role="dialog" aria-modal="false"
+           aria-label="Mateo, el asistente del Radar" aria-hidden="true">
     <header class="asis-cab">
       <div>
-        <h2>Asistente del Radar</h2>
-        <p>Te ayudo con la herramienta, con los números y con lo legal</p>
+        <h2>Mateo</h2>
+        <p>Te ayudo con la herramienta, con los números y con lo legal.</p>
       </div>
-      <button type="button" id="asistente-cerrar" class="asis-cerrar" aria-label="Cerrar el asistente">×</button>
+      <button type="button" id="asistente-cerrar" class="asis-cerrar" aria-label="Cerrar el asistente"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
     </header>
     <div class="asis-hilo" id="asistente-hilo" role="log" aria-live="polite"></div>
     <p class="asis-cupo" id="asistente-cupo" hidden></p>
     <p class="asis-error" id="asistente-error" role="alert" hidden></p>
     <div class="asis-archivo" id="asistente-archivo" hidden>
       <span class="asis-archivo-nombre"></span>
-      <button type="button" id="asistente-quitar-archivo" aria-label="Quitar el archivo">×</button>
+      <button type="button" id="asistente-quitar-archivo" aria-label="Quitar el archivo"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
     </div>
     <div class="asis-entrada">
       <button type="button" id="asistente-adjuntar" class="asis-adjuntar"
-              aria-label="Adjuntar documento o imagen (máximo 10 MB)" title="Adjuntar · máximo 10 MB">📎</button>
+              aria-label="Adjuntar documento o imagen (máximo 10 MB)" title="Adjuntar · máximo 10 MB"><svg class="icono" aria-hidden="true"><use href="#s-adjuntar"/></svg></button>
       <input type="file" id="asistente-file" accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp" hidden>
       <textarea id="asistente-texto" rows="1" placeholder="Escribe tu pregunta…"
                 aria-label="Tu pregunta para el asistente"></textarea>
-      <button type="button" id="asistente-enviar" class="asis-enviar" aria-label="Enviar la pregunta">↑</button>
+      <button type="button" id="asistente-enviar" class="asis-enviar" aria-label="Enviar la pregunta"><svg class="icono" aria-hidden="true"><use href="#s-enviar"/></svg></button>
     </div>
     <p class="asis-pie">Documentos e imágenes hasta 10 MB · PDF, Word, texto, JPG, PNG</p>
   </section>
 
-  <footer class="pie noche sistema">
-    <div class="ancho">
-      <!-- Lo pone el servidor (`server/seo.ts`) y no app.js: un buscador no ejecuta la página, y estos
-           enlaces existen para que encuentre las ciudades. -->
-      <!--SEO-ENLACES-->
-      <div class="pie-legal">
-        <h2>De dónde sale lo que ves</h2>
-        <div class="pie-texto">
-          <p>Los inmuebles que ves aquí provienen de <strong>portales y fuentes públicas</strong>
-          (FincaRaíz, carteras de bancos y remates judiciales). El Radar los recopila, los compara
-          y te los muestra, pero <strong>no los vende ni los intermedia</strong>.</p>
-          <p>La información puede cambiar o dejar de estar publicada en su fuente original en
-          cualquier momento: un aviso puede venderse o retirarse antes de que lo veas aquí.
-          Verifica siempre en el aviso original antes de tomar una decisión.</p>
-          <p>Las cifras y valoraciones son <strong>estimaciones estadísticas orientativas</strong>
-          sobre precios de oferta publicados, no avalúos ni recomendaciones de inversión.</p>
-          <p class="pie-enlaces"><a class="enlace" href="/planes">Planes</a>
-            <a class="enlace" href="/terminos">Términos de uso y política de datos</a>
-            <a class="enlace" href="#" data-cookie="abrir-preferencias">Preferencias de cookies</a>
-            <a class="enlace" data-comunidad href="#" target="_blank" rel="noopener noreferrer" hidden>Comunidad</a>
-            <a class="enlace" id="ayuda-pie" hidden>Ayuda</a></p>
-        </div>
-      </div>
-    </div>
-  </footer>
+  <!--PIE-->
 
   <!-- Memoria de la ficha que el usuario dejó a medias al irse a registrarse o a
        pagar. Va antes de app.js, que la guarda y la consume. -->
@@ -322,6 +231,7 @@
   <script src="/mueve.js"></script>
   <!-- De quién es la sesión y lo guardado. Antes que app.js, que lee lo guardado al cargar. -->
   <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
   <script src="/app.js"></script>
   <!-- Recorrido guiado de bienvenida, en pausa por decisión del cliente.
        No se carga: son 17 KB en cada visita para algo que ya no tiene ninguna
@@ -335,6 +245,5 @@
        necesita que las fichas puedan pintarse ya con el mapa tapado. -->
   <script src="/cookies.js"></script>
   <script src="/asistente.js"></script>
-  <script src="/pie.js"></script>
 </body>
 </html>

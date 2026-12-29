@@ -267,6 +267,7 @@ async function paginaDeCuenta(contestar: () => Response) {
     localStorage: { getItem: () => 'vigente' },
     document: { getElementById: seccion },
     RadarSesion: { fetch: async () => contestar() },
+    RadarMarco: { pintarCuenta() {} },
   }));
   await new Promise((listo) => setImmediate(listo));
   return ['signed-out', 'load-failed', 'account-content'].filter((id) => !seccion(id).hidden);

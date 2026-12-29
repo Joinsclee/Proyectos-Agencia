@@ -109,7 +109,7 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
   display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--claro);
   font-size: var(--t-17); font-weight: 500; white-space: nowrap;
 }
-.cuenta-enlace:hover, .tab-fav:hover, .consumo:hover, .tab-fav[aria-current] { color: var(--blanco); }
+.cuenta-enlace:hover, .tab-fav:hover, .consumo:hover, .tab-fav[aria-current], .cuenta-enlace[aria-current] { color: var(--blanco); }
 .cuenta-enlace .icono, .tab-fav .icono { width: 20px; height: 20px; }
 /* Una frase con un dato dentro, no tres piezas separadas. */
 .consumo { gap: 0.28em; }
@@ -142,8 +142,8 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
   color: var(--claro); font-size: var(--t-17); font-weight: 500; white-space: nowrap;
 }
 .tabs-inner .tab-cuenta { display: none; }
-.tabs-inner button:hover, .tabs-inner button[aria-current] { color: var(--blanco); }
-.tabs-inner button[aria-current]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--dorado); }
+.tabs-inner :is(button, a):hover, .tabs-inner [aria-current] { color: var(--blanco); }
+.tabs-inner [aria-current]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--dorado); }
 .tabs-group .icono { display: none; }
 .boton-mateo .icono { width: 20px; height: 20px; }
 
@@ -203,6 +203,16 @@ button.enlace { padding: 0; border: 0; background: none; text-align: left; }
 .regla-cota path { fill: none; stroke: var(--dorado); stroke-width: 1.5; }
 .regla-grande .regla-cota text { fill: var(--dorado); font-size: min(var(--t-22), 24px); font-weight: 600; letter-spacing: -0.01em; }
 .regla-grande.es-angosta .regla-cota text { font-size: min(var(--t-17), 19px); }
+/* Sobre claro, y con varios inmuebles numerados: el comparador. */
+.es-clara .regla-dato { fill: var(--gris); }
+.es-clara :is(.regla-eje, .regla-corte) { stroke: var(--lila-claro); }
+.es-clara .regla-media { stroke: var(--tinta); }
+.es-clara .regla-suya { stroke: var(--morado-oscuro); }
+.es-clara .regla-estrella:not(.es-hueca) { fill: var(--estrella); }
+.es-clara .regla-estrella.es-hueca { stroke: var(--estrella); }
+.regla-pie { fill: var(--morado-oscuro); }
+.regla-numero { fill: var(--dorado); stroke: var(--morado-oscuro); stroke-width: 3; }
+.regla-grande .regla-cual { font-weight: 600; }
 .regla-aviso {
   position: absolute; z-index: 5; padding: 7px 11px; border-radius: var(--r-chico); background: var(--blanco); color: var(--tinta);
   font-size: var(--t-15); line-height: 1.3; white-space: nowrap; pointer-events: none; transform: translate(-50%, -100%); box-shadow: var(--sombra);
@@ -446,10 +456,10 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
     flex-direction: column; justify-content: flex-start; gap: 3px; height: 64px; padding: 7px 2px 0; color: var(--gris); font-size: min(var(--t-13), 14px);
     line-height: 1.05; text-align: center; white-space: normal;
   }
-  .tabs-inner button:hover { color: var(--gris); }
+  .tabs-inner :is(button, a):hover { color: var(--gris); }
   body.sin-cuenta .tabs-inner .tab-cuenta { display: flex; align-items: center; color: var(--morado); font-weight: 600; }
-  .tabs-inner button[aria-current], .tabs-inner button[aria-current]:hover { color: var(--morado); font-weight: 600; }
-  .tabs-inner button[aria-current]::after { inset: 0 22% auto; background: var(--morado); }
+  .tabs-inner [aria-current], .tabs-inner [aria-current]:hover { color: var(--morado); font-weight: 600; }
+  .tabs-inner [aria-current]::after { inset: 0 22% auto; background: var(--morado); }
   .tabs-bar :focus-visible { outline-color: var(--morado); outline-offset: -3px; }
   .tabs-inner .icono { display: block; width: 23px; height: 23px; }
 

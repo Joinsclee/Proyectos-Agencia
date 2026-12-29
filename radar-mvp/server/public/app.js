@@ -60,7 +60,6 @@ const zonaSiAporta = (p, sep) => (p.zone && !mismoLugar(p.zone, p.city) ? esc(no
  */
 const plural = (n, singular, varios) => `${n} ${Math.abs(Number(n)) === 1 ? singular : varios}`;
 /** Icono del sprite SVG (index.html). Sustituye a los emoji: hereda color y tamaño del texto. */
-const ic = (name, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 /** Los iconos del sistema visual: rellenos, del mismo sprite. */
 const icono = (nombre) => `<svg class="icono" aria-hidden="true"><use href="#s-${nombre}"/></svg>`;
 
@@ -601,119 +600,13 @@ function invitarAPersonalizar() {
     }, 1400);
   }, 700);
 }
-/**
- * Lo que le queda del mes a una cuenta gratis, sin tener que gastarlo para saberlo. En Pro no hay límite
- * que contar. Las preguntas al asistente se cuentan dentro del asistente y en «Tu cuenta».
- */
-function consumoDelPlan() {
-  const cupo = auth.account?.cupo;
-  if (!cupo || auth.account.plan === 'pro' || cupo.ilimitado || !Number.isFinite(cupo.restantes)) return '';
-  return `<a class="consumo" href="/cuenta">Te quedan <b>${esc(cupo.restantes)} de ${esc(cupo.limite)}</b> oportunidades</a>`;
-}
-
-/** El lado derecho de la barra de cuenta: lo de quien entró, o cómo entrar. */
+/** La barra de cuenta la pinta `marco.js`, como en las demás páginas; aquí se le dice lo que se sabe. */
 function renderAuthBar() {
-  const el = $('authbar'); if (!el) return;
-  // Basta con la sesión: hasta que el servidor dice de quién es, «Ingresar» sería mentira.
-  const conSesion = Boolean(auth.user || auth.token);
-  const hueco = $('consumo-slot');
-  if (hueco) hueco.innerHTML = conSesion ? consumoDelPlan() : '';
-  if (conSesion) {
-    const quien = auth.user?.name || (auth.user?.email || '').split('@')[0];
-    const plan = auth.account?.plan === 'pro' ? '<span class="auth-plan">Pro</span>' : '';
-    el.innerHTML = `<a class="cuenta-enlace es-icono" href="/cuenta"${quien ? ` title="${esc(quien)}"` : ''}>${icono('persona')}<span>Tu cuenta</span>${plan}</a>`;
-  } else {
-    // En la demo no hay sesión que iniciar: el servidor ya trata a cualquiera como suscriptor.
-    const planes = '<a class="cuenta-enlace solo-computador" href="/planes">Planes</a>';
-    el.innerHTML = window.__radarModoDemo ? planes : `${planes}
-      <a class="cuenta-enlace auth-link" href="/login#ingresar">Ingresar</a>
-      <a class="boton boton-dorado boton-chico solo-computador" href="/login">Crear cuenta gratis</a>`;
-  }
+  RadarMarco.pintarCuenta({
+    conSesion: Boolean(auth.user || auth.token), usuario: auth.user, cuenta: auth.account, modoDemo: window.__radarModoDemo,
+  });
   aplicarVisibilidadDeCuenta();
   updateFavCount();
-}
-
-/**
- * «Aprende con Andrés Giraldo»: el puente entre la herramienta y lo que enseña.
- *
- * Tres destinos, y el orden importa: primero por tu cuenta, luego acompañado.
- * Es de menos a más compromiso, que es como decide quien todavía está mirando.
- *
- * Nace oculto y solo aparece si hay al menos un destino configurado. Igual que
- * el botón de comunidad: un menú que se abre y no ofrece nada es peor que no
- * tener menú, y así cambiar una landing es cambiar una variable, no desplegar.
- */
-function montarMenuDeFormacion(config) {
-  const wrap = $('aprende-wrap');
-  const panel = $('aprende-menu');
-  const btn = $('aprende-btn');
-  if (!wrap || !panel || !btn) return;
-
-  // Los nombres son los que usan las propias landings, y el pie dice el FORMATO,
-  // que es lo único que de verdad separa a las tres.
-  //
-  // «3 a 1» NO es una mentoría en grupo, que fue lo que supuse. Son TRES sesiones
-  // privadas de 90 minutos, una a una — el 3 son las sesiones, no las personas.
-  // Lo dice la propia landing: «Tres (3) Sesiones Privadas de 90 Minutos En vivo,
-  // 1 a 1». El nombre invita a leerlo como «tres personas con un mentor», así que
-  // el pie tiene que desmentirlo, no repetirlo.
-  //
-  // Y la de «1 a 1» tampoco era exacta: se llama Sesión de Despegue y es UNA
-  // sesión. Decir «con Andrés, a solas» no la distinguía de la otra, que también
-  // es a solas. Lo que las separa es cuántas sesiones son.
-  const opciones = [
-    ['kitUrl', 'Kit de inicio', 'El método, por tu cuenta'],
-    ['mentoria1a1Url', 'Sesión de Despegue', 'Una sesión 1 a 1 con Andrés'],
-    ['mentoria3a1Url', 'Mentoría de Transformación', 'Tres sesiones 1 a 1 de 90 minutos'],
-  ].filter(([clave]) => typeof config[clave] === 'string' && config[clave]);
-
-  // Sin destinos, la marca se queda como marca: visible, sin menú y sin
-  // pretender que se puede pulsar. Con destinos, el botón la sustituye.
-  if (!opciones.length) return;
-  const marca = $('aprende-marca');
-  if (marca) marca.hidden = true;
-  btn.hidden = false;
-  panel.innerHTML = opciones.map(([clave, titulo, pie]) => (
-    `<a href="${esc(config[clave])}" target="_blank" rel="noopener noreferrer">${titulo}<small>${pie}</small></a>`)).join('');
-  conectarDesplegable(btn, panel);
-}
-
-/** Abrir, cerrar con Escape o con un clic fuera, y devolver el foco al botón. */
-function conectarDesplegable(btn, panel) {
-  if (!btn || !panel) return;
-  const cerrar = () => {
-    if (panel.hidden) return;
-    panel.hidden = true;
-    btn.setAttribute('aria-expanded', 'false');
-  };
-  btn.addEventListener('click', () => {
-    const abierto = !panel.hidden;
-    panel.hidden = abierto;
-    btn.setAttribute('aria-expanded', String(!abierto));
-    // El foco entra al menú al abrirlo: si no, tabular desde el botón se lleva a
-    // quien navega con teclado al contenido de la página, por detrás del panel.
-    if (!abierto) panel.querySelector('a, button')?.focus();
-  });
-  // SIN `stopPropagation` en el botón, y con el botón excluido aquí.
-  //
-  // Llevaba `stopPropagation`, que funcionaba mientras hubo un solo desplegable
-  // en la barra. Con dos —cuenta y formación— el clic sobre el botón de uno
-  // dejaba de llegar a `document`, así que el oyente del OTRO no se enteraba y su
-  // panel se quedaba abierto: los dos desplegados a la vez, solapándose.
-  //
-  // Dejando pasar el clic, cada panel decide por sí mismo: se cierra salvo que el
-  // clic haya sido dentro de él o sobre su propio botón. El botón se excluye aquí
-  // porque su oyente ya corrió —los eventos burbujean de dentro afuera— y volver
-  // a cerrarlo desharía la apertura que acaba de hacer.
-  document.addEventListener('click', (e) => {
-    if (panel.contains(e.target) || btn.contains(e.target)) return;
-    cerrar();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || panel.hidden) return;
-    cerrar();
-    btn.focus();
-  });
 }
 
 /**
@@ -824,203 +717,11 @@ document.addEventListener('click', (event) => {
   window.__toggleFav(event, target.dataset.favKind, target.dataset.favId);
 });
 
-// ---------- Onboarding ----------
-/**
- * Tutorial de bienvenida.
- *
- * Va en `#ventana`, como la bienvenida: el foco y Escape los lleva el navegador.
- *
- * Los videos todavía no existen: `src` vacío pinta un marcador. Para publicarlos
- * basta dejar el archivo en `server/public/radar/` y poner su ruta aquí — no hay
- * que tocar nada más.
- */
 /** Las estrellas como letras, para donde no cabe un dibujo: la opción de un desplegable. */
 const estrellasEnTexto = ({ estrellas, huecas }) => '★'.repeat(estrellas) + '☆'.repeat(huecas);
 
 const ONBOARDING_KEY = 'radar_onboarding_v1';
-
-/**
- * Pasos del tutorial, en orden.
- *
- * Cada uno es una tarjeta. Los que llevan `video` muestran el reproductor; los
- * demás, una ilustración de texto. `src` vacío pinta un marcador: para publicar un
- * video basta dejar el archivo en `server/public/radar/` y poner aquí su ruta.
- */
-/**
- * El tutorial es un RECORRIDO por la herramienta, no una explicación de ella.
- *
- * Cada paso corresponde a un apartado real y termina con un botón que lleva allí,
- * así que quien lo sigue acaba habiendo visitado el producto entero. La versión
- * anterior explicaba conceptos —«mira el descuento, no el precio»— sin enseñar
- * dónde estaba nada, y el cliente lo describió bien en la reunión: quien llega es
- * alguien que «tal vez nunca haya comprado nada, viene y necesita ubicarse».
- *
- * Las cifras salen de `STATS`, es decir del inventario de hoy. Un tutorial que
- * dice «buscamos en varios portales» es un folleto; uno que dice «108.060 avisos
- * del mercado abierto» está enseñando el producto.
- */
-const ONBOARDING_PASOS = [
-  {
-    etiqueta: 'Bienvenido',
-    titulo: 'El Radar compara contra el barrio, no contra el país',
-    texto: 'Cada inmueble se mide contra el precio real de ofertas parecidas en su propia zona. Por eso un descuento aquí significa algo: no es una rebaja sobre un promedio nacional que no le sirve a nadie.',
-    puntos: [
-      'Tres mercados distintos en un mismo lugar: Portales, Inmuebles de banco y Remates judiciales',
-      'El Índice CRECE dice cuánto está por debajo de su mercado',
-    ],
-    video: { src: '', poster: '', pie: 'Qué encuentra el Radar y de dónde salen los inmuebles.' },
-  },
-  {
-    etiqueta: 'Inicio',
-    titulo: 'Lo mejor de la semana, ya seleccionado',
-    texto: 'La portada trae tres listas —portal, bancos y remates— con lo más destacado de cada fuente. Cada ficha dice por qué está ahí, para que puedas discutir el criterio en vez de creértelo.',
-    puntos: ['Se renueva cada semana', 'El orden de los remates es por riesgo jurídico, no por descuento'],
-    ir: 'home',
-  },
-  {
-    etiqueta: 'Portales',
-    titulo: 'El mercado abierto, filtrado con criterio',
-    cifra: (s) => (s?.portal_total ? `${s.portal_total.toLocaleString('es-CO')} avisos` : null),
-    texto: 'Todo lo que se publica en el portal inmobiliario, con el descuento calculado contra su propia zona. Aquí es donde filtras por ciudad, barrio, precio, área, habitaciones o estrato.',
-    puntos: ['El aviso original trae el contacto de quien vende', 'Es la referencia con la que se miden las otras dos fuentes'],
-    ir: 'portal',
-  },
-  {
-    etiqueta: 'Inmuebles de banco',
-    titulo: 'Inmuebles que los bancos quieren soltar',
-    cifra: (s) => (s?.bancos ? `${s.bancos.toLocaleString('es-CO')} activos` : null),
-    // Antes seguía «en Colombia el descuento es más moderado…». Se retiró: adelanta
-    // un juicio sobre el descuento que le toca al índice inmueble por inmueble, y
-    // puede desmentirlo la propia lista que hay debajo.
-    texto: 'Propiedades que los bancos recibieron de clientes que no pudieron pagar su crédito y ahora quieren vender.',
-    puntos: ['Puedes filtrar por entidad', 'El estrato no excluye: si el banco no lo reporta, la ficha se muestra igual'],
-    ir: 'bancos',
-  },
-  {
-    etiqueta: 'Remates judiciales',
-    icono: 'scale',
-    // El punto 3 del informe: el mismo hecho, dicho desde el control.
-    //
-    // Decía «con su riesgo a la vista», y luego «lo que cambia es el riesgo del
-    // título», y luego «no garantiza que el inmueble esté sin problemas». Tres
-    // de cuatro líneas abrían en negativo antes de que nadie hubiera visto qué
-    // hace el Radar con eso, y quien lee decide no entrar en la categoría.
-    //
-    // No se rebaja ni una advertencia: siguen aquí el título, el alcance parcial
-    // y el «un banco demandando no es un seguro». Cambia de qué es la frase. El
-    // riesgo deja de ser el sujeto —algo que le pasa a quien compra— y pasa a
-    // ser el objeto: algo que se mira, con el expediente delante. Que es
-    // exactamente lo que esta pestaña sirve para hacer.
-    titulo: 'Subastas judiciales, con el expediente a la vista',
-    cifra: (s) => (s?.remates ? `${s.remates.toLocaleString('es-CO')} remates` : null),
-    texto: 'Inmuebles que un juez va a rematar, con su fecha de audiencia. La postura mínima la fija el juzgado —suele ser un porcentaje del avalúo—, así que el descuento no distingue: lo que separa una de otra es el estado del título, y de eso te mostramos lo que consta en el proceso.',
-    puntos: [
-      // «Estado del bien» NO. Es lo que proponía la auditoría, `tour.js` ya lo
-      // rechazó por escrito —«no es ningún campo que tengamos: prometer en el
-      // tutorial un dato que la ficha no da es peor que un copy largo»—, y aquí
-      // volvió a colarse. Los cuatro que quedan sí están en «Datos del proceso»,
-      // uno por uno, y la matrícula es justamente la que abre el estudio de
-      // títulos, que es lo que hay que verificar de verdad.
-      'Cada ficha te dice qué verificar antes de participar: juzgado, radicado, demandante y matrícula inmobiliaria',
-      // Se retira «título más limpio». Que demande un banco es una señal, no un
-      // seguro, y prometerlo aquí rebaja la cautela justo en la categoría donde
-      // más falta hace. Es la misma corrección que ya se hizo en la portada.
-      'Que el demandante sea un banco es una señal a favor, no una garantía: se verifica igual',
-      'Si solo se remata una parte del bien, la ficha lo avisa en amarillo',
-    ],
-    ir: 'remates',
-  },
-  {
-    etiqueta: 'Tu cuenta',
-    titulo: 'Guarda, compara y vuelve',
-    texto: `Explorar es libre y sin cuenta. Con una cuenta gratuita abres ${CUPO_FREE_MENSUAL} fichas completas al mes —dirección, fotos, comparables y análisis— y las que abres quedan abiertas.`,
-    puntos: [
-      'Guarda con el corazón y vuelve desde Guardados',
-      'Alertas semanales por correo de lo que aparezca en tu zona',
-    ],
-    video: { src: '', poster: '', pie: 'Cómo leer una ficha completa y qué revisar antes de decidir.' },
-  },
-];
-
-/** Paso que se está mostrando. Vive aquí y no en el DOM para poder volver atrás. */
-let onboardingPaso = 0;
-
-function onboardingMedia(paso) {
-  if (!paso.video) return '';
-  const cuerpo = paso.video.src
-    ? `<video class="ob-video-player" controls preload="metadata"${paso.video.poster ? ` poster="${esc(paso.video.poster)}"` : ''}>
-         <source src="${esc(paso.video.src)}" type="video/mp4">
-         Tu navegador no puede reproducir este video.
-       </video>`
-    : `<div class="ob-video-pendiente">${ic('clock')}<span>Video en preparación</span></div>`;
-  return `<figure class="ob-media">${cuerpo}<figcaption>${esc(paso.video.pie)}</figcaption></figure>`;
-}
-
-/**
- * Pinta UN paso dentro del diálogo ya abierto.
- *
- * Se repinta solo el interior de la tarjeta, no el diálogo entero: así el modal no
- * se cierra ni parpadea al avanzar, y el foco puede moverse al botón que
- * corresponde sin que el navegador lo pierda entre repintados.
- */
-function renderOnboardingPaso() {
-  const total = ONBOARDING_PASOS.length;
-  const i = Math.min(Math.max(onboardingPaso, 0), total - 1);
-  const paso = ONBOARDING_PASOS[i];
-  const ultimo = i === total - 1;
-
-  const puntos = paso.puntos
-    ? `<ul class="ob-puntos">${paso.puntos.map((x) => `<li>${ic('check')}${esc(x)}</li>`).join('')}</ul>`
-    : '';
-
-  // La cifra sale del inventario de hoy. Si las estadísticas aún no han llegado
-  // se omite la línea entera: mejor un paso sin número que un número inventado.
-  const cifra = typeof paso.cifra === 'function' ? paso.cifra(STATS) : null;
-
-  $('ventana-contenido').innerHTML = `<div class="onboarding">
-    <div class="ob-tarjeta">
-      <div class="ob-cab">
-        <span class="ob-icono">${ic(paso.icono || 'spark')}</span>
-        <div class="ob-cab-txt">
-          <span class="ob-eyebrow">${esc(paso.etiqueta)}</span>
-          ${cifra ? `<span class="ob-cifra">${esc(cifra)} en el Radar hoy</span>` : ''}
-        </div>
-      </div>
-      <h2 id="ventana-titulo">${esc(paso.titulo)}</h2>
-      ${onboardingMedia(paso)}
-      <p class="ob-texto">${esc(paso.texto)}</p>
-      ${puntos}
-      ${paso.ir ? `<button class="ob-ir" type="button" data-onboarding-ir="${esc(paso.ir)}">${ic('arrow')}Ver esta sección</button>` : ''}
-    </div>
-    <nav class="ob-nav" aria-label="Avance del tutorial">
-      <ol class="ob-puntitos">${ONBOARDING_PASOS.map((p, n) => `<li class="${n === i ? 'is-activo' : n < i ? 'is-visto' : ''}"><span class="sr-only">${esc(p.etiqueta)}: paso ${n + 1} de ${total}</span></li>`).join('')}</ol>
-      <div class="ob-botones">
-        ${i > 0 ? '<button class="ob-atras" type="button" data-onboarding-atras>Atrás</button>' : '<button class="ob-atras" type="button" data-onboarding-cerrar>Saltar</button>'}
-        <button class="ob-cta" type="button" ${ultimo ? 'data-onboarding-cerrar' : 'data-onboarding-siguiente'}>${ultimo ? 'Empezar a explorar' : 'Siguiente'}</button>
-      </div>
-    </nav>
-    <p class="ob-nota">Paso ${i + 1} de ${total}</p>
-  </div>`;
-}
-
-/** Mueve el foco al botón de avanzar, para poder recorrer el tutorial con Enter. */
-function enfocarAvanceOnboarding() {
-  requestAnimationFrame(() => document.querySelector('.ob-cta')?.focus({ preventScroll: true }));
-}
-
-function abrirOnboarding() {
-  onboardingPaso = 0;
-  abrirVentana('tutorial', '');
-  renderOnboardingPaso();
-}
-
-function avanzarOnboarding(delta) {
-  onboardingPaso = Math.min(Math.max(onboardingPaso + delta, 0), ONBOARDING_PASOS.length - 1);
-  renderOnboardingPaso();
-  enfocarAvanceOnboarding();
-}
-
-/** Marca el tutorial como visto para que no vuelva a salir solo. */
+/** Marca el recorrido como visto para que no vuelva a salir solo. */
 function marcarOnboardingVisto() {
   try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch { /* modo privado */ }
 }
@@ -2060,7 +1761,7 @@ function renderHome({ bloques = [], semanal, plan, bloqueo, cupo }) {
   const raiz = $('home');
   raiz.removeAttribute('aria-busy');
   const apertura = semanal ? RadarPiezas.semana(semanal, {
-    href: enlaceDeFicha('portal', semanal.ficha.id), fotos: fotosDe(semanal.ficha), modulos: modulosDe(semanal.ficha.type),
+    href: enlaceDeFicha('portal', semanal.ficha.id), fotos: fotosDe(semanal.ficha), modulos: RadarTarjetas.modulosDe(semanal.ficha.type),
   }) : '';
   const [primero = '', ...resto] = bloques.map(bloqueDeInicio);
   const vacio = bloques.length ? '' : `<div class="ancho"><div class="empty">${emptyState('Todavía no hay destacados', 'Esta semana no hay suficientes para armar la portada. Busca en Portales mientras tanto.')}</div></div>`;
@@ -2204,7 +1905,7 @@ function pintarFichas(fichas) {
  * se queda mirando una pantalla que le dice que no hay casas de 300 a 500
  * millones cuando lo que escribió fue de 500 a 300, y no tiene forma de saberlo.
  */
-function avisoDeListaVacia({ seccion, alReves, conFiltros, remates }) {
+function avisoDeListaVacia({ seccion, alReves, conFiltros, remates, avisarme = '' }) {
   if (alReves.length) {
     return {
       titulo: 'El filtro está al revés',
@@ -2218,7 +1919,7 @@ function avisoDeListaVacia({ seccion, alReves, conFiltros, remates }) {
     return {
       titulo: 'Ahora no hay remates con audiencia próxima',
       detalle: 'Cuando entre uno, aquí verás la fecha, la postura mínima y el avalúo.',
-      accion: '<button class="boton" type="button" data-ir-a="bancos">Ver inmuebles de banco</button>',
+      accion: '<button class="boton" type="button" data-ir-a="bancos">Ver inmuebles de banco</button>' + avisarme,
     };
   }
   return {
@@ -2241,6 +1942,8 @@ function pintarVacio(vacio) {
     alReves: rangosAlReves(),
     conFiltros: filtrosPuestos() > 0,
     remates: STATS?.remates,
+    // Sin cuenta no se ofrece: no hay a quién escribirle.
+    avisarme: auth.token ? `<a class="boton boton-linea" href="/cuenta#correos" data-aviso-remates${hayAvisoDeRemates ? '' : ' hidden'}>Avísame cuando haya un remate</a>` : '',
   });
   caja.innerHTML = emptyState(aviso.titulo, aviso.detalle, aviso.accion || filtrosParaQuitar());
   const sinRemates = enRemates && aviso.accion !== '';
@@ -2369,7 +2072,8 @@ async function loadGuardados() {
   pintarFichas(props);
   setResultText(props.length + ' guardado' + (props.length === 1 ? '' : 's'));
   if (props.length >= 2) {
-    $('legend').innerHTML = '<a class="boton boton-linea boton-chico compare-cta" href="/comparador">Compararlos</a>';
+    const cuales = props.length > 3 ? 'Comparar los tres primeros' : 'Compararlos';
+    $('legend').innerHTML = `<a class="boton boton-linea boton-chico compare-cta" href="/comparador">${cuales}</a>`;
   }
   if (props.length === 0) avisar('Sin guardados aún', 'Toca el corazón en cualquier inmueble para guardarlo aquí.');
 }
@@ -2407,7 +2111,7 @@ function opcionesDeTarjeta(p, kind) {
   return {
     href: enlaceDeFicha(kind, p.id),
     foto: fotosDe(p)[0],
-    modulos: modulosDe(p.type ?? p.property_type),
+    modulos: RadarTarjetas.modulosDe(p.type ?? p.property_type),
     corazon: favBtn(kind, p.id),
     limite: CUPO_FREE_MENSUAL,
   };
@@ -2867,37 +2571,6 @@ function tituloFicha(p) {
   return nombreInmueble(p?.type || p?.property_type, p?.city);
 }
 
-/**
- * Qué módulos de la ficha tienen sentido según QUÉ es el inmueble.
- *
- * La ficha era una sola plantilla para todo. En un lote acababa mostrando la
- * antigüedad de lo construido, el criterio «sin parqueadero» y una calculadora de
- * rentabilidad por arriendo — de un terreno. Cada cosa por separado es un detalle;
- * juntas hacen que la ficha se lea como un formulario rellenado a la fuerza, y
- * quien la lee deja de creerse también lo que sí aplica.
- *
- * Se decide por TIPO y no por «trae el dato o no», que es lo que se hacía antes y
- * por eso fallaba: el portal rellena habitaciones y parqueaderos con 0 en 8.215 de
- * los 8.773 lotes activos, y la antigüedad en 8.715 de ellos. Preguntar por el
- * dato no distingue nada; lo que distingue es qué es la cosa.
- *
- *  · construccion → antigüedad, piso y área privada: hablan de algo edificado.
- *  · habitaciones → alcobas. Un local no las tiene; sus baños sí son reales.
- *  · arriendo     → la calculadora de rentabilidad. Un lote no se arrienda por m²
- *                   como un apartamento, y un parqueadero tampoco: el mercado de
- *                   arriendo que tenemos son avisos de vivienda y locales.
- */
-const MODULOS_TODOS = { habitaciones: true, banos: true, parqueaderos: true, construccion: true, arriendo: true };
-const MODULOS_POR_TIPO = {
-  lot: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
-  parking: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
-  rights: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
-  commercial: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
-  office: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
-  warehouse: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
-};
-const modulosDe = (tipo) => MODULOS_POR_TIPO[tipo] || MODULOS_TODOS;
-
 // ---------- Reporte descargable de la ficha ----------
 
 /** Nombre que propuso el servidor en `Content-Disposition`, si es utilizable. */
@@ -2968,6 +2641,7 @@ async function descargarReporte(boton) {
 let auditoriaComparables = false;
 /** ¿El plan completo se activa gratis por ser piloto? Lo dice el servidor, no el navegador. */
 let planDemoActivo = false;
+let hayAvisoDeRemates = false;
 
 // ---------- Ventanas ----------
 /**
@@ -3045,7 +2719,7 @@ function contextoDeFicha(kind, p, cupo) {
     kind,
     cupo,
     titulo: RadarTarjetas.titulo(p),
-    modulos: modulosDe(p.type ?? p.property_type),
+    modulos: RadarTarjetas.modulosDe(p.type ?? p.property_type),
     conCuenta: Boolean(auth.token),
     propia: enlaceDeFicha(kind, p.id),
     limite: CUPO_FREE_MENSUAL,
@@ -3213,7 +2887,7 @@ async function verComparables(boton) {
 /** Abre a Mateo con el inmueble ya escrito. */
 function preguntarAMateo({ p, titulo }) {
   const campo = $('asistente-texto');
-  const datos = [titulo, RadarTarjetas.medidas(p, modulosDe(p.type ?? p.property_type)), RadarRegla.millones(p.price ?? p.minimum_bid)].filter(Boolean);
+  const datos = [titulo, RadarTarjetas.medidas(p, RadarTarjetas.modulosDe(p.type ?? p.property_type)), RadarRegla.millones(p.price ?? p.minimum_bid)].filter(Boolean);
   if (!campo.value) campo.value = `Sobre este inmueble: ${datos.join(', ')}. `;
   $('asistente-btn').click();
 }
@@ -3272,17 +2946,9 @@ async function cargarConfig() {
     const c = await fetch('/api/config').then((r) => r.json());
     auditoriaComparables = c.auditoriaComparables === true;
     planDemoActivo = c.demoPlanActivation === true;
-    // El botón de comunidad nace oculto en el HTML y solo se enciende si hay
-    // adónde ir. Así el día que cambie de plataforma —o que la comunidad se
-    // abra— basta con la variable de entorno, sin desplegar código.
-    // En el celular la barra no da para otro enlace: allí queda el del pie.
-    if (typeof c.comunidadUrl === 'string' && c.comunidadUrl) {
-      for (const enlace of document.querySelectorAll('[data-comunidad]')) {
-        enlace.href = c.comunidadUrl;
-        enlace.hidden = false;
-      }
-    }
-    montarMenuDeFormacion(c.formacion || {});
+    hayAvisoDeRemates = c.avisoRemates === true;
+    // La lista vacía pudo pintarse antes de saberlo.
+    document.querySelectorAll('[data-aviso-remates]').forEach((enlace) => { enlace.hidden = !hayAvisoDeRemates; });
   } catch { /* sin config, la verificación queda apagada */ }
 }
 
@@ -3299,7 +2965,7 @@ async function cargarConfig() {
  */
 function avisoPiloto() {
   if (!planDemoActivo) return '';
-  return '<p class="aviso-piloto">Durante el piloto se activa gratis y al instante: '
+  return '<p class="nota">Durante el piloto se activa gratis y al instante: '
     + 'sin cobros ni datos de pago.</p>';
 }
 
@@ -3342,6 +3008,17 @@ document.addEventListener('click', (e) => {
 /** Una sección nueva se ve desde su título. */
 const alPrincipio = () => window.scrollTo(0, 0);
 
+function marcarPestana(tab) {
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((x) => {
+    const active = x.dataset.tab === tab;
+    x.classList.toggle('active', active);
+    if (active) x.setAttribute('aria-current', 'page');
+    else x.removeAttribute('aria-current');
+  });
+}
+// La cabecera es la misma en todas las páginas, así que llega sin ninguna marcada.
+marcarPestana(state.tab);
+
 /**
  * Cambia de sección: marca la pestaña, pone sus filtros y busca. Todo en el momento, sin esperar
  * a nada: así manda siempre lo último que se pidió, tarde lo que tarde la base.
@@ -3365,12 +3042,7 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
   // El banco no: en Bancos es quien vende y en Remates quien demanda. «Aval» de una dejaba vacía la otra.
   if (tab !== state.tab) previos.delete('f-bank');
 
-  document.querySelectorAll('.tab-btn[data-tab]').forEach((x) => {
-    const active = x.dataset.tab === tab;
-    x.classList.toggle('active', active);
-    if (active) x.setAttribute('aria-current', 'page');
-    else x.removeAttribute('aria-current');
-  });
+  marcarPestana(tab);
   state.tab = tab;
   state.fichas = [];
   ultimoAviso = null;
@@ -3394,34 +3066,15 @@ async function activarPestana(tab, antesDeCargar, { pagina = 1, pasoNuevo = true
   empujarProximaUrl = pasoNuevo;
   return load(pagina);
 }
-document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.addEventListener('click', () => {
+document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.addEventListener('click', (e) => {
+  // Son enlaces: con Cmd, Ctrl o Mayúsculas se abren aparte, como cualquier otro.
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
   // Desde una ficha se va a la sección, no a lo que había detrás.
   if (historial.capaActual()) historial.cerrar();
   void activarPestana(b.dataset.tab);
 }));
 $('modal-close').addEventListener('click', () => historial.volver());
-
-// El manejador de «Ver tutorial» se retiró con el botón. Iba sin `?.`, así que
-// dejarlo mirando un elemento que ya no existe habría lanzado un TypeError aquí
-// mismo —y con él se caía el resto del archivo: los filtros, las pestañas y el
-// paginador se quedan sin manejadores, y la página parece cargada pero no
-// responde a nada.
-document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-onboarding-siguiente]')) { avanzarOnboarding(1); return; }
-  if (e.target.closest('[data-onboarding-atras]')) { avanzarOnboarding(-1); return; }
-  // «Ver esta sección»: cierra el tutorial y lleva al apartado del que acaba de
-  // hablar. Es lo que lo convierte en un recorrido y no en una explicación —quien
-  // lo sigue termina habiendo visitado el producto, no habiendo leído sobre él—.
-  // Se marca como visto: quien llegó hasta aquí ya sabe dónde encontrarlo.
-  const ir = e.target.closest('[data-onboarding-ir]');
-  if (ir) {
-    marcarOnboardingVisto();
-    historial.cerrar();
-    document.querySelector(`.tab-btn[data-tab="${ir.dataset.onboardingIr}"]`)?.click();
-    return;
-  }
-  if (e.target.closest('[data-onboarding-cerrar]')) { marcarOnboardingVisto(); historial.cerrar(); }
-});
 
 /**
  * Anota la ficha antes de que el usuario salga de ella hacia /login o /planes.
@@ -3445,7 +3098,7 @@ document.addEventListener('click', (event) => {
   try { destino = new URL(enlace.getAttribute('href'), location.origin); } catch { return; }
   if (destino.origin !== location.origin) return;
   if (destino.pathname !== '/login' && destino.pathname !== '/planes') return;
-  window.__fichaPendiente?.guardar(ficha.kind, ficha.id, ficha.titulo);
+  window.__fichaPendiente?.guardar(ficha.kind, ficha.id, ficha.titulo, ficha.p && { ...ficha.p, foto: ficha.c.fotos[0]?.url });
 });
 
 /**
@@ -3503,12 +3156,7 @@ document.addEventListener('load', (event) => {
 }, true);
 document.addEventListener('keydown', (e) => {
   if (!(e.target instanceof Element)) return;
-  if (document.querySelector('dialog[open]')) {
-    if (!document.querySelector('.onboarding') || e.target.matches('input, textarea, select')) return;
-    if (e.key === 'ArrowLeft') avanzarOnboarding(-1);
-    if (e.key === 'ArrowRight') avanzarOnboarding(1);
-    return;
-  }
+  if (document.querySelector('dialog[open]')) return;
   // Lo que se teclea en el asistente, en las cookies o en un menú de la cabecera es suyo: Escape cerraba también la ficha.
   if (e.key === 'Escape' && !e.defaultPrevented && fichaEnPantalla && !e.target.closest('#asistente-panel, #cookie-panel, .cabecera')) historial.volver();
 });
@@ -3545,12 +3193,8 @@ try {
     && !localStorage.getItem(ONBOARDING_KEY) && !localStorage.getItem('radar_token')) {
     marcarOnboardingVisto();
     // El recorrido guiado necesita que la página ya tenga contenido que iluminar,
-    // así que espera a que las pestañas estén pintadas. Si `tour.js` no cargó por
-    // lo que sea, se abre el tutorial en diálogo: nadie se queda sin bienvenida.
-    setTimeout(() => {
-      if (window.__radarTour) window.__radarTour.abrir();
-      else abrirOnboarding();
-    }, 900);
+    // así que espera a que las pestañas estén pintadas.
+    setTimeout(() => window.__radarTour?.abrir(), 900);
   }
 } catch { /* sin almacenamiento no se insiste */ }
 

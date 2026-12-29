@@ -116,7 +116,7 @@ test('una ciudad escrita de dos formas se ofrece una vez, y elegirla trae las do
 test('el correo de alerta, el reporte, el resumen de la cuenta y el título escriben la misma ciudad', async () => {
   process.env.SUPABASE_URL ??= 'https://ci-placeholder.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY ??= 'ci-placeholder-service-role-key-000000';
-  const { buildAlertDigestHtml, buildAlertDigestText } = await import('./notifications.js');
+  const { buildAlertDigestHtml, buildAlertDigestText } = await import('./correo-alerta.js');
   const { datosDeInmueble } = await import('./reporte.js');
   const { construirResumenCuenta } = await import('./resumen-cuenta.js');
   const { metaDeUrl } = await import('./seo.js');
@@ -139,11 +139,10 @@ test('el correo de alerta, el reporte, el resumen de la cuenta y el título escr
   const reporte = datosDeInmueble({
     kind: 'remate',
     fila: { id: 'r', city: 'monteria', department: 'cordoba', property_type: 'house', source: 'rematandobienes', features: {} },
-    comparables: null, arriendo: null, plan: 'suscrito',
+    mercado: null, arriendo: null,
   });
   assert.equal(reporte.titulo, 'Casa en Montería');
   assert.equal(reporte.ciudad, 'Montería');
-  assert.equal(reporte.departamento, 'Córdoba');
   assert.equal(reporte.fuente, 'Rama Judicial de Colombia');
 
   const resumen = construirResumenCuenta({

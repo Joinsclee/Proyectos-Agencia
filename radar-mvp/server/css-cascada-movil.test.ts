@@ -1,8 +1,8 @@
 /**
  * La red para uno de los fallos que mordió tres veces en esta rama.
  *
- * `styles.css` no agrupa sus media queries al final: tiene 49 bloques `@media`
- * repartidos entre las reglas normales. Como ninguno sube la especificidad, un
+ * La hoja de entonces, `styles.css`, tenía 49 bloques `@media` repartidos entre las
+ * reglas normales, y las de ahora también los llevan. Como ninguno sube la especificidad, un
  * bloque móvil escrito ANTES de la regla base que pretende corregir pierde por
  * orden de cascada y no se aplica nunca. En silencio: no hay error, no hay
  * advertencia, y en una captura de móvil no se nota.
@@ -116,7 +116,7 @@ function finDe(css: string, abre: number): number {
   return css.length;
 }
 
-const HOJAS = ['server/public/styles.css', 'server/public/portal.css', 'server/public/legal.css', 'server/public/cookies.css'];
+const HOJAS = ['sistema', 'listados', 'ficha', 'paginas', 'admin', 'cookies', 'capas'].map((hoja) => `server/public/${hoja}.css`);
 
 test('ninguna regla de @media queda anulada por su propia regla base escrita más abajo', async () => {
   const anuladas: string[] = [];

@@ -191,7 +191,7 @@ function crearCapas() {
   foco.className = 'tour-foco';
   const globo = document.createElement('div');
   globo.id = 'tour-globo';
-  globo.className = 'tour-globo';
+  globo.className = 'tour-globo sistema';
   globo.setAttribute('role', 'dialog');
   globo.setAttribute('aria-modal', 'true');
   globo.setAttribute('aria-label', 'Recorrido de bienvenida');
@@ -256,7 +256,7 @@ function pintarGlobo(p, indice) {
   globo.innerHTML = `
     <div class="tour-cab">
       <span class="tour-etiqueta">${p.etiqueta}</span>
-      <button class="tour-cerrar" type="button" data-tour="cerrar" aria-label="Cerrar el recorrido">&times;</button>
+      <button class="tour-cerrar" type="button" data-tour="cerrar" aria-label="Cerrar el recorrido"><svg class="icono" aria-hidden="true"><use href="#s-cerrar"/></svg></button>
     </div>
     <h2>${p.titulo}</h2>
     <p>${p.texto}</p>
@@ -264,8 +264,8 @@ function pintarGlobo(p, indice) {
       <ol class="tour-puntos" aria-hidden="true">${pasos.map((_, n) =>
         `<li class="${n === indice ? 'is-activo' : n < indice ? 'is-visto' : ''}"></li>`).join('')}</ol>
       <div class="tour-botones">
-        ${indice > 0 ? '<button class="tour-atras" type="button" data-tour="atras">Atrás</button>' : ''}
-        <button class="tour-cta" type="button" data-tour="${ultimo ? 'cerrar' : 'siguiente'}">
+        ${indice > 0 ? '<button class="boton boton-linea boton-chico tour-atras" type="button" data-tour="atras">Atrás</button>' : ''}
+        <button class="boton boton-chico tour-cta" type="button" data-tour="${ultimo ? 'cerrar' : 'siguiente'}">
           ${ultimo ? 'Empezar a explorar' : 'Siguiente'}
         </button>
       </div>

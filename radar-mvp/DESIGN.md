@@ -3,9 +3,18 @@
 Lo que hay que respetar al tocar una pantalla. El sistema vive en `server/public/sistema.css`, que cada
 página carga antes que su propia hoja; `server/sistema.test.ts` falla si algo se sale de él.
 
-**Pasaron al sistema:** la cabecera, Inicio, Portales, Bancos, Remates, Guardados y Mi Radar.
-**Siguen con `styles.css` y `portal.css`:** la ficha, Planes, Tu cuenta, el registro, el comparador y el reporte.
-Cuando una pantalla pasa, sus reglas viejas se borran en el mismo cambio.
+**Todas las pantallas están en el sistema.** Las piezas comunes viven en `sistema.css`; cada hoja guarda solo lo suyo:
+`listados.css` (Inicio, Portales, Bancos, Remates y Guardados), `ficha.css`, `capas.css` (Mateo y el recorrido guiado),
+`paginas.css` (Planes, crear cuenta, Tu cuenta, el comparador, el pago y los términos), `admin.css` y `cookies.css`.
+La cabecera y el pie se escriben una vez, en `server/partes/`, y el servidor los pone en cada página.
+
+**Fuera de la web** hay dos cosas más que son Radar:
+
+- **El papel** (reporte de un inmueble y resumen de la cuenta): `server/papel.ts` y `partes/papel/papel.css`, detrás de
+  `sistema.css`. Todo va dentro del archivo, letras incluidas, porque se abre sin conexión. Mismo orden que la ficha.
+- **Los correos**: `server/correo.ts` pone el marco y `correo-alerta.ts`, `aviso-remates.ts` y `recuperar-password.ts`, lo
+  suyo. Con tablas, estilos en línea y Arial: casi ningún programa de correo carga otra letra. Los colores están escritos en
+  `COLOR` y son los de `sistema.css`. Cada botón abre su inmueble, y siempre se dice por qué llega y cómo dejar de recibirlo.
 
 ## La idea
 

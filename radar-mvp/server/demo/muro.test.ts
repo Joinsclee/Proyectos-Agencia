@@ -73,6 +73,12 @@ test('sin cuenta, la ficha de banco cerrada llega sin su hoja y avisa de que exi
   assert.deepEqual(fugasEn(texto), []);
 });
 
+test('la foto recortada se puede enseñar en un correo, que la pide desde otro sitio', async () => {
+  const res = await fetch(`${servidor.url}/img/banco/${conHoja.id}`);
+  assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'image/webp']);
+  assert.equal(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
+});
+
 test('las sugerencias cercanas no llevan la fuente de nadie ni la hoja de una cerrada', async () => {
   const idsCerradas = new Set(cerradas.map((f) => f.id));
   let sugeridasCerradas = 0;

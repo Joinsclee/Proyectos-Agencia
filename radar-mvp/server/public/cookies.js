@@ -190,7 +190,8 @@
     if (document.getElementById('cookie-banner')) return;
     var n = document.createElement('div');
     n.id = 'cookie-banner';
-    n.className = 'cookie-banner';
+    // En Inicio la clase no está en <body>, y sin ella los botones salen con la letra del navegador.
+    n.className = 'cookie-banner sistema';
     n.tabIndex = -1;
     n.setAttribute('role', 'dialog');
     n.setAttribute('aria-labelledby', 'cookie-banner-tit');
@@ -288,7 +289,7 @@
 
     var n = document.createElement('div');
     n.id = 'cookie-panel';
-    n.className = 'cookie-panel';
+    n.className = 'cookie-panel sistema';
     n.setAttribute('role', 'dialog');
     n.setAttribute('aria-modal', 'true');
     n.setAttribute('aria-labelledby', 'cookie-panel-tit');

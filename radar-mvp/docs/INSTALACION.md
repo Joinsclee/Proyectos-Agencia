@@ -289,6 +289,9 @@ entonces:
 psql "$RADAR_DATABASE_URL" -c "update radar_cron_jobs set habilitado = true where nombre = 'alertas'"
 ```
 
+El mismo trabajo manda el aviso semanal de remates. Para que Tu cuenta lo ofrezca, pon `RADAR_AVISO_REMATES=1`
+en la web y vuelve a desplegarla.
+
 ## 14. Cobrar con Wompi
 
 Está en «encender el cobro», al final de la

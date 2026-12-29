@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAlertDigestHtml, type AlertMatch } from '../server/notifications.js';
+import { buildAlertDigestHtml, type AlertMatch } from '../server/correo-alerta.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(root, 'output', 'email', 'alert-premium-preview.html');

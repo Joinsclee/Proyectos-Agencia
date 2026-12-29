@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { GUIONES_DE_LA_FICHA, leerPublico, textoDe, tokenDe } from './pagina-de-prueba.js';
 
-const [app, sesion, ...deLaFicha] = await Promise.all(['app.js', 'sesion.js', ...GUIONES_DE_LA_FICHA].map(leerPublico));
+const [app, sesion, marco, ...deLaFicha] = await Promise.all(['app.js', 'sesion.js', 'marco.js', ...GUIONES_DE_LA_FICHA].map(leerPublico));
 
 /** El trozo de `app.js` que va de un texto a otro. */
 function trozo(desde: string, hasta: string): string {
@@ -26,9 +26,10 @@ const PAGINAS = {
     guion: [
       ...deLaFicha,
       sesion,
+      marco,
       trozo('const mismoLugar', '/** La zona solo aporta'),
       trozo('const GUEST_SIMULATIONS_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
-      trozo('function consumoDelPlan', 'function montarMenuDeFormacion'),
+      trozo('function renderAuthBar', '/**\n * Esconde de la interfaz'),
       trozo('function aplicarVisibilidadDeCuenta', 'function updateFavCount'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
       trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
@@ -36,7 +37,7 @@ const PAGINAS = {
       trozo('const enfocarEnMiRadar', "$('radar-setup').addEventListener('change'"),
       escucha("$('radar-setup').addEventListener('click'"),
       trozo('const GASTOS = ', '/** Lo que contesta `pedirJSON` cuando'),
-      trozo('const MODULOS_TODOS', '// ---------- Reporte descargable'),
+      trozo('/** Cómo se llama una ficha para una persona.', '// ---------- Reporte descargable'),
       trozo('let ventanaPuesta = null;', "for (const caja of [$('ventana')"),
       trozo('/** Lo que `ficha.js` necesita saber', 'function apuntarOrigen('),
       escucha("$('modal').addEventListener('input'"),
@@ -136,18 +137,21 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       const secciones: Record<string, { hidden: boolean; click(): void }> = Object.fromEntries(
         ['home', 'guardados'].map((tab) => [`.tab-btn[data-tab="${tab}"]`, { hidden: false, click: () => { estado.tab = tab; } }]),
       );
+      secciones['.tab-fav'] = secciones['.tab-btn[data-tab="guardados"]'];
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
-        fetch: async (url: string, opciones: Parameters<Contestar>[1] & { signal?: AbortSignal } = {}) => Promise.race([
+        // La configuración del marco no es cosa de ninguna de estas pruebas.
+        fetch: async (url: string, opciones: Parameters<Contestar>[1] & { signal?: AbortSignal } = {}) => (url === '/api/config' ? Response.json({}) : Promise.race([
           contestar(url, opciones),
           new Promise<never>((_, cortar) => { opciones.signal?.addEventListener('abort', () => cortar(opciones.signal?.reason)); }),
-        ]),
+        ])),
         setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
         document: {
           addEventListener: escuchando(ventana),
+          getElementById: (id: string) => elementos[id] ?? null,
           body: { classList: { toggle() {} } },
           querySelector: (selector: string) => secciones[selector] ?? assert.fail(`nadie esperaba ${selector}`),
           querySelectorAll: (selector: string) => (selector === '.calc' ? calculadoras : assert.fail(`nadie esperaba ${selector}`)),

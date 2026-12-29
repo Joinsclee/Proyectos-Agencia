@@ -3,33 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administración · Radar de Oportunidades</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <title>Administración · Radar CRECE</title>
+  <meta name="robots" content="noindex">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal.css">
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
+  <link rel="stylesheet" href="/admin.css">
 </head>
-<body>
-  <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><span class="brand-mark">R</span>Radar CRECE</a>
-    <div class="portal-links"><a class="portal-link" href="/cuenta">Mi cuenta</a><a class="portal-button secondary" href="/">Volver al Radar</a></div>
-  </nav>
-  <main class="portal-main">
-    <header class="portal-hero">
-      <span class="eyebrow">Acceso administrativo</span>
-      <h1>Consola de operación</h1>
-      <p>Todo el estado del Radar en una pantalla: si la máquina corre, qué inventario hay, quién lo está usando y con qué parámetros se calcula. No expone contraseñas, tokens ni datos completos de los usuarios.</p>
-    </header>
+<body class="sistema">
+  <a class="skip-link" href="#cuerpo">Saltar al contenido</a>
+  <!--CABECERA-->
+  <main class="consola ancho" id="cuerpo" tabindex="-1">
+    <h1 class="titular titular-pagina">Consola de operación</h1>
+    <p class="bajada">Si la máquina corre, qué inventario hay, quién lo usa y con qué parámetros se calcula. No enseña contraseñas ni datos completos de los usuarios.</p>
 
     <!-- Va primero a propósito: es el estado de la propia consola (permisos,
          corte de los datos) y también donde aterriza el error si no carga. Un
@@ -43,8 +34,7 @@
       <h2 class="admin-group-title">Estado del sistema</h2>
       <p class="admin-group-hint">Corridas reales del scraping y del planificador. Es la única sección que responde «¿lo que veo abajo está actualizado?».</p>
 
-      <article class="account-card viz-card">
-        <span class="eyebrow">Scraping</span>
+      <article class="account-card">
         <h3>Corridas por día · últimos 30 días</h3>
         <p>Cada columna es un día; su altura, las corridas de scraping que arrancaron ese día. Los días en blanco son días sin ninguna corrida.</p>
         <div class="viz-legend" id="corridas-leyenda"></div>
@@ -54,7 +44,7 @@
         <p class="viz-caption" id="corridas-resumen"></p>
         <details class="viz-tabla">
           <summary>Ver los datos en tabla</summary>
-          <div class="viz-tabla-wrap">
+          <div class="viz-tabla-wrap" tabindex="0" role="region" aria-label="Los datos en tabla">
             <table class="zone-table" id="corridas-tabla">
               <caption class="sr-only">Corridas de scraping por día y estado</caption>
               <thead><tr><th scope="col">Día</th><th scope="col">Éxito</th><th scope="col">Parcial</th><th scope="col">Error</th><th scope="col">En curso</th><th scope="col">Registros insertados</th></tr></thead>
@@ -64,15 +54,14 @@
         </details>
       </article>
 
-      <article class="account-card viz-card">
-        <span class="eyebrow">Planificador</span>
+      <article class="account-card">
         <h3>Trabajos automáticos frente a su cadencia</h3>
         <p>Cada barra mide el retraso de un trabajo contra <em>su propio</em> plazo: el motor corre a diario y los bancos cada semana, así que «hace tres días» significa cosas opuestas en cada uno. Lleno = le toca ya.</p>
         <div class="viz-legend" id="trabajos-leyenda"></div>
         <div class="viz-medidores" id="trabajos-grafica"></div>
         <details class="viz-tabla">
           <summary>Ver los datos en tabla</summary>
-          <div class="viz-tabla-wrap">
+          <div class="viz-tabla-wrap" tabindex="0" role="region" aria-label="Los datos en tabla">
             <table class="zone-table" id="trabajos-tabla">
               <caption class="sr-only">Trabajos automáticos, cadencia y última corrida</caption>
               <thead><tr><th scope="col">Trabajo</th><th scope="col">Estado</th><th scope="col">Cadencia</th><th scope="col">Última corrida</th><th scope="col">Hace</th></tr></thead>
@@ -82,8 +71,8 @@
         </details>
       </article>
 
-      <p class="message" id="metricas-message" role="status" aria-live="polite"></p>
-      <button class="portal-button secondary zone-retry" type="button" id="metricas-retry" hidden>Reintentar métricas</button>
+      <p class="mensaje" id="metricas-message" role="status" aria-live="polite"></p>
+      <button class="boton boton-linea boton-chico" type="button" id="metricas-retry" hidden>Reintentar métricas</button>
     </section>
 
     <!-- ══ 2. INVENTARIO ══ Qué producto hay para vender y de qué calidad. -->
@@ -92,7 +81,6 @@
       <p class="admin-group-hint">Dónde está el producto que se vende y qué tan buena es la oferta. Se calcula sobre los inmuebles activos del portal abierto.</p>
 
       <section class="account-card" id="zonas">
-        <span class="eyebrow">Oportunidades</span>
         <h3>Oportunidades por zona</h3>
         <p>Descuentos detectados por ciudad, cruzados con inventario bancario y remates.</p>
         <div class="zone-summary" id="zonas-resumen">
@@ -124,7 +112,7 @@
         </div>
 
         <p class="zone-scope" id="zonas-alcance"></p>
-        <div class="zone-table-wrap">
+        <div class="zone-table-wrap" tabindex="0" role="region" aria-label="Oportunidades por ciudad">
           <table class="zone-table">
             <caption class="sr-only">Oportunidades por ciudad, ordenadas de mayor a menor volumen</caption>
             <thead>
@@ -142,8 +130,8 @@
             <tbody id="zonas-tbody"></tbody>
           </table>
         </div>
-        <p class="message" id="zonas-message" role="status" aria-live="polite"></p>
-        <button class="portal-button secondary zone-retry" type="button" id="zonas-retry" hidden>Reintentar cálculo</button>
+        <p class="mensaje" id="zonas-message" role="status" aria-live="polite"></p>
+        <button class="boton boton-linea boton-chico" type="button" id="zonas-retry" hidden>Reintentar cálculo</button>
       </section>
     </section>
 
@@ -154,20 +142,19 @@
       <h2 class="admin-group-title">Adopción y operación comercial</h2>
       <p class="admin-group-hint">Estado de la base de usuarios y las solicitudes que esperan una decisión.</p>
 
-      <div class="metric-grid" id="metrics" hidden>
-        <article class="metric-card"><strong id="m-users">—</strong><span>Usuarios</span></article>
-        <article class="metric-card"><strong id="m-pro">—</strong><span>Radar Pro</span></article>
-        <article class="metric-card"><strong id="m-interest">—</strong><span>Solicitudes Pro</span></article>
-        <article class="metric-card"><strong id="m-alerts">—</strong><span>Alertas activas</span></article>
-        <article class="metric-card"><strong id="m-profiles">—</strong><span>Perfiles completos</span></article>
-        <article class="metric-card"><strong id="m-sent">—</strong><span>Envíos · 30 días</span></article>
-        <article class="metric-card"><strong id="m-failed">—</strong><span>Fallos · 30 días</span></article>
-        <article class="metric-card"><strong id="m-success">—</strong><span>Éxito de entrega</span></article>
+      <div class="zone-summary" id="metrics" hidden>
+        <article><strong id="m-users">—</strong><span>Usuarios</span></article>
+        <article><strong id="m-pro">—</strong><span>Radar Pro</span></article>
+        <article><strong id="m-interest">—</strong><span>Solicitudes Pro</span></article>
+        <article><strong id="m-alerts">—</strong><span>Alertas activas</span></article>
+        <article><strong id="m-profiles">—</strong><span>Perfiles completos</span></article>
+        <article><strong id="m-sent">—</strong><span>Envíos · 30 días</span></article>
+        <article><strong id="m-failed">—</strong><span>Fallos · 30 días</span></article>
+        <article><strong id="m-success">—</strong><span>Éxito de entrega</span></article>
       </div>
       <section class="account-card" id="funnel" hidden>
-        <span class="eyebrow">Embudo comercial</span>
         <h3>Estado de suscripciones</h3>
-        <div class="funnel-grid">
+        <div class="zone-summary">
           <div><strong id="f-none">—</strong><span>Sin solicitud</span></div>
           <div><strong id="f-interested">—</strong><span>Interesados</span></div>
           <div><strong id="f-trialing">—</strong><span>En prueba</span></div>
@@ -177,11 +164,10 @@
         </div>
       </section>
       <section class="account-card" id="commercial-queue" hidden>
-        <span class="eyebrow">Operación comercial</span>
         <h3>Solicitudes y suscripciones</h3>
         <p>Gestiona pruebas y acceso manual con historial auditable. Esta acción no procesa ni simula un cobro.</p>
         <div class="commercial-queue" id="commercial-queue-list"></div>
-        <p class="message" id="commercial-message" role="status" aria-live="polite"></p>
+        <p class="mensaje" id="commercial-message" role="status" aria-live="polite"></p>
       </section>
     </section>
 
@@ -192,7 +178,6 @@
       <p class="admin-group-hint">Parámetros que el Radar aplica al calcular. Se guardan en la base: el cambio se ve en la siguiente ficha que abra cualquier usuario, sin desplegar nada.</p>
 
       <section class="account-card" id="parametros">
-        <span class="eyebrow">Calculadora de gastos</span>
         <h3>Porcentajes de escrituración</h3>
         <p>Los tres porcentajes con los que la ficha estima cuánto cuesta escriturar una compra. Son tarifas de ley: el impuesto de registro lo fija cada departamento y la tarifa notarial se actualiza cada año.</p>
 
@@ -237,22 +222,18 @@
           <div class="param-efecto" id="param-efecto" role="status" aria-live="polite"></div>
 
           <div class="param-acciones">
-            <button class="portal-button" type="submit" id="param-guardar">Guardar porcentajes</button>
-            <button class="portal-button secondary" type="button" id="param-restaurar">Descartar cambios</button>
+            <button class="boton" type="submit" id="param-guardar">Guardar porcentajes</button>
+            <button class="boton boton-linea" type="button" id="param-restaurar">Descartar cambios</button>
           </div>
         </form>
-        <p class="message" id="param-message" role="status" aria-live="polite"></p>
+        <p class="mensaje" id="param-message" role="status" aria-live="polite"></p>
       </section>
     </section>
   </main>
-  <footer class="pie">
-    <a href="/planes">Planes</a>
-    <a href="/terminos">Términos de uso y política de datos</a>
-    <a id="ayuda-pie" hidden>Ayuda</a>
-  </footer>
+  <!--PIE-->
   <script src="/nombres.js"></script>
   <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
   <script src="/admin.js"></script>
-  <script src="/pie.js"></script>
 </body>
 </html>

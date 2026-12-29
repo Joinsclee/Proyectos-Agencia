@@ -71,35 +71,55 @@ test('antes de pedir la contraseña dice de qué cuenta es', async () => {
   assert.equal((await ponerContrasena({ ok: true })).dice, 'Con esta contraseña entrarás a partir de ahora.');
 });
 
+interface Vuelta { cuenta?: () => Promise<unknown>; destino?: string; guarda?: unknown }
+
 /** Abre la vuelta con esa dirección, y con la marca que deja `login.js` al salir hacia el proveedor si la hubo. */
-function volver(hash: string, marca: string | null, search = '') {
+async function volver(hash: string, marca: string | null, { cuenta = async () => ({ account: {} }), destino: iba, guarda = { ok: true } }: Vuelta = {}) {
   const elementos = new Map<string, any>();
   const guardado = new Map<string, string>();
-  const pestana = new Map<string, string>(marca ? [['radar_oauth', marca]] : []);
+  const pestana = new Map<string, string>([...(marca ? [['radar_oauth', marca]] : []), ...(iba ? [['radar_oauth_destino', iba]] : [])] as Array<[string, string]>);
+  const mandado: unknown[] = [];
+  const elemento = (id: string) => {
+    if (!elementos.has(id)) {
+      const manejadores: Record<string, (e: unknown) => unknown> = {};
+      elementos.set(id, {
+        hidden: id.startsWith('form'), checked: false, textContent: '', manejadores, focus() {},
+        addEventListener(nombre: string, f: (e: unknown) => unknown) { manejadores[nombre] = f; },
+      });
+    }
+    return elementos.get(id);
+  };
   let destino = '';
   vm.runInNewContext(guion, {
     document: {
-      getElementById(id: string) {
-        if (!elementos.has(id)) elementos.set(id, { style: {}, textContent: '', focus() {}, addEventListener() {} });
-        return elementos.get(id);
-      },
+      getElementById: elemento,
     },
-    location: { hash, search, replace(a: string) { destino = a; } },
+    location: { hash, search: '', replace(a: string) { destino = a; } },
     history: { replaceState() {} },
     localStorage: { setItem(k: string, v: string) { guardado.set(k, v); } },
     sessionStorage: { getItem: (k: string) => pestana.get(k) ?? null, removeItem(k: string) { pestana.delete(k); } },
-    fetch: async () => ({ json: async () => ({}) }),
+    fetch: async (ruta: string, { headers, body }: { headers: Record<string, string>; body?: string }) => {
+      if (body) mandado.push([ruta, headers.Authorization, JSON.parse(body)]);
+      return { json: () => (body ? Promise.resolve(guarda) : cuenta()) };
+    },
+    // Nadie espera de verdad: el plazo vence en cuanto terminan las promesas en curso.
+    setTimeout: (f: (valor: unknown) => void, _ms: number, valor: unknown) => { setImmediate(() => setImmediate(f, valor)); },
     URLSearchParams,
     console: { error() {} },
   });
+  const asentar = async () => { for (let i = 0; i < 6; i += 1) await new Promise((listo) => setImmediate(listo)); };
+  await asentar();
   return {
-    guardado: Object.fromEntries(guardado), pestana: Object.fromEntries(pestana), destino,
+    mandado, elemento, asentar,
+    get guardado() { return Object.fromEntries(guardado); },
+    get destino() { return destino; },
+    pestana: Object.fromEntries(pestana),
     titulo: elementos.get('title')?.textContent ?? '', texto: elementos.get('msg')?.textContent ?? '',
   };
 }
 
-test('quien salió hacia Google desde aquí entra con lo que trae la vuelta', () => {
-  const r = volver('#access_token=la-de-ana&refresh_token=refresco-de-ana', 'google');
+test('quien salió hacia Google desde aquí entra con lo que trae la vuelta', async () => {
+  const r = await volver('#access_token=la-de-ana&refresh_token=refresco-de-ana', 'google');
 
   assert.deepEqual(r.guardado, { radar_token: 'la-de-ana', radar_refresh: 'refresco-de-ana' });
   assert.equal(r.destino, '/');
@@ -110,17 +130,62 @@ test('quien salió hacia Google desde aquí entra con lo que trae la vuelta', ()
  * Un enlace con la sesión de otro dejaba a la persona dentro de una cuenta ajena sin
  * notarlo: lo que guardara o pagara después quedaba en manos de quien mandó el enlace.
  */
-test('una sesión que llega en un enlace, sin haber salido de aquí, no entra', () => {
-  const r = volver('#access_token=la-del-atacante&refresh_token=refresco-del-atacante', null);
+test('una sesión que llega en un enlace, sin haber salido de aquí, no entra', async () => {
+  const r = await volver('#access_token=la-del-atacante&refresh_token=refresco-del-atacante', null);
 
   assert.deepEqual(r.guardado, {});
   assert.equal(r.destino, '');
   assert.match(r.texto, /vuelve a intentarlo/i);
 });
 
-test('si el ingreso falla, la marca se gasta y el aviso sigue nombrando al proveedor', () => {
-  const r = volver('#error=access_denied', 'azure');
+test('si el ingreso falla, la marca se gasta y el aviso sigue nombrando al proveedor', async () => {
+  const r = await volver('#error=access_denied', 'azure');
 
   assert.deepEqual(r.pestana, {}, 'si no, un enlace ajeno abierto luego en esa pestaña entraría');
   assert.match(r.texto, /Microsoft/);
+});
+
+const VUELTA = '#access_token=la-de-ana&refresh_token=refresco-de-ana';
+const nueva = async () => ({ account: { needsConsent: true } });
+
+test('una cuenta que acaba de nacer pasa por las casillas antes de entrar', async () => {
+  for (const correos of [false, true]) {
+    const r = await volver(VUELTA, 'google', { cuenta: nueva, destino: '/planes' });
+    assert.deepEqual([r.guardado, r.destino, r.elemento('form-casillas').hidden], [{}, '', false], 'todavía no ha entrado');
+
+    await r.elemento('form-casillas').manejadores.submit({ preventDefault() {} });
+    assert.deepEqual([r.mandado, r.destino], [[], ''], 'sin los términos no se guarda nada');
+
+    r.elemento('acepta-terminos').checked = true;
+    r.elemento('acepta-correos').checked = correos;
+    await r.elemento('form-casillas').manejadores.submit({ preventDefault() {} });
+    assert.deepEqual(r.mandado, [['/api/account/consents', 'Bearer la-de-ana', { terms: true, emails: correos }]]);
+    assert.deepEqual(r.guardado, { radar_token: 'la-de-ana', radar_refresh: 'refresco-de-ana' });
+    assert.equal(r.destino, '/planes');
+  }
+});
+
+test('si no se pudo guardar lo que aceptó, se dice y no entra', async () => {
+  const r = await volver(VUELTA, 'google', { cuenta: nueva, guarda: { ok: false } });
+  r.elemento('acepta-terminos').checked = true;
+  await r.elemento('form-casillas').manejadores.submit({ preventDefault() {} });
+  assert.match(r.elemento('aviso-casillas').textContent, /No pudimos guardar/);
+  assert.equal(r.elemento('guardar-casillas').disabled, false, 'se puede volver a intentar');
+  assert.deepEqual([r.guardado, r.destino], [{}, '']);
+});
+
+test('quien ya tenía cuenta entra sin que se le pregunte nada, también si no se puede leer', async () => {
+  for (const cuenta of [
+    async () => ({ account: { needsConsent: false } }), async () => { throw new Error('502'); }, () => new Promise(() => {}),
+  ]) {
+    const r = await volver(VUELTA, 'google', { cuenta });
+    assert.equal(r.destino, '/');
+    assert.equal(r.guardado.radar_token, 'la-de-ana');
+  }
+});
+
+test('la vuelta nunca lleva fuera de Radar', async () => {
+  for (const destino of ['https://otra.example', '//otra.example', '/\\otra.example', 'javascript:alert(1)']) {
+    assert.equal((await volver(VUELTA, 'google', { destino })).destino, '/', destino);
+  }
 });

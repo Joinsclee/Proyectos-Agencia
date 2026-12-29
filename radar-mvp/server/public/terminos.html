@@ -3,56 +3,42 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Términos de uso y política de datos · Radar de Oportunidades Inmobiliarias</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <title>Términos de uso y política de datos · Radar CRECE</title>
+  <meta name="description" content="Términos y condiciones de uso, política de tratamiento de datos personales y política de cookies del Radar de Oportunidades Inmobiliarias.">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
-  <meta name="description" content="Términos y condiciones de uso, política de tratamiento de datos personales y política de cookies del Radar de Oportunidades Inmobiliarias.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal.css">
-  <link rel="stylesheet" href="/legal.css">
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
   <link rel="stylesheet" href="/cookies.css">
 </head>
-<body>
-  <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><img class="brand-mark" src="/radar/radar-crece.png" alt="" width="512" height="512">Radar CRECE</a>
-    <div class="portal-links">
-      <a class="portal-link" href="/">Explorar oportunidades</a>
-      <a class="portal-link" href="/planes">Planes</a>
-    </div>
-  </nav>
-
-  <main class="legal">
-    <header class="legal-cabecera">
-      <h1>Términos de uso y política de datos</h1>
-      <p class="legal-meta">Radar de Oportunidades Inmobiliarias · Versión 1.1 · 3 de agosto de 2026<br>
-        Servicio integrado al ecosistema Sistema de Inversión Inmobiliaria CRECE®</p>
+<body class="sistema">
+  <a class="skip-link" href="#cuerpo">Saltar al contenido</a>
+  <!--CABECERA-->
+  <main class="legal ancho" id="cuerpo" tabindex="-1">
+    <header>
+      <h1 class="titular titular-pagina">Términos de uso y política de datos</h1>
+      <p class="nota">Versión 1.1 · 3 de agosto de 2026. Servicio integrado al ecosistema Sistema de Inversión Inmobiliaria CRECE®</p>
       <!--
         PENDIENTE DEL CLIENTE, dos datos que la Ley 1581 de 2012 exige y que el
         documento entregado no traía:
           · Identificación del Responsable del tratamiento (razón social y NIT).
           · Correo de contacto para ejercer los derechos de habeas data — la
             propia política remite a «el correo de contacto» sin decir cuál.
-        Están marcados abajo con la clase `.legal-pendiente`, visible a propósito:
+        Están marcados abajo con la clase `.es-pendiente`, visible a propósito:
         una política que remite a un canal que no existe es peor que una que
         avisa de que falta. En cuanto lleguen los dos datos, se sustituyen.
       -->
-      <nav class="legal-indice" aria-label="Contenido">
-        <a href="#terminos">Términos y condiciones de uso</a>
-        <a href="#datos">Política de tratamiento de datos personales</a>
-        <a href="#cookies">Política de cookies</a>
+      <nav aria-label="Contenido">
+        <a class="enlace" href="#terminos">Términos y condiciones de uso</a>
+        <a class="enlace" href="#datos">Política de tratamiento de datos personales</a>
+        <a class="enlace" href="#cookies">Política de cookies</a>
       </nav>
     </header>
-
+    <div class="legal-texto">
     <section id="terminos">
       <h2>Términos y condiciones de uso</h2>
 
@@ -152,7 +138,7 @@
     <section id="datos">
       <h2>Política de tratamiento de datos personales</h2>
 
-      <p class="legal-pendiente"><strong>Responsable del tratamiento.</strong> Pendiente de
+      <p class="legal-destacado es-pendiente"><strong>Responsable del tratamiento.</strong> Pendiente de
       completar con la razón social, el NIT y el correo de contacto del Responsable, conforme al
       artículo 13 del Decreto 1377 de 2013.</p>
 
@@ -280,16 +266,12 @@
       <p>Esta política podrá actualizarse para reflejar cambios normativos o del Servicio. La versión
       vigente estará siempre publicada en este sitio.</p>
     </section>
-
-    <p class="legal-volver"><a href="/">← Volver a las oportunidades</a></p>
+    </div>
   </main>
-  <footer class="pie">
-    <a href="/planes">Planes</a>
-    <a href="/terminos">Términos de uso y política de datos</a>
-    <a id="ayuda-pie" hidden>Ayuda</a>
-  </footer>
+  <!--PIE-->
   <!-- El enlace «Abrir mis preferencias» de esta página necesita el mismo módulo. -->
   <script src="/cookies.js"></script>
-  <script src="/pie.js"></script>
+  <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
 </body>
 </html>

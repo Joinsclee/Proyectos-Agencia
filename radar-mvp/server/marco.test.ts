@@ -27,7 +27,7 @@ test('desde el pie de cualquier página se llega a Planes y a los términos, sin
 async function ayudaEn(html: string, ayudaUrl: string | null, responde = true) {
   const pagina = await abrirPagina({
     html,
-    guiones: ['pie.js'],
+    guiones: ['marco.js'],
     responder: (ruta) => {
       assert.equal(ruta, '/api/config');
       if (!responde) throw new TypeError('Failed to fetch');
@@ -50,7 +50,7 @@ test('sin un contacto, ninguna página ofrece ayuda', async () => {
 test('con un contacto, sale en el pie de todas y en la confirmación de pago', async () => {
   const correo = 'mailto:ayuda@radar.example';
   for (const html of paginas) {
-    assert.match(await leerPublico(html), /<script src="\/pie\.js"><\/script>/, `${html} no carga pie.js`);
+    assert.match(await leerPublico(html), /<script src="\/marco\.js"><\/script>/, `${html} no carga marco.js`);
     const enlaces = await ayudaEn(html, correo);
     assert.deepEqual(enlaces.map((e) => e.id), html === 'pago.html' ? ['ayuda-pie', 'ayuda-pago'] : ['ayuda-pie'], html);
     for (const enlace of enlaces) {

@@ -98,12 +98,17 @@ function explicar(mensaje, quien) {
   };
 }
 
-function fail(mensajeCrudo) {
-  const { titulo, texto } = explicar(limpiar(mensajeCrudo), proveedor);
-  document.getElementById('spinner').style.display = 'none';
+/** Deja de esperar y dice qué pasa. */
+function parar(titulo, texto) {
+  document.getElementById('spinner').hidden = true;
   document.getElementById('title').textContent = titulo;
   document.getElementById('msg').textContent = texto;
-  document.getElementById('err').style.display = 'block';
+}
+
+function fail(mensajeCrudo) {
+  const { titulo, texto } = explicar(limpiar(mensajeCrudo), proveedor);
+  parar(titulo, texto);
+  document.getElementById('err').hidden = false;
   // El mensaje técnico no se pierde: queda en la consola para quien tenga que
   // arreglarlo, sin ocupar la pantalla de quien solo quería entrar.
   if (mensajeCrudo) console.error('auth/callback:', limpiar(mensajeCrudo));
@@ -128,13 +133,11 @@ function correoDelEnlace(token) {
  * El token del enlace NO se guarda nunca como sesión: solo sirve para cambiarla.
  */
 function pedirContrasenaNueva(tokenRecuperacion) {
-  document.getElementById('spinner').style.display = 'none';
-  document.getElementById('title').textContent = 'Elige tu contraseña nueva';
   // De quién es la cuenta, a la vista: el enlace pudo mandarlo otra persona.
   const correo = correoDelEnlace(tokenRecuperacion);
-  document.getElementById('msg').textContent = correo
+  parar('Elige tu contraseña nueva', correo
     ? `Es la de la cuenta ${correo}. Con ella entrarás a partir de ahora.`
-    : 'Con esta contraseña entrarás a partir de ahora.';
+    : 'Con esta contraseña entrarás a partir de ahora.');
   const form = document.getElementById('form-nueva');
   const aviso = document.getElementById('aviso-nueva');
   const boton = document.getElementById('guardar-nueva');
@@ -146,7 +149,7 @@ function pedirContrasenaNueva(tokenRecuperacion) {
     boton.disabled = true;
     boton.textContent = 'Guardando…';
     aviso.textContent = '';
-    aviso.className = 'aviso';
+    aviso.className = 'mensaje';
     try {
       const res = await fetch('/api/auth/password', {
         method: 'POST',
@@ -156,7 +159,7 @@ function pedirContrasenaNueva(tokenRecuperacion) {
       const data = await res.json();
       if (!data.ok) {
         aviso.textContent = data.error || 'No se pudo cambiar la contraseña.';
-        aviso.className = 'aviso err';
+        aviso.className = 'mensaje error';
         boton.disabled = false;
         boton.textContent = 'Guardar y entrar';
         return;
@@ -165,7 +168,7 @@ function pedirContrasenaNueva(tokenRecuperacion) {
       // otra vez la contraseña que acaba de elegir. La que vale es la que devuelve
       // el servidor: cambiarla cerró todas las demás, también la de este enlace.
       aviso.textContent = data.token ? 'Listo. Entrando…' : 'Contraseña guardada. Ya puedes entrar con ella.';
-      aviso.className = 'aviso ok';
+      aviso.className = 'mensaje ok';
       history.replaceState(null, '', '/auth/callback');
       if (!data.token) {
         location.replace('/login');
@@ -176,10 +179,72 @@ function pedirContrasenaNueva(tokenRecuperacion) {
       location.replace('/');
     } catch {
       aviso.textContent = 'Se cortó la conexión. Inténtalo de nuevo.';
-      aviso.className = 'aviso err';
+      aviso.className = 'mensaje error';
       boton.disabled = false;
       boton.textContent = 'Guardar y entrar';
     }
+  });
+}
+
+/** A dónde iba quien salió hacia el proveedor. Lo dejó `login.js`, que ya comprobó que es de Radar. */
+function gastarDestino() {
+  try {
+    const destino = sessionStorage.getItem('radar_oauth_destino');
+    sessionStorage.removeItem('radar_oauth_destino');
+    return /^\/(?![/\\])/.test(destino ?? '') ? destino : '/';
+  } catch {
+    return '/';
+  }
+}
+
+const ESPERA_CUENTA_MS = 8_000;
+const conSesion = (sesion, ruta, opciones = {}) => fetch(ruta, {
+  ...opciones, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sesion}` },
+}).then((respuesta) => respuesta.json());
+
+/**
+ * Entra con lo que trajo la vuelta. Si la cuenta acaba de nacer, antes van las casillas.
+ *
+ * Si no se puede leer la cuenta, se entra: quien ya la tenía no puede quedarse fuera por eso, y a una nueva se
+ * le vuelven a pedir la próxima vez.
+ */
+async function entrar(sesion, refresco) {
+  const destino = gastarDestino();
+  const pasar = () => {
+    localStorage.setItem('radar_token', sesion);
+    if (refresco) localStorage.setItem('radar_refresh', refresco);
+    location.replace(destino);
+  };
+  const cuenta = await Promise.race([
+    conSesion(sesion, '/api/account').then((leida) => leida.account, () => null),
+    new Promise((listo) => { setTimeout(listo, ESPERA_CUENTA_MS, null); }),
+  ]);
+  if (cuenta?.needsConsent) pedirCasillas(sesion, pasar);
+  else pasar();
+}
+
+/** La sesión no se guarda hasta que acepta: cerrar aquí es no haber entrado. */
+function pedirCasillas(sesion, pasar) {
+  parar('Un último paso', 'Para terminar de crear tu cuenta, dinos qué aceptas.');
+  const form = document.getElementById('form-casillas');
+  const boton = document.getElementById('guardar-casillas');
+  const aviso = document.getElementById('aviso-casillas');
+  form.hidden = false;
+  document.getElementById('acepta-terminos').focus();
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    if (!document.getElementById('acepta-terminos').checked) return;
+    boton.disabled = true;
+    try {
+      const guardado = await conSesion(sesion, '/api/account/consents', {
+        method: 'POST',
+        body: JSON.stringify({ terms: true, emails: document.getElementById('acepta-correos').checked }),
+      });
+      if (guardado.ok) { pasar(); return; }
+    } catch { /* se dice aquí abajo */ }
+    aviso.className = 'mensaje error';
+    aviso.textContent = 'No pudimos guardar tu respuesta. Inténtalo de nuevo.';
+    boton.disabled = false;
   });
 }
 
@@ -189,11 +254,8 @@ function pedirContrasenaNueva(tokenRecuperacion) {
 if (token && params.get('type') === 'recovery') {
   pedirContrasenaNueva(token);
 } else if (token && proveedor) {
-  localStorage.setItem('radar_token', token);
-  const refresh = params.get('refresh_token');
-  if (refresh) localStorage.setItem('radar_refresh', refresh);
   history.replaceState(null, '', '/auth/callback');
-  location.replace('/');
+  void entrar(token, params.get('refresh_token'));
 } else if (crudo) {
   fail(crudo);
 } else if (query.get('code')) {

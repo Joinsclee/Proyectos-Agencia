@@ -103,6 +103,10 @@ const EnvSchema = z.object({
   RADAR_FORMACION_1A1_URL: z.string().url().optional(),
   RADAR_FORMACION_3A1_URL: z.string().url().optional(),
 
+  // El aviso semanal de remates lo manda `radar-cron`. En 1, la web lo ofrece: solo cuando ese servicio
+  // ya está publicado con `server/aviso-remates.ts`, o prometería un correo que nadie manda.
+  RADAR_AVISO_REMATES: z.enum(['0', '1']).default('0'),
+
   // ── Asistente (workflow «Asistente Radar CRECE» en n8n) ──
   //
   // Sin webhook configurado el asistente no existe: el botón no se pinta y la

@@ -1,7 +1,9 @@
+import { conConsentimientos, faltaAceptar, leerConsentimientos, type CambioDeConsentimiento } from './consentimiento.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
+import { conAvisoDeRemates, quiereRemates } from './aviso-remates.js';
 import { CuentaLlena, exigirQueQuepa, metadatosDeCuenta, separarMetadatos } from './account-metadata.js';
 import { consumirCupo, estadoCupo, leerCupo, type ResultadoConsumo } from './cupo.js';
 import { metricasOperacion, oportunidadesPorZona } from './queries.js';
@@ -16,6 +18,7 @@ import { createLogger } from '../lib/logger.js';
 import {
   AccountSyncSchema,
   PLAN_CATALOG,
+  planComparison,
   RadarAlertInputSchema,
   RadarPreferencesSchema,
   SubscriptionUpdateSchema,
@@ -53,6 +56,7 @@ type CuentaCruda = {
   user_metadata?: Metadata | null;
   app_metadata?: Metadata | null;
   updated_at?: string;
+  created_at?: string;
 };
 
 const listaDe = <T>(valor: unknown): T[] => (Array.isArray(valor) ? valor : []);
@@ -62,6 +66,7 @@ function publicAccount(user: CuentaCruda) {
   const plan = entitledPlanFromMetadata(metadata);
   const alerts = readAlerts(metadata);
   const cubiertas = alertasQueCubre(plan, alerts);
+  const aceptado = leerConsentimientos(metadata);
   return {
     id: user.id,
     // Con esto la página reconoce una respuesta que se cruzó con otra más nueva.
@@ -95,6 +100,10 @@ function publicAccount(user: CuentaCruda) {
     subscriptionHistory: readSubscriptionAudit(metadata)
       .slice(0, 20)
       .map(({ actorUserId: _actorUserId, ...event }) => event),
+    // Lo que aceptó, y si todavía hay que preguntárselo (entró por primera vez con Google o con Microsoft).
+    consents: { terms: aceptado.terms?.accepted === true, emails: aceptado.emails?.accepted === true },
+    avisoRemates: quiereRemates(metadata),
+    needsConsent: faltaAceptar(user.created_at, metadata),
     planInterest: metadata.plan_interest ?? null,
     entitlements: {
       fullOpportunityDetails: plan === 'pro',
@@ -219,6 +228,15 @@ export async function registrarHito(userId: string, hito: Hito): Promise<Hito[]>
   return resultado;
 }
 
+/** Lo que acepta alguien ya con la cuenta creada: al volver de Google, o al cambiar los correos en «Tu cuenta». */
+export function guardarAvisoDeRemates(userId: string, active: boolean) {
+  return updateMetadata(userId, (metadata) => conAvisoDeRemates(metadata, active));
+}
+
+export function guardarConsentimientos(userId: string, cambio: CambioDeConsentimiento) {
+  return updateMetadata(userId, (metadata) => ({ ...metadata, consents: conConsentimientos(leerConsentimientos(metadata), cambio) }));
+}
+
 /** Gasta un reporte del cupo mensual, si queda, y dice si se puede descargar. Igual que `gastarFicha`. */
 export async function gastarReporte(userId: string, id: string): Promise<ResultadoReporte> {
   let consumo!: ResultadoReporte;
@@ -308,7 +326,7 @@ async function listAllUsers({ incluirPruebas = false } = {}) {
 }
 
 export function listPlans() {
-  return PLAN_CATALOG;
+  return { plans: PLAN_CATALOG, comparison: planComparison() };
 }
 
 export async function getAccount(userId: string) {

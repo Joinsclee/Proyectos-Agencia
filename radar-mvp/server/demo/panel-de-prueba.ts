@@ -106,7 +106,7 @@ const FUNCIONES = [
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
-  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'ponerLoGuardado', 'pintarCorazones',
+  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'ponerLoGuardado', 'pintarCorazones', 'marcarPestana',
 ];
 const ASINCRONAS = [
   'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'pedirALaCuenta', 'pedirGuardados',

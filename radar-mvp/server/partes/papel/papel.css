@@ -1,0 +1,86 @@
+/* El papel: el reporte de un inmueble y el resumen de la cuenta. Va empotrado detrás de `sistema.css`. */
+
+body.papel { background: var(--lavanda); }
+.papel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.papel main { max-width: 860px; margin: 32px auto; padding: 36px 48px 40px; background: var(--blanco); }
+
+.papel-cabeza { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; padding-bottom: 18px; border-bottom: 2px solid var(--morado-oscuro); }
+.papel-cabeza img { width: 46px; height: 46px; }
+.papel-marca { font-family: var(--titulares); font-size: var(--t-22); line-height: 1; white-space: nowrap; }
+.papel-fecha { margin-left: auto; color: var(--gris); font-size: var(--t-15); line-height: 1.35; text-align: right; }
+.papel-fecha b { display: block; color: var(--tinta); font-weight: 600; }
+
+.papel h1 { font-family: var(--titulares); font-size: var(--t-30); font-weight: 400; line-height: 1.12; text-wrap: balance; }
+.papel h2 { margin-bottom: 12px; font-size: var(--t-22); line-height: 1.2; }
+.papel section { margin-top: 32px; }
+
+.papel-abre { display: grid; gap: 28px; align-items: center; }
+.papel-abre.con-foto { grid-template-columns: 5fr 6fr; }
+.papel-foto { width: 100%; height: 250px; border-radius: var(--r); object-fit: cover; }
+.papel-abre .valor { margin-bottom: 8px; }
+.papel-detalle { margin-top: 8px; color: var(--gris); }
+.papel-abre .precio { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 16px; font-size: var(--t-22); }
+.papel-abre .precio b { font-size: var(--t-56); }
+.papel-rotulo { margin-top: 16px; font-weight: 600; }
+.papel-rotulo + .precio { margin-top: 4px; }
+.papel-frases { margin-top: 12px; }
+
+/* La regla, en claro. El punto dorado sobre blanco necesita borde. */
+.papel-regla { margin-top: 28px; }
+.papel-regla.es-angosta { display: none; }
+.papel .regla-barrido { display: none; }
+.papel .regla-este { stroke: var(--morado-oscuro); stroke-width: 3; }
+.papel .regla-cota path { stroke: var(--morado-oscuro); }
+.papel .regla-grande .regla-cota text { fill: var(--morado-oscuro); }
+.papel-nota { margin-top: 14px; color: var(--gris); font-size: var(--t-15); }
+
+.papel-hechos { display: flex; flex-wrap: wrap; gap: 14px 64px; padding: 16px 0; border-block: 1px solid var(--linea); }
+.papel-hechos dt { color: var(--gris); font-size: var(--t-15); }
+.papel-hechos dd { font-size: var(--t-26); font-weight: 600; line-height: 1.2; }
+.papel-datos { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; }
+.papel-datos > div { display: grid; grid-template-columns: 10.5rem 1fr; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--linea); }
+.papel-datos > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.papel-datos dt { color: var(--gris); }
+.papel-datos dd { font-weight: 600; overflow-wrap: anywhere; }
+.papel-hechos + .papel-datos { margin-top: 6px; }
+
+.papel-avaluo-eje { height: 12px; margin: 10px 0; background: var(--lavanda-2); }
+.papel-avaluo-eje span { display: block; width: var(--x); height: 100%; border-right: 3px solid var(--tinta); background: var(--dorado); }
+.papel-avaluo { display: flex; justify-content: space-between; gap: 24px; }
+.papel-avaluo b { font-weight: 600; }
+.papel-alerta { padding: 14px 18px; border-radius: var(--r); background: var(--lavanda-2); }
+.papel-alerta strong { font-weight: 600; }
+.papel-alerta + .papel-avaluo { margin-top: 20px; }
+
+.papel-lista { display: grid; gap: 6px; padding-left: 20px; list-style: disc; }
+
+.papel table { width: 100%; border-collapse: collapse; }
+.papel th, .papel td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
+.papel th { color: var(--gris); font-weight: 400; }
+.papel td { font-weight: 600; }
+
+.papel footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--linea); color: var(--gris); font-size: var(--t-13); }
+.papel footer p + p { margin-top: 6px; }
+
+@media screen and (max-width: 640px) {
+  .papel main { margin: 0; padding: 20px 20px 32px; }
+  .papel-abre.con-foto { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .papel-abre .precio b { font-size: var(--t-44); }
+  .papel-regla.es-ancha { display: none; }
+  .papel-regla.es-angosta { display: block; }
+  .papel-hechos { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); }
+  .papel-datos, .papel-datos > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .papel-avaluo { display: block; }
+}
+
+@media print {
+  @page { margin: 13mm; }
+  html { font-size: 12.5px; }
+  body.papel { background: none; }
+  .papel main { max-width: none; margin: 0; padding: 0; }
+  .papel-foto { height: 200px; }
+  .papel section { margin-top: 22px; }
+  /* Nada de lo que sostiene una conclusión puede quedar partido entre dos hojas. */
+  .papel-abre, .papel-regla, .papel-alerta, .papel section:not(:has(table)), .papel tr, .papel footer { break-inside: avoid; }
+  .papel h2 { break-after: avoid; }
+}

@@ -31,6 +31,38 @@
     const enZona = p.zone && clave(p.zone) !== clave(p.city) ? lugar(p.zone) : '';
     return [enZona, enCiudad].filter(Boolean).join(', ');
   };
+  /**
+   * Qué módulos de la ficha tienen sentido según QUÉ es el inmueble.
+   *
+   * La ficha era una sola plantilla para todo. En un lote acababa mostrando la
+   * antigüedad de lo construido, el criterio «sin parqueadero» y una calculadora de
+   * rentabilidad por arriendo — de un terreno. Cada cosa por separado es un detalle;
+   * juntas hacen que la ficha se lea como un formulario rellenado a la fuerza, y
+   * quien la lee deja de creerse también lo que sí aplica.
+   *
+   * Se decide por TIPO y no por «trae el dato o no», que es lo que se hacía antes y
+   * por eso fallaba: el portal rellena habitaciones y parqueaderos con 0 en 8.215 de
+   * los 8.773 lotes activos, y la antigüedad en 8.715 de ellos. Preguntar por el
+   * dato no distingue nada; lo que distingue es qué es la cosa.
+   *
+   *  · construccion → antigüedad, piso y área privada: hablan de algo edificado.
+   *  · habitaciones → alcobas. Un local no las tiene; sus baños sí son reales.
+   *  · arriendo     → la calculadora de rentabilidad. Un lote no se arrienda por m²
+   *                   como un apartamento, y un parqueadero tampoco: el mercado de
+   *                   arriendo que tenemos son avisos de vivienda y locales.
+   */
+  const MODULOS_TODOS = { habitaciones: true, banos: true, parqueaderos: true, construccion: true, arriendo: true };
+  const MODULOS_POR_TIPO = {
+    lot: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
+    parking: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
+    rights: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
+    vehicle: { habitaciones: false, banos: false, parqueaderos: false, construccion: false, arriendo: false },
+    commercial: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
+    office: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
+    warehouse: { habitaciones: false, banos: true, parqueaderos: true, construccion: true, arriendo: true },
+  };
+  const modulosDe = (tipo) => MODULOS_POR_TIPO[tipo] || MODULOS_TODOS;
+
   const TIPO_SIN_DATO = new Set(['', 'other', 'others', 'unknown']);
   const queEs = (p) => {
     if (!('property_type' in p)) return tipo(p.type);
@@ -202,5 +234,5 @@
     return Array.from({ length: n }, (_, i) => una(i)).join('');
   }
 
-  global.RadarTarjetas = { tarjeta, fila, filaDeRemate, tablero, siluetas, sinFoto, titulo, medidas, diasHasta };
+  global.RadarTarjetas = { tarjeta, fila, filaDeRemate, tablero, siluetas, foto, sinFoto, titulo, medidas, modulosDe, diasHasta };
 })(globalThis);

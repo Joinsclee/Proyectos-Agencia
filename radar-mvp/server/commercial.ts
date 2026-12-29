@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { env } from '../lib/env.js';
+import { LIMITE_CONSULTAS_FREE } from './asistente.js';
 import { ciudadParaGuardar } from './ciudades-guardadas.js';
+import { CUPO_REPORTES_FREE } from './cupo-reportes.js';
+import { CUPO_MENSUAL_FREE } from './cupo.js';
 import { entornoDeLaLlave } from './wompi.js';
 
 export const PLAN_CATALOG = [
@@ -8,14 +11,7 @@ export const PLAN_CATALOG = [
     code: 'free',
     name: 'Explorador',
     priceMonthlyCop: 0,
-    description: 'Para conocer el mercado y evaluar unas cuantas oportunidades al mes.',
-    features: [
-      'Búsqueda en portal, bancos y remates',
-      '20 fichas de oportunidad completas al mes',
-      'Favoritos y simulaciones',
-      'Contexto de mercado',
-      'Hasta 1 alerta semanal',
-    ],
+    description: 'Para conocer el mercado y evaluar unas cuantas oportunidades.',
   },
   {
     code: 'pro',
@@ -23,15 +19,20 @@ export const PLAN_CATALOG = [
     priceMonthlyCop: 49_900,
     billingPeriodDays: 30,
     renewalMode: 'manual',
-    description: 'Para evaluar primero las oportunidades de mayor señal.',
-    features: [
-      'Fichas de oportunidad completas, sin límite mensual',
-      'Datos de contacto y fuente original',
-      'Hasta 5 alertas personalizadas',
-      'Análisis y exportación de seguimiento',
-    ],
+    description: 'Para abrir todas las oportunidades y seguir varias búsquedas.',
   },
 ] as const;
+
+/** Las mismas filas para los dos planes, con las cifras que de verdad se aplican. */
+export const planComparison = () => [
+  { que: 'Buscar en portales, bancos y remates', free: 'Sí', pro: 'Sí' },
+  { que: 'Fichas de oportunidad completas', free: `${CUPO_MENSUAL_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Dirección, contacto y fuente original', free: `En esas ${CUPO_MENSUAL_FREE}`, pro: 'En todas' },
+  { que: 'Reportes para descargar', free: `${CUPO_REPORTES_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Preguntas a Mateo, el asistente', free: `${LIMITE_CONSULTAS_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Alertas por correo', free: String(maxAlertsForPlan('free')), pro: `Hasta ${maxAlertsForPlan('pro')}` },
+  { que: 'Guardados y simulaciones', free: 'Sí', pro: 'Sí' },
+];
 
 export type CommercialPlan = (typeof PLAN_CATALOG)[number]['code'];
 export type SubscriptionStatus = 'none' | 'interested' | 'trialing' | 'active' | 'past_due' | 'canceled';

@@ -24,12 +24,13 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('es-CO', {
     dateStyle: 'long',
     timeStyle: 'short',
+    timeZone: 'America/Bogota',
   });
 }
 
-const MI_CUENTA = { texto: 'Ir a mi cuenta', href: '/cuenta' };
+const MI_CUENTA = { texto: 'Ir a tu cuenta', href: '/cuenta' };
 
-/** Lo que se dice en cada caso. Sin botón propio, el principal lleva a Mi cuenta. */
+/** Lo que se dice en cada caso. Sin botón propio, el principal lleva a Tu cuenta. */
 const PANTALLAS = {
   espera: {
     icono: 'pending',
@@ -39,13 +40,13 @@ const PANTALLAS = {
   tarda: {
     icono: 'pending',
     titulo: 'Confirmando tu pago',
-    texto: 'Está tardando más de lo normal. Puedes ver el estado en Mi cuenta.',
+    texto: 'Está tardando más de lo normal. Puedes ver el estado en Tu cuenta.',
   },
   aprobado: {
     icono: 'success',
     titulo: 'Radar Pro quedó activo',
     texto: 'Ya puedes abrir todas las fichas durante 30 días.',
-    boton: { texto: 'Explorar como Pro', href: '/' },
+    boton: { texto: 'Ver oportunidades', href: '/' },
   },
   vencido: {
     icono: 'voided',
@@ -84,7 +85,7 @@ const PANTALLAS = {
   sinRespuesta: {
     icono: 'error',
     titulo: 'No pudimos consultar el pago',
-    texto: 'Puede ser tu conexión. Lo seguimos intentando, y también puedes ver el estado en Mi cuenta.',
+    texto: 'Puede ser tu conexión. Lo seguimos intentando, y también puedes ver el estado en Tu cuenta.',
   },
 };
 const SEGUN_WOMPI = { APPROVED: 'aprobado', DECLINED: 'rechazado', ERROR: 'rechazado', VOIDED: 'anulado' };

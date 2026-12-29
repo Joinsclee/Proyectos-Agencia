@@ -142,15 +142,12 @@
 
   /* ── La regla grande ── */
 
-  const PLURALES = {
-    apartment: 'apartamentos', house: 'casas', commercial: 'locales', lot: 'lotes', farm: 'fincas', office: 'oficinas',
-    warehouse: 'bodegas', parking: 'parqueaderos', building: 'edificios',
-  };
   const EN_FEMENINO = new Set(['house', 'farm', 'office', 'warehouse']);
-  const esDeTabla = (tipo) => Object.hasOwn(PLURALES, String(tipo));
+  const SE_COMPARAN = new Set(['apartment', 'commercial', 'lot', 'parking', 'building', ...EN_FEMENINO]);
+  const esDeTabla = (tipo) => SE_COMPARAN.has(tipo);
   /** «apartamentos parecidos», «casas parecidas». */
   const losParecidos = (tipo) => (esDeTabla(tipo)
-    ? `${PLURALES[tipo]} ${EN_FEMENINO.has(tipo) ? 'parecidas' : 'parecidos'}` : 'inmuebles parecidos');
+    ? `${global.RadarNombres.enPlural(tipo)} ${EN_FEMENINO.has(tipo) ? 'parecidas' : 'parecidos'}` : 'inmuebles parecidos');
   /** «un apartamento parecido», «una casa parecida». */
   function unParecido(tipo) {
     if (!esDeTabla(tipo)) return 'un inmueble parecido';
@@ -175,6 +172,11 @@
 
   const f1 = (n) => n.toFixed(1);
   const linea = (clase, x, y1, y2) => `<line class="${clase}" x1="${f1(x)}" x2="${f1(x)}" y1="${y1}" y2="${y2}"/>`;
+
+  const LO_MAS_BARATO = -70;
+  /** Dónde cae cada diferencia. Lo que se sale de la regla se queda en su borde. */
+  const posicionEn = (ancho, hasta) => (v) => (
+    (Math.max(LO_MAS_BARATO + 1, Math.min(hasta - 1, v)) - LO_MAS_BARATO) / (hasta - LO_MAS_BARATO)) * ancho;
 
   /** Reparte los puntos en columnas. Si una se llena, el siguiente va a la de al lado con sitio. */
   function colocar(parecidos, { ancho, radio, cero, px, medio }) {
@@ -245,9 +247,7 @@
    */
   function grande(datos, ancho) {
     const celular = ancho < ANCHO_CELULAR;
-    const desde = -70;
-    const hasta = celular ? 45 : 60;
-    const px = (v) => ((Math.max(desde + 1, Math.min(hasta - 1, v)) - desde) / (hasta - desde)) * ancho;
+    const px = posicionEn(ancho, celular ? 45 : 60);
     const cero = px(0);
     const d = Number(datos.diferencia);
     const x = px(-d);
@@ -295,9 +295,36 @@
     return { svg, puntos, dice };
   }
 
+  /**
+   * Hasta tres inmuebles en la misma regla, cada uno frente al precio medio de SU sector.
+   *
+   * `lista`: `{ numero, diferencia }`. El más barato va más arriba, y así ninguna raya cruza el rótulo de otro.
+   */
+  function comparada(lista, ancho) {
+    const px = posicionEn(ancho, 60);
+    const cero = px(0);
+    const LARGO = 100;
+    const marcas = lista
+      .map(({ numero: n, diferencia: d }) => ({ n, x: px(-Number(d)), texto: diferencia(d)?.texto ?? 'Casi igual al medio' }))
+      .sort((a, b) => a.x - b.x)
+      .map((m, i) => ({ ...m, y: 16 + i * 32 }));
+    const dibujos = marcas.map(({ n, x, y, texto }, i) => {
+      const cabe = x < cero ? x + LARGO + 20 < cero : x + LARGO + 20 < ancho;
+      const alLado = cabe || marcas.slice(0, i).some((otra) => otra.x > x - LARGO - 20);
+      return `${linea('regla-suya', x, y, ALTO_LINEA)}<circle class="regla-pie" cx="${f1(x)}" cy="${ALTO_LINEA}" r="4"/>`
+        + `<circle class="regla-numero" cx="${f1(x)}" cy="${y}" r="13"/><text class="regla-cual" x="${f1(x)}" y="${y + 5}" text-anchor="middle">${n}</text>`
+        + `<text class="regla-nombre" x="${f1(x + (alLado ? 21 : -21))}" y="${y + 6}"${alLado ? '' : ' text-anchor="end"'}>${texto}</text>`;
+    }).join('');
+    const dice = [...marcas].sort((a, b) => a.n - b.n).map(({ n, texto }) => `${n}: ${texto}`).join('. ');
+    return `<svg viewBox="0 0 ${ancho} ${ALTO_TOTAL}" height="${ALTO_TOTAL}" role="img" aria-label="Frente al precio medio de su sector. ${dice}.">`
+      + `<line class="regla-eje" x1="0" x2="${ancho}" y1="${ALTO_LINEA}" y2="${ALTO_LINEA}"/>${escala(ancho, ancho < 800, px)}`
+      + `${linea('regla-media', cero, 0, ALTO_LINEA + 28)}<text class="regla-nombre" x="${f1(cero + 10)}" y="${ALTO_LINEA + 25}">Precio medio de su sector</text>`
+      + `${dibujos}</svg>`;
+  }
+
   global.RadarRegla = {
     TABLA_CRECE, MIN_DESCUENTO_MOSTRABLE,
     millones, millonesHTML, pesos, diferencia, diferenciaHTML, valoracion, valoracionHTML, estrellasHTML,
-    nivelDe, precioMedio, lineaDelMedio, chica, grande, fraseDeParecidos, unParecido,
+    nivelDe, precioMedio, lineaDelMedio, chica, grande, comparada, fraseDeParecidos, unParecido,
   };
 })(globalThis);

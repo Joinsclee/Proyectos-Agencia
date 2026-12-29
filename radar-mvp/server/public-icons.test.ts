@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { leerPublico } from './demo/pagina-de-prueba.js';
 
-const readProjectFile = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+/** Las páginas se leen como las recibe el navegador, con su cabecera y su pie. */
+const readProjectFile = (path: string): Promise<string> => (path.startsWith('server/public/')
+  ? leerPublico(path.slice('server/public/'.length))
+  : readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
 
 const GUIONES_DE_LA_APP = [
-  'app.js', 'asistente.js', 'compra.js', 'cookies.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js', 'nombres.js', 'piezas.js', 'regla.js',
+  'app.js', 'asistente.js', 'compra.js', 'cookies.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js', 'marco.js', 'nombres.js', 'piezas.js', 'regla.js',
   'regla-viva.js', 'tarjetas.js', 'tour.js', 'visor.js',
 ];
 const guiones = await Promise.all(GUIONES_DE_LA_APP.map(async (archivo) => [archivo, await readProjectFile(`server/public/${archivo}`)] as const));
@@ -27,7 +31,7 @@ test('sin emojis que dependan del sistema, y el pago con sus iconos de Reicon', 
   const [paymentHtml, paymentJs, paymentStyles, notices] = await Promise.all([
     readProjectFile('server/public/pago.html'),
     readProjectFile('server/public/pago.js'),
-    readProjectFile('server/public/portal.css'),
+    readProjectFile('server/public/paginas.css'),
     readProjectFile('THIRD_PARTY_NOTICES.md'),
   ]);
   for (const [archivo, guion] of guiones) assert.doesNotMatch(guion, /[✅⚠️🔎🟢🟡🟠]/u, archivo);
@@ -43,14 +47,14 @@ test('el botón de comunidad no se pinta si no hay comunidad a la que ir', async
   const [html, css, app, index] = await Promise.all([
     readProjectFile('server/public/index.html'),
     readProjectFile('server/public/sistema.css'),
-    readProjectFile('server/public/app.js'),
+    readProjectFile('server/public/marco.js'),
     readProjectFile('server/index.ts'),
   ]);
 
   // Nace oculto y solo lo enciende la configuración. Un icono que lleva a `#`
   // es peor que no tener icono.
   assert.match(html, /id="comunidad-link"[\s\S]{0,400}?hidden/, 'el botón nace oculto');
-  assert.match(app, /c\.comunidadUrl/, 'quien lo enciende es /api/config, no el HTML');
+  assert.match(app, /config\.comunidadUrl/, 'quien lo enciende es /api/config, no el HTML');
   assert.match(index, /comunidadUrl: env\.RADAR_COMUNIDAD_URL/, 'la URL viene del entorno');
 
   // Y la regla que hace que «oculto» signifique oculto.
@@ -68,7 +72,7 @@ test('los acuerdos de la reunión que se pierden sin hacer ruido', async () => {
   const [html, css, app] = await Promise.all([
     readProjectFile('server/public/index.html'),
     readProjectFile('server/public/sistema.css'),
-    readProjectFile('server/public/app.js'),
+    readProjectFile('server/public/marco.js'),
   ]);
 
   // ── El sello de beta ──
@@ -142,13 +146,13 @@ test('los acuerdos de la reunión que se pierden sin hacer ruido', async () => {
 });
 
 test('un desplegable de la barra se cierra al pulsar en cualquier otro sitio', async () => {
-  const app = await readProjectFile('server/public/app.js');
-  const fn = app.slice(app.indexOf('function conectarDesplegable'));
+  const marco = await readProjectFile('server/public/marco.js');
+  const fn = marco.slice(marco.indexOf('function conectarDesplegable'));
   // Sin comentarios: el propio comentario que explica por qué no hay
   // `stopPropagation` contiene la palabra, y sin esto la prueba se caza a sí
   // misma. El guardián tiene que mirar el código, no la prosa que lo justifica.
   const cuerpo = fn
-    .slice(0, fn.indexOf('\n}\n') + 2)
+    .slice(0, fn.indexOf('\n  }\n') + 4)
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/^\s*\/\/.*$/gm, ' ');
 
@@ -165,5 +169,5 @@ test('un desplegable de la barra se cierra al pulsar en cualquier otro sitio', a
   // o sobre su propio botón. El botón se excluye porque su oyente ya corrió —los
   // eventos burbujean de dentro afuera— y cerrar aquí desharía la apertura.
   assert.match(cuerpo, /panel\.contains\(e\.target\) \|\| btn\.contains\(e\.target\)/);
-  assert.match(app, /conectarDesplegable\(btn, panel\)/);
+  assert.match(marco, /conectarDesplegable\(boton, menu\)/);
 });

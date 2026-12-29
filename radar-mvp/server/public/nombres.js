@@ -86,6 +86,11 @@
     other: 'Otros', others: 'Otros',
   });
 
+  const PLURALES = tabla({
+    apartment: 'apartamentos', house: 'casas', commercial: 'locales', lot: 'lotes', farm: 'fincas', office: 'oficinas',
+    warehouse: 'bodegas', parking: 'parqueaderos', building: 'edificios', vehicle: 'vehículos', rights: 'derechos',
+  });
+
   const FUENTES = tabla({
     davivienda: 'Davivienda', bancolombia: 'Bancolombia', bbva: 'BBVA', aval: 'Aval',
     fincaraiz: 'FincaRaíz', rematandobienes: 'Rama Judicial',
@@ -161,6 +166,13 @@
     return nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`;
   }
 
+  /** Dentro de una frase: «apartamentos y casas». Los nombra todos, porque es lo que alguien pidió que le avisen. */
+  function enPlural(valor) {
+    const nombres = (Array.isArray(valor) ? valor : [valor]).filter(Boolean).map((uno) => PLURALES.get(uno) ?? 'inmuebles');
+    if (!nombres.length) return 'cualquier inmueble';
+    return nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`;
+  }
+
   function fuente(valor) {
     const nombre = texto(valor);
     return FUENTES.get(nombre.toLowerCase()) ?? respetando(nombre);
@@ -201,5 +213,5 @@
     return `${Math.abs(Math.round(porcentaje))}% por ${porcentaje < 0 ? 'debajo' : 'encima'}`;
   }
 
-  global.RadarNombres = { ciudad, lugar, clave, tipo, tipos, fuente, inmueble, ambito, opciones, diferencia };
+  global.RadarNombres = { ciudad, lugar, clave, tipo, tipos, enPlural, fuente, inmueble, ambito, opciones, diferencia };
 })(globalThis);

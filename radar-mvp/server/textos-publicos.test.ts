@@ -9,7 +9,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { PLAN_CATALOG } from './commercial.js';
+import { PLAN_CATALOG, planComparison } from './commercial.js';
 import { abrirPagina, leerPublico, textoDe } from './demo/pagina-de-prueba.js';
 import { diferenciaConElMedio } from './nombres.js';
 
@@ -75,7 +75,7 @@ test('pago: a los veinte segundos avisa de que tarda, y sigue preguntando', asyn
   assert.equal(pagina.el('payment-copy').textContent, 'Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.');
   await pagina.avanzar(2_000);
   assert.deepEqual(loQueDice(pagina), [
-    'Confirmando tu pago', 'Está tardando más de lo normal. Puedes ver el estado en Mi cuenta.',
+    'Confirmando tu pago', 'Está tardando más de lo normal. Puedes ver el estado en Tu cuenta.',
   ]);
   const hastaAhora = pagina.peticiones.length;
   await pagina.avanzar(60_000);
@@ -168,21 +168,22 @@ test('pago: mientras nada cambia, la pantalla no se vuelve a escribir', async ()
 interface ConfigDePlanes { demoPlanActivation?: boolean; paymentReady?: boolean; paymentSandbox?: boolean }
 const abrirPlanes = (config: ConfigDePlanes, cuenta?: Record<string, unknown>) => abrirPagina({
   html: 'planes.html',
-  guiones: ['planes.js'],
+  guiones: ['marco.js', 'planes.js'],
   token: cuenta ? 'una-sesion' : null,
   responder: (ruta) => ({
-    cuerpo: ruta === '/api/config' ? config : ruta === '/api/account' ? { ok: true, account: cuenta } : { plans: PLAN_CATALOG },
+    cuerpo: ruta === '/api/config' ? config : ruta === '/api/account' ? { ok: true, account: cuenta } : { plans: PLAN_CATALOG, comparison: planComparison() },
   }),
 });
-const tarjetaPro = (html: string) => html.slice(html.indexOf('plan-card featured'));
+const tarjetaPro = (html: string) => html.slice(html.indexOf('plan-card es-pro'), html.indexOf('</thead>'));
 
 test('planes: durante la cortesía dice cuánto cuesta hoy y cuánto costará, sin tachados ni etiqueta', async () => {
   const pagina = await abrirPlanes({ demoPlanActivation: true });
   const pro = tarjetaPro(pagina.el('plans').innerHTML);
-  assert.match(textoDe(pro), /Radar Pro Gratis por ahora Hoy Radar Pro cuesta \$0, sin tarjeta y sin cobros automáticos\. Más adelante costará \$49\.900 por 30 días\./);
+  assert.match(textoDe(pro), /Radar Pro Gratis por ahora .* Hoy Radar Pro cuesta \$0, sin tarjeta y sin cobros automáticos\. Más adelante costará \$49\.900 por 30 días\./);
   assert.doesNotMatch(pro, /plan-badge|tachado/);
+  assert.equal(pagina.el('planes-hoy').hidden, false, 'los dos son gratis');
   // El plazo guardado no se hace cumplir en la cortesía: anunciar que dura 30 días sería falso.
-  assert.doesNotMatch(pagina.el('payment-availability').textContent, /30 días|vigencia/);
+  assert.doesNotMatch(textoDe(pro), /dura|vigencia|vence/);
 });
 
 test('planes: fuera de la cortesía, el precio y una etiqueta que se entiende', async () => {
@@ -200,7 +201,8 @@ test('planes: fuera de la cortesía, el precio y una etiqueta que se entiende', 
 
 test('planes: cuando se cobra de verdad, nada en la página habla de pruebas', async () => {
   const pagina = await abrirPlanes({ paymentReady: true, paymentSandbox: false }, { plan: 'free', subscriptionStatus: 'none' });
-  const todo = `${textoDe(pagina.el('plans').innerHTML)} ${pagina.el('payment-availability').textContent}`;
+  const todo = textoDe(pagina.el('plans').innerHTML);
+  assert.equal(pagina.el('planes-hoy').hidden, true, 'Radar Pro ya no es gratis');
   assert.doesNotMatch(todo, /prueba|piloto|próximamente/i);
   assert.match(tarjetaPro(pagina.el('plans').innerHTML), /data-start-checkout/);
   assert.match(todo, /sin cobros automáticos/);
@@ -209,17 +211,16 @@ test('planes: cuando se cobra de verdad, nada en la página habla de pruebas', a
 test('planes: quien ya es Pro puede renovar en la última semana, y antes no se le ofrece pagar otra vez', async () => {
   const pro = { plan: 'pro', subscriptionStatus: 'active', subscriptionSource: 'wompi' };
   const botonDe = async (cuenta: Record<string, unknown>, config: ConfigDePlanes = { paymentReady: true }) =>
-    /<a class="portal-button[\s\S]*?<\/a>/.exec(tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML))?.[0] ?? '';
+    /<(a|p) class="boton[\s\S]*?<\/\1>/.exec(tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML))?.[0] ?? '';
 
   const renovar = await botonDe({ ...pro, puedeRenovar: true });
   assert.equal(textoDe(renovar), 'Renovar por 30 días más');
   assert.match(renovar, /data-start-checkout/);
-  assert.doesNotMatch(renovar, /aria-disabled/);
 
   const recienPagado = await botonDe({ ...pro, puedeRenovar: false });
-  assert.equal(textoDe(recienPagado), 'Plan actual');
-  assert.match(recienPagado, /aria-disabled="true"/);
-  assert.equal(textoDe(await botonDe({ ...pro, puedeRenovar: true }, {})), 'Plan actual', 'sin cobro abierto no hay cómo renovar');
+  assert.equal(textoDe(recienPagado), 'Es tu plan');
+  assert.doesNotMatch(recienPagado, /<a|data-/, 'no hay nada que pulsar');
+  assert.equal(textoDe(await botonDe({ ...pro, puedeRenovar: true }, {})), 'Es tu plan', 'sin cobro abierto no hay cómo renovar');
 });
 
 // ─────────────────────────────  tu cuenta  ─────────────────────────────
@@ -237,9 +238,9 @@ test('tu cuenta: la cortesía dice que es gratis por ahora, y su fecha cuando ya
   const plan = await funcionDe('cuenta.js', 'comoSeLlamaElPlan', { formatDate: () => '26 de enero', PAGADO: ['wompi', 'wompi_sandbox'] });
   const cortesia = { plan: 'pro', subscriptionSource: 'demo', subscriptionValidUntil: '2027-01-26T15:00:00Z' };
   assert.deepEqual({ ...plan({ ...cortesia, subscriptionValidUntil: null }) }, { titulo: 'Radar Pro, gratis por ahora', vigencia: '' });
-  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero' });
+  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero.' });
   assert.deepEqual({ ...plan({ ...cortesia, subscriptionSource: 'wompi_sandbox' }) },
-    { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero · renovación manual' });
+    { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero. No se renueva solo.' });
   assert.deepEqual({ ...plan({ plan: 'free', subscriptionValidUntil: null }) }, { titulo: 'Explorador', vigencia: '' });
 });
 
@@ -296,7 +297,6 @@ test('los textos aprobados están donde se leen', async () => {
   const deApp = cadenasDe('app.js', await leerPublico('app.js')).map((c) => c.texto).join('\n');
   for (const frase of [
     'Avisos publicados por inmobiliarias y propietarios.',
-    'El aviso original trae el contacto de quien vende',
     'Tus guardados y una alerta semanal por correo',
   ]) assert.ok(deApp.includes(frase), `falta «${frase}»`);
   for (const archivo of ['app.js', 'tour.js']) {

@@ -1,8 +1,9 @@
 'use strict';
 
 let account = null;
-/** Los que hay a la venta. No cambian con la página abierta. */
+/** Los que hay a la venta y qué incluye cada uno. No cambian con la página abierta. */
 let plans = [];
+let comparison = [];
 /** Hay sesión, pero no se pudo leer la cuenta: puede que ya tenga Radar Pro. */
 let planSinComprobar = false;
 /** Si se puede pagar en línea, y si es con dinero de mentira. */
@@ -36,79 +37,84 @@ function price(plan) {
   return `${pesos(plan.priceMonthlyCop)} <small>COP${period}</small>`;
 }
 
-/** Cuánto cuesta hoy y cuánto costará, en letra normal y con la cifra del catálogo. */
-function loQueCostara(plan) {
-  if (!deCortesia(plan)) return '';
-  return `<p class="plan-cortesia">Hoy Radar Pro cuesta $0, sin tarjeta y sin cobros automáticos. Más adelante costará ${
-    pesos(plan.priceMonthlyCop)} por ${plan.billingPeriodDays} días.</p>`;
-}
-
 /** Durante la cortesía, o si se cobra de verdad, no hay etiqueta: ya lo dice el precio. */
 function etiqueta(plan) {
   if (plan.code !== 'pro' || deCortesia(plan) || (sePaga && !pagoDePrueba)) return '';
-  return `<span class="plan-badge">${sePaga ? 'Pago de prueba' : 'Próximamente'}</span>`;
+  return ` <span class="plan-badge">${sePaga ? 'Pago de prueba' : 'Próximamente'}</span>`;
 }
 
+/** La letra pequeña de cada plan, que aquí va en letra normal y debajo de su botón. */
 function condiciones(plan) {
-  if (plan.code !== 'pro' || deCortesia(plan)) return '';
-  if (!sePaga) return '<p class="plan-terms">Activación manual del piloto · sin cobros automáticos · vigencia de 30 días.</p>';
-  return `<p class="plan-terms">Pago único${pagoDePrueba ? ' de prueba' : ''
-  } · sin cobros automáticos · no guardamos los datos de tu tarjeta.</p>`;
+  if (plan.code === 'free') return 'Se renueva el primer día de cada mes.';
+  if (deCortesia(plan)) {
+    return `Hoy Radar Pro cuesta $0, sin tarjeta y sin cobros automáticos. Más adelante costará ${
+      pesos(plan.priceMonthlyCop)} por ${plan.billingPeriodDays} días.`;
+  }
+  if (!sePaga) return 'Todavía no se puede pagar en línea. Cuando se pueda, será un pago único, sin cobros automáticos.';
+  return `Un solo pago${pagoDePrueba ? ' de prueba, sin dinero de verdad' : ' con Wompi'}, sin cobros automáticos. Cuando se acaben los ${
+    plan.billingPeriodDays} días, decides si renuevas. No guardamos los datos de tu tarjeta.`;
 }
 
 function avisar(tipo, texto) {
   const message = document.getElementById('message');
-  message.className = `message ${tipo}`.trim();
+  message.className = `mensaje ${tipo}`.trim();
   message.textContent = texto;
+  message.scrollIntoView?.({ block: 'nearest' }); // El botón puede quedar una pantalla más abajo.
 }
 
-function render() {
+/**
+ * El botón de un plan: qué dice, a dónde lleva y qué hace.
+ *
+ * Radar Pro tiene tres caminos, en este orden: la cortesía (regala el acceso, y se controla con
+ * RADAR_DEMO_PLAN), el pago con Wompi, o dejar los datos para que se le avise cuando salga. El plan
+ * gratuito no se compra: se obtiene creando la cuenta, y con ella ya no le queda nada que hacer.
+ */
+function boton(plan) {
   const dentro = !!RadarSesion.token();
-  document.getElementById('plans').innerHTML = plans.map((plan) => {
-    const current = account?.plan === plan.code;
-    const renueva = plan.code === 'pro' && current && sePaga && account.puedeRenovar === true;
-    const requested = plan.code === 'pro' && account?.subscriptionStatus === 'interested';
-    // Tres caminos posibles para el plan de pago, en este orden: la cortesía (regala
-    // el acceso, se controla con RADAR_DEMO_PLAN), el pago con Wompi, o
-    // dejar constancia del interés.
-    // El tercer camino es el que el cliente quiere para salir: «¿hay plan de
-    // pago? Próximamente. Va a salir. Genera expectativa» — y de paso deja los
-    // datos de quien lo pide. Se dice así, sin rodeos: «avísame» promete algo
-    // concreto que el sistema cumple, «solicitar acceso demo» sonaba a trámite.
-    const proAction = demoPlanActivation
-      ? 'Obtener acceso completo'
-      : sePaga ? `Activar Radar Pro por ${plan.billingPeriodDays} días`
-        : requested ? 'Te avisaremos' : 'Avísame cuando salga';
-    const esFree = plan.code === 'free';
-    // El plan gratuito no se "compra": se obtiene creando la cuenta. Sin sesión el
-    // botón lleva al registro, que es lo único que hace falta. Antes apuntaba a la
-    // portada para todo el mundo, así que quien pulsaba "Empezar gratis" volvía al
-    // buscador sin cuenta y sin entender qué había pasado.
-    const label = esFree
-      ? (current ? 'Tu plan actual' : dentro ? 'Incluido en tu plan' : 'Empezar gratis')
-      : planSinComprobar ? 'Volver a comprobar mi plan'
-        : renueva ? `Renovar por ${plan.billingPeriodDays} días más` : current ? 'Plan actual' : proAction;
-    const href = !dentro ? '/login' : !esFree && planSinComprobar ? '/planes' : '#';
-    // Ya con sesión, la tarjeta gratuita no tiene nada que hacer: o es su plan, o
-    // tiene uno mejor.
-    const inerte = esFree ? dentro : !renueva && (current || (!sePaga && !demoPlanActivation && requested));
-    const action = renueva ? 'data-start-checkout' : plan.code === 'pro' && dentro && !current && !planSinComprobar
-      ? demoPlanActivation ? 'data-activate-demo'
-        : sePaga ? 'data-start-checkout' : !requested ? 'data-request-plan' : ''
-      : '';
-    return `<article class="plan-card ${plan.code === 'pro' ? 'featured' : ''}">
-      ${etiqueta(plan)}
-      <h2>${esc(plan.name)}</h2>
-      <div class="plan-price">${price(plan)}</div>
-      ${loQueCostara(plan)}
-      <p class="plan-description">${esc(plan.description)}</p>
-      <ul class="plan-features">${plan.features.map((feature) => `<li>${esc(feature)}</li>`).join('')}</ul>
-      ${condiciones(plan)}
-      <a class="portal-button ${plan.code === 'free' ? 'secondary' : ''}" href="${href}"
-        ${action}
-        ${inerte ? 'aria-disabled="true"' : ''}>${esc(label)}</a>
-    </article>`;
-  }).join('');
+  const actual = account?.plan === plan.code;
+  if (plan.code === 'free') {
+    const dice = actual ? 'Es tu plan' : dentro ? 'Incluido en tu plan' : 'Crear cuenta gratis';
+    return { dice, href: dentro ? '#' : '/login', accion: '', inerte: dentro };
+  }
+  const renueva = actual && sePaga && account.puedeRenovar === true;
+  const pedido = account?.subscriptionStatus === 'interested';
+  const primero = demoPlanActivation ? 'Probar Radar Pro'
+    : sePaga ? `Activar Radar Pro por ${plan.billingPeriodDays} días`
+      : pedido ? 'Te avisaremos' : 'Avísame cuando salga';
+  const alPulsar = demoPlanActivation ? 'data-activate-demo' : sePaga ? 'data-start-checkout' : pedido ? '' : 'data-request-plan';
+  return {
+    dice: planSinComprobar ? 'Volver a comprobar mi plan'
+      : renueva ? `Renovar por ${plan.billingPeriodDays} días más` : actual ? 'Es tu plan' : primero,
+    href: !dentro ? '/login?next=/planes' : planSinComprobar ? '/planes' : '#',
+    accion: renueva ? 'data-start-checkout' : dentro && !actual && !planSinComprobar ? alPulsar : '',
+    inerte: !renueva && (actual || (!sePaga && !demoPlanActivation && pedido)),
+  };
+}
+
+const esPro = (plan) => (plan.code === 'pro' ? ' es-pro' : '');
+
+function cabezaDe(plan) {
+  const { dice, href, accion, inerte } = boton(plan);
+  return `<th scope="col" role="columnheader" abbr="${esc(plan.name)}" class="plan-card${plan.code === 'pro' ? ' es-pro noche featured' : ''}">
+    <h2>${esc(plan.name)}${etiqueta(plan)}</h2>
+    <strong class="plan-price">${price(plan)}</strong>
+    <p>${esc(plan.description)}</p>
+    ${inerte ? `<p class="boton plan-puesto">${esc(dice)}</p>`
+    : `<a class="boton${plan.code === 'pro' ? ' boton-dorado' : ''}" href="${href}" ${accion}>${esc(dice)}</a>`}
+    <p class="plan-nota">${condiciones(plan)}</p>
+  </th>`;
+}
+
+/** En el celular la tabla se deshace en tarjetas y renglones: los `role` hacen que se siga leyendo como tabla. */
+function render() {
+  document.getElementById('planes-hoy').hidden = !demoPlanActivation;
+  document.getElementById('plans').innerHTML = `<table class="planes-tabla" role="table" aria-label="Qué incluye cada plan">
+    <thead role="rowgroup"><tr role="row"><td role="cell"></td>${plans.map(cabezaDe).join('')}</tr></thead>
+    <tbody role="rowgroup">
+      <tr class="planes-nombres" aria-hidden="true"><td></td>${plans.map((plan) => `<td>${esc(plan.name)}</td>`).join('')}</tr>
+      ${comparison.map((fila) => `<tr role="row"><th scope="row" role="rowheader">${esc(fila.que)}</th>${
+    plans.map((plan) => `<td role="cell" class="plan-dato${esPro(plan)}">${esc(fila[plan.code])}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>`;
 }
 
 function submitCheckout(checkout) {
@@ -143,11 +149,8 @@ async function leerLaCuenta() {
     account = (await leer('/api/account')).account ?? null;
   } catch { /* se distingue aquí abajo */ }
   // Si la sesión ya no valía, al preguntar se ha cerrado. Si sigue abierta, lo que falló fue la lectura.
-  if (!RadarSesion.token()) return;
-  planSinComprobar = !account;
-  document.getElementById('account-link').hidden = true;
-  document.getElementById('session-link').textContent = 'Mi cuenta';
-  document.getElementById('session-link').href = '/cuenta';
+  planSinComprobar = Boolean(RadarSesion.token()) && !account;
+  RadarMarco.pintarCuenta({ usuario: account, cuenta: account });
 }
 
 async function init() {
@@ -157,18 +160,11 @@ async function init() {
     leerLaCuenta(),
   ]);
   plans = plansData.plans;
+  comparison = plansData.comparison;
   // Con las llaves de prueba solo paga un administrador, igual que en el servidor.
   pagoDePrueba = config.paymentSandbox === true;
   sePaga = config.paymentReady === true && (!pagoDePrueba || account?.role === 'admin');
   demoPlanActivation = config.demoPlanActivation === true;
-  const availability = document.getElementById('payment-availability');
-  availability.textContent = demoPlanActivation
-    ? 'Acceso completo de cortesía durante el piloto: se activa al instante, sin cobro ni datos de pago.'
-    : sePaga
-      ? pagoDePrueba
-        ? 'Pago de prueba con Wompi: no se mueve dinero y la renovación es manual.'
-        : 'Pagas con Wompi una sola vez. Cuando se acaben los 30 días, decides si renuevas.'
-      : 'Radar Pro se activa a mano por ahora. El pago en línea llegará más adelante.';
   render();
   if (planSinComprobar) avisar('error', 'No pudimos comprobar qué plan tienes. Puede ser tu conexión o el servidor.');
 }
@@ -210,6 +206,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   account = data.account;
+  RadarMarco.pintarCuenta({ usuario: account, cuenta: account });
   // Quien llegó aquí desde una ficha bloqueada acaba de comprar el derecho a ver
   // ESA ficha. Dejarlo en la página de planes lo obliga a repetir la búsqueda que
   // acaba de pagar, así que se le devuelve solo. La nota no se borra aquí: la
@@ -232,6 +229,6 @@ document.addEventListener('click', async (event) => {
 });
 
 init().catch(() => {
-  document.getElementById('payment-availability').hidden = true; // Seguía «Comprobando…».
+  document.getElementById('plans').hidden = true; // Seguía la silueta de la espera.
   avisar('error', 'No se pudieron cargar los planes. Intenta de nuevo.');
 });

@@ -977,6 +977,16 @@ export async function stats() {
   return { ...copia.data, calculadas_hace_min: Math.round((Date.now() - copia.at) / 60_000) };
 }
 
+/** Los avisos de portales y de bancos que ya se contaron. Nada si aún no: es una cifra de adorno y nadie espera por ella. */
+export function avisosContados(): number | null {
+  if (statsCache) recalcularStatsSiToca();
+  return statsCache ? statsCache.data.portal_total + statsCache.data.bancos : null;
+}
+
+/** Las ciudades con avisos de portales o de bancos, como estén escritas. */
+export const ciudadesConAvisos = async (): Promise<string[]> => (
+  await Promise.all([catalogoDeCiudades('portal'), catalogoDeCiudades('bancos')])).flat();
+
 /**
  * Pone las cifras al día por detrás, si ya toca. Nadie espera por ella.
  *

@@ -276,7 +276,7 @@ for (const [cual, servidorDice] of Object.entries({
 
 test('el comparador dice que no pudo cargar los guardados, no que falten', async () => {
   const { el } = await abrirPagina({
-    html: 'comparador.html', guiones: ['nombres.js', 'comparador.js'], token: 'la-sesion-de-ana',
+    html: 'comparador.html', guiones: ['nombres.js', 'regla.js', 'tarjetas.js', 'marco.js', 'comparador.js'], token: 'la-sesion-de-ana',
     responder: () => ({ status: 500, cuerpo: { error: 'Error interno del servidor' } }),
   });
 

@@ -172,7 +172,7 @@
     hilo.innerHTML = turnos.map((t) => {
       if (t.de === 'usuario') {
         return `<div class="asis-msg asis-yo"><p>${esc(t.texto)}</p>${
-          t.archivo ? `<span class="asis-adj">📎 ${esc(t.archivo)}</span>` : ''}</div>`;
+          t.archivo ? `<span class="asis-adj">Adjunto: ${esc(t.archivo)}</span>` : ''}</div>`;
       }
       if (t.de === 'accion') {
         // El número puede faltar si la carga del listado falló: se dice lo que se
@@ -186,7 +186,7 @@
           : `Listo en ${donde}.`;
         return `<div class="asis-accion">
           <p>${cuantas}</p>
-          <button type="button" class="asis-ver">Ver las propiedades</button>
+          <button type="button" class="boton boton-chico asis-ver">Ver las propiedades</button>
         </div>`;
       }
       return `<div class="asis-msg asis-bot">${formatear(t.texto)}</div>`;
@@ -408,7 +408,7 @@
       <p>Puedes seguir usando el Radar con normalidad${
         dias ? `, y el ${dias === 1 ? 'mañana' : `día 1, en ${dias} días`} vuelves a tener consultas` : ''
       }. Con el plan Pro no hay límite.</p>
-      <a class="asis-cta" href="/planes">Quitar el límite</a>`;
+      <a class="boton boton-chico" href="/planes">Quitar el límite</a>`;
     hilo.appendChild(aviso);
     hilo.scrollTop = hilo.scrollHeight;
   }

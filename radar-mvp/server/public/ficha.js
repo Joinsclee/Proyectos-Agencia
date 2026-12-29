@@ -124,7 +124,9 @@
    * Las piezas que cambian cuando llega la cuenta, todas de la misma respuesta.
    * `respuesta`: `undefined` mientras se calcula, `null` si no se pudo, y si no, lo que dijo `/api/market`.
    */
-  function comparacion(p, respuesta, { modulos = {}, auditoria = false } = {}) {
+  const REINTENTAR = ' <button class="enlace" type="button" data-reintentar-mercado>Reintentar</button>';
+  /** `alFallar`: lo que sigue a «No se pudo…». En pantalla, un botón; en el reporte, una frase. */
+  function comparacion(p, respuesta, { modulos = {}, auditoria = false, alFallar = REINTENTAR } = {}) {
     const cuenta = leer(p, respuesta);
     const { ficha, medio, propio, parecidos } = cuenta;
     const calculando = respuesta === undefined;
@@ -135,11 +137,10 @@
       calculando ? 'Comparándolo con los parecidos…' : parecidos?.total > 0 && fraseDeParecidos({ ...parecidos, tipo: ficha.type }),
       respuesta === null && 'No se pudo volver a comparar el precio ahora.',
     ].filter(Boolean);
-    const reintentar = respuesta === null ? ' <button class="enlace" type="button" data-reintentar-mercado>Reintentar</button>' : '';
     return {
       valor: valoracionHTML(ficha),
       diferencia: diferenciaHTML(ficha.discount_pct),
-      frases: `${frases.map((f) => `<span>${f}</span>`).join(' ')}${reintentar}`,
+      frases: `${frases.map((f) => `<span>${f}</span>`).join(' ')}${respuesta === null ? alFallar : ''}`,
       regla: hayRegla
         ? { ...global.RadarPiezas.datosDeLaRegla({ ficha, parecidos, ppm2_medio: medio, ppm2: propio }), nombres: rotulosDe(ficha.cascada_nivel) } : null,
       enCorto: enCorto(ficha),

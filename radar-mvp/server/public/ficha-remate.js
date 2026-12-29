@@ -41,16 +41,19 @@
 
   /* ── La postura frente al avalúo ── */
 
+  function laBase(pct) {
+    const otra = Math.abs(pct - POSTURA_HABITUAL_PCT) >= 1 ? ` En esta subasta es el ${pct}%.` : '';
+    return `La base de una subasta es el ${POSTURA_HABITUAL_PCT}% del avalúo que fijó el juzgado.${otra} No es un descuento: el avalúo puede estar por encima o por debajo del precio de mercado.`;
+  }
   function contraElAvaluo(p) {
     const pct = posturaPct(p);
     const avaluo = Number(p.appraisal_value);
     if (!pct || !(avaluo > 0)) return '<p class="fic-base">El aviso no trae el avalúo del juzgado.</p>';
-    const otra = Math.abs(pct - POSTURA_HABITUAL_PCT) >= 1 ? ` En esta subasta es el ${pct}%.` : '';
     return `<div class="fic-avaluo" style="--x:${Math.min(100, pct)}%" role="img" aria-label="La postura mínima es el ${pct}% del avalúo">
         <p class="fic-avaluo-suya"><b>${pct}%</b> Postura mínima, ${millones(p.minimum_bid)}</p>
         <div class="fic-avaluo-eje"><span></span></div>
         <p class="fic-avaluo-todo">Avalúo del juzgado, ${millones(avaluo)}</p></div>
-      <p class="fic-base">La base de una subasta es el ${POSTURA_HABITUAL_PCT}% del avalúo que fijó el juzgado.${otra} No es un descuento: el avalúo puede estar por encima o por debajo del precio de mercado.</p>`;
+      <p class="fic-base">${laBase(pct)}</p>`;
   }
 
   /* ── Lo que el aviso deja ver ── */
@@ -162,4 +165,6 @@
 
   global.RadarFicha.remate = pagina;
   global.RadarFicha.analisisDeRemate = analisis;
+  // Lo que el reporte dice con las mismas palabras (`server/reporte-html.ts`).
+  global.RadarFicha.deRemate = { cuando, posturaPct, laBase, hayDato };
 })(globalThis);

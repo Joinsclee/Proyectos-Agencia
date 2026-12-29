@@ -1,72 +1,49 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Entrando… · Radar de Oportunidades</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrando · Radar CRECE</title>
+  <meta name="robots" content="noindex">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@500;700&display=swap" rel="stylesheet" />
-  <style>
-    :root { --pp:#613174; --gold:#f2ca04; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      font-family: 'Barlow Semi Condensed', sans-serif; color: #fff;
-      background: radial-gradient(ellipse at top, #2a1438 0%, #120820 45%, #0a0414 100%); text-align: center; }
-    .box { max-width: 440px; padding: 40px; }
-    .spinner { width: 54px; height: 54px; margin: 0 auto 26px; border: 4px solid rgba(255,255,255,0.15); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.9s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    h1 { font-family: 'Tilt Warp', cursive; font-size: 1.8rem; margin: 0 0 10px; }
-    h1 .g { color: var(--gold); }
-    p { opacity: 0.8; font-size: 1rem; margin: 0; }
-    a { color: var(--gold); font-weight: 700; text-decoration: none; }
-    .err { display: none; }
-    /* El formulario de contraseña nueva vive sobre el mismo fondo oscuro de esta
-       pantalla, así que sus colores son los del panel del vídeo, no los del
-       formulario de acceso. */
-    #form-nueva { margin-top: 24px; text-align: left; }
-    #form-nueva[hidden] { display: none; }
-    .campo { margin-bottom: 16px; }
-    .campo label { display: block; font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(255,255,255,0.72); margin-bottom: 7px; }
-    .campo input { width: 100%; box-sizing: border-box; padding: 13px 14px; border: 1px solid rgba(255,255,255,0.24); border-radius: 10px; background: rgba(255,255,255,0.06); color: #fff; font-family: inherit; font-size: 1rem; }
-    .campo input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242,202,4,0.22); }
-    .submit { width: 100%; min-height: 48px; padding: 14px; border: none; border-radius: 12px; background: linear-gradient(135deg, var(--gold), #d4b000); color: #2a1438; font-family: inherit; font-weight: 800; font-size: 1.02rem; cursor: pointer; }
-    .submit:disabled { opacity: 0.6; cursor: default; }
-    .aviso { margin: 14px 0 0; font-size: 0.9rem; line-height: 1.5; min-height: 1.2em; }
-    .aviso.err { color: #ffb4b4; }
-    .aviso.ok { color: #9ff0c4; }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
 </head>
-<body>
-  <div class="box">
-    <div class="spinner" id="spinner"></div>
-    <h1 id="title">Entrando a tu <span class="g">Radar</span>…</h1>
-    <p id="msg">Validando tu cuenta de Google.</p>
-    <div class="err" id="err">
-      <p style="margin-top:14px">No pudimos completar el ingreso.<br /><a href="/login">Volver a intentar</a></p>
-    </div>
+<body class="sistema">
+  <main class="entrada es-sola">
+    <a class="cuenta-marca" href="/" aria-label="Radar CRECE, ir al inicio">
+        <img class="marca-radar" src="/radar/radar-crece-blanco.png" alt="" width="256" height="244">
+        <span class="marca-nombre">Radar CRECE</span>
+        <span class="sello-beta">beta</span>
+      </a>
+    <section class="entrada-forma" id="cuerpo">
+      <div class="espera" id="spinner" aria-hidden="true"></div>
+      <h1 class="titular" id="title">Entrando a Radar</h1>
+      <p class="entrada-sub" id="msg" role="status">Estamos validando tu cuenta.</p>
+      <p id="err" hidden><a class="boton" href="/login">Volver a intentar</a></p>
 
-    <!-- La vuelta de un enlace de recuperación acaba aquí igual que un acceso con
-         Google, pero NO puede entrar directamente: quien llega tiene que elegir su
-         contraseña nueva antes de nada. Lo enseña `auth-callback.js` cuando el
-         enlace viene marcado como recuperación. -->
-    <form id="form-nueva" hidden>
-      <div class="campo">
-        <label for="nueva">Contraseña nueva</label>
-        <input id="nueva" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo 8 caracteres" required />
-      </div>
-      <button class="submit" id="guardar-nueva" type="submit">Guardar y entrar</button>
-      <p class="aviso" id="aviso-nueva" role="status" aria-live="polite"></p>
-    </form>
-  </div>
+      <!-- Una cuenta que nace con Google o con Microsoft no pasó por las casillas del formulario: se le piden aquí. -->
+      <form id="form-casillas" hidden>
+        <!--CASILLAS-->
+        <button class="boton boton-dorado" id="guardar-casillas" type="submit">Entrar a Radar</button>
+        <p class="mensaje" id="aviso-casillas" role="status" aria-live="polite"></p>
+      </form>
+
+      <!-- La vuelta de un enlace de recuperación acaba aquí, pero no entra: antes hay que elegir la contraseña nueva. -->
+      <form id="form-nueva" hidden>
+        <label class="campo">Contraseña nueva
+          <input id="nueva" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo 8 caracteres" required>
+        </label>
+        <button class="boton boton-dorado" id="guardar-nueva" type="submit">Guardar y entrar</button>
+        <p class="mensaje" id="aviso-nueva" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </main>
   <script src="/auth-callback.js"></script>
 </body>
 </html>

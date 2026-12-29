@@ -54,7 +54,7 @@ Condiciones de salida:
    merge con indicador verde.
 4. Esperar a que `/ready` responda `200`.
 5. Desplegar `radar-cron` únicamente cuando el cambio afecte `cron/`,
-   `scrapers/`, `engine/`, `lib/`, `server/notifications.ts`,
+   `scrapers/`, `engine/`, `lib/`, `server/notifications.ts`, `server/correo*.ts`, `server/aviso-remates.ts`,
    `Dockerfile.cron` o dependencias compartidas.
 6. Nunca activar un trabajo deshabilitado como parte incidental de un
    despliegue.
@@ -149,6 +149,7 @@ psql "$RADAR_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/ARCHIVO.sql
 | 3 | `20261227000003_busqueda_por_ciudad` | Con la web anterior, «Precio mayor» iría más lento |
 | 4 | `20261227000002_limpieza_por_fuente` | El `radar-cron` nuevo la necesita; el anterior sigue igual sin ella |
 | 5 | Desplegar `radar-cron` | |
+| 6 | `RADAR_AVISO_REMATES=1` en `radar`, con `alertas` ya habilitado | La web empieza a ofrecer el aviso de remates, que manda el `radar-cron` del paso 5 |
 
 El paso 3, lejos del motor (de 9:50 a 10:35 UTC) y de las cargas: durante unos minutos nadie
 puede escribir fichas y la web irá más lenta, aunque sigue funcionando.

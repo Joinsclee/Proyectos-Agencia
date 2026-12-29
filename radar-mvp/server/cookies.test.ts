@@ -48,9 +48,10 @@ test('cookies: todo lo que se pinta tiene estilo, y su estilo está solo en su h
   pagina.configurar();
   const hoja = await leerPublico('cookies.css');
   for (const clase of new Set([...clases, ...pintadas('cookie-panel')])) {
+    if (clase === 'sistema') continue; // La letra y los botones, que en Inicio no pone <body>.
     assert.match(hoja, new RegExp(`\\.${clase}(?![\\w-])`), `.${clase} no tiene estilo`);
   }
-  assert.doesNotMatch(await leerPublico('styles.css'), /\.cookie-/);
+  assert.doesNotMatch(await leerPublico('sistema.css'), /\.cookie-/);
 });
 
 test('cookies: aceptar y rechazar se pintan igual', async () => {

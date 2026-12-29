@@ -47,9 +47,9 @@ after(async () => {
  * pantalla. Estas pruebas miden la disposición del BUSCADOR, así que van hasta él.
  */
 async function abrirBuscador(page: import('playwright').Page) {
-  await page.locator('button[data-tab="portal"]').click();
+  await page.locator('#tabs [data-tab="portal"]').click();
   await page.waitForFunction(
-    () => document.querySelector('button[data-tab="portal"]')?.getAttribute('aria-current') === 'page',
+    () => document.querySelector('#tabs [data-tab="portal"]')?.getAttribute('aria-current') === 'page',
   );
   await page.waitForFunction(() => /\d[\d.,]*\s+inmuebles?/.test(document.getElementById('count')?.textContent || ''));
 }
@@ -77,7 +77,7 @@ test('pone los filtros encima de los resultados y los oculta donde no aplican', 
   // cuenta desde que la personalización y los favoritos pasaron a exigirla, y lo
   // que esta prueba defiende —que los filtros desaparecen donde no aplican— vale
   // igual en Inicio, que tampoco es una búsqueda sino una selección.
-  await page.locator('button[data-tab="home"]').click();
+  await page.locator('#tabs [data-tab="home"]').click();
   await page.waitForFunction(() => document.querySelector('.controls')?.hasAttribute('hidden'));
   assert.equal(await page.locator('.controls').isVisible(), false);
 
@@ -453,15 +453,15 @@ test('en Tu cuenta, un nombre y un correo muy largos se parten en vez de mover l
   await context.close();
 });
 
-test('en un celular de 360 px, el encabezado de Planes no parte ningún nombre en dos líneas', async () => {
+test('en un celular de 360 px, la barra de arriba no parte ningún nombre en dos líneas', async () => {
   const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
   const page = await context.newPage();
   await page.goto(`${baseUrl}/planes`, { waitUntil: 'load' });
   await page.locator('.plan-card').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const partidos = await page.locator('.portal-nav a:visible, .portal-nav button:visible').evaluateAll((enlaces) => enlaces.filter((enlace) => {
+  const partidos = await page.locator('.cuenta-bar :is(.marca-nombre, .cuenta-enlace, .aprende-eyebrow):visible').evaluateAll((enlaces) => enlaces.filter((enlace) => {
     const texto = document.createRange();
-    texto.selectNodeContents(enlace.lastChild!);
+    texto.selectNodeContents(enlace);
     return texto.getBoundingClientRect().height > parseFloat(getComputedStyle(enlace).fontSize) * 1.8;
   }).map((enlace) => enlace.textContent!.trim()));
   assert.deepEqual(partidos, []);

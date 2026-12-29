@@ -9,6 +9,7 @@ import { env } from '../lib/env.js';
 import { fetchConLimite } from '../lib/fetch-con-limite.js';
 import { createLogger } from '../lib/logger.js';
 import { MODO_DEMO, supabase } from '../lib/supabase.js';
+import { allowCrossOriginImageEmbedding } from './http-security.js';
 import { BANCOS_CON_HOJA, recortarFoto, type BancoConHoja } from './foto-banco.js';
 
 export interface Origen { hoja: string; banco: BancoConHoja }
@@ -132,6 +133,12 @@ const fotoDe = crearFotosDeBanco({
  */
 export const PIXEL_SIN_FOTO = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
+/** La foto sola, para quien la necesita dentro de otra cosa. `null` si la hoja no trae o no se pudo sacar. */
+export async function fotoRecortada(id: string): Promise<Buffer | null> {
+  const r = await fotoDe(id);
+  return r.estado === 'foto' ? r.foto : null;
+}
+
 export async function servirFotoDeBanco(res: ServerResponse, id: string): Promise<void> {
   const r = await fotoDe(id);
   if (r.estado === 'no-existe') {
@@ -140,5 +147,7 @@ export async function servirFotoDeBanco(res: ServerResponse, id: string): Promis
   }
   const [tipo, cuerpo, guardar] = r.estado === 'foto' ? ['image/webp', r.foto, 'public, max-age=86400'] as const
     : ['image/gif', PIXEL_SIN_FOTO, r.estado === 'sin-foto' ? 'public, max-age=3600' : 'no-store'] as const;
+  // También va en los correos, que la piden desde otro sitio.
+  allowCrossOriginImageEmbedding(res, tipo);
   res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': cuerpo.length, 'Cache-Control': guardar }).end(cuerpo);
 }

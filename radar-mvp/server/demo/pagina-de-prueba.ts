@@ -7,9 +7,13 @@
  */
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { conPartes } from '../partes.js';
 
-export const leerPublico = (archivo: string): Promise<string> =>
-  readFile(new URL(`../public/${archivo}`, import.meta.url), 'utf8');
+/** Un archivo de `public/` como lo recibe el navegador: las páginas, con su cabecera y su pie. */
+export async function leerPublico(archivo: string): Promise<string> {
+  const contenido = await readFile(new URL(`../public/${archivo}`, import.meta.url), 'utf8');
+  return archivo.endsWith('.html') ? conPartes(contenido) : contenido;
+}
 
 /** Los guiones con los que se escribe una ficha, en el orden en que los carga la página. */
 export const GUIONES_DE_LA_FICHA = [
@@ -179,9 +183,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const { elementos } = registro;
   const pagina = await leerPublico(html);
   const almacen = new Map(Object.entries({ ...(token ? { radar_token: token } : {}), ...guardado }));
-  for (const { etiqueta, atributos } of etiquetasDe(pagina)) {
-    if (atributos.id) elementos.set(atributos.id, crearElemento(registro, etiqueta, atributos));
-  }
+  const escritos = etiquetasDe(pagina).map(({ etiqueta, atributos }) => crearElemento(registro, etiqueta, atributos));
+  for (const uno of escritos) if (uno.id) elementos.set(uno.id, uno);
   const peticiones: string[] = [];
   const pendientes: Array<{ cuando: number; f: () => void; n: number }> = [];
   let reloj = Date.UTC(2026, 11, 27, 15);
@@ -203,6 +206,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const contexto = vm.createContext({
     document: Object.assign(documento, {
       getElementById: (id: string) => elementos.get(id) ?? null,
+      querySelector: (selector: string) => escritos.find((uno) => uno.isConnected && cumple(uno, selector)) ?? null,
+      querySelectorAll: (selector: string) => escritos.filter((uno) => uno.isConnected && cumple(uno, selector)),
       createElement: (etiqueta: string) => crearElemento(registro, etiqueta),
       body: cuerpo,
       cookie: '',
@@ -215,6 +220,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
     },
     fetch: pedir,
     URL, URLSearchParams, AbortController, atob, console,
+    // Sin hojas de estilo nada está fijo ni escondido por ellas.
+    getComputedStyle: () => ({ position: 'static', display: 'block' }),
     addEventListener() {},
     setTimeout: (f: () => void, espera = 0) => pendientes.push({ cuando: reloj + espera, f, n: pendientes.length }),
     clearTimeout(n: number) { const uno = pendientes[n - 1]; if (uno) uno.cuando = Infinity; },
