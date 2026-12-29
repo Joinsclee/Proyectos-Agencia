@@ -179,7 +179,7 @@ function matchInt(text: string, re: RegExp): number | null {
 // ────────────────────────────────────────────────────────────
 // Mapper → Inmueble
 // ────────────────────────────────────────────────────────────
-function toInmueble(fields: BbvaFields, imageUrl: string, sourcePdfUrl: string, pageNum: number): Inmueble {
+function toInmueble(fields: BbvaFields, imageUrl: string | null, sourcePdfUrl: string, pageNum: number): Inmueble {
   const features: Record<string, unknown> = {
     price_raw: fields.price_raw,
     pdf_page: pageNum,
@@ -293,7 +293,7 @@ async function procesarPdf(pdfUrl: string, type: 'apartment' | 'house' | 'commer
     }
     sourceIdsSeen.add(fields.source_id);
 
-    let imageUrl = '';
+    let imageUrl: string | null = null; // vacía no vale como dirección, y se perdía la ficha entera
     try {
       const jpgPath = renderPage(pdfPath, p, WORK_DIR, { dpi: 130, quality: 80, prefix: `bbva-${type}-page` });
       const buf = readJpg(jpgPath);

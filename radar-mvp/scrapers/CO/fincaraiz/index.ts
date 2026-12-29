@@ -175,6 +175,11 @@ export function canMarkSourceStale(
     && stats.every((item) => item.completed);
 }
 
+/** ¿Quedó alguna zona sin leer nada? Una página suelta que falla entre cientos no cuenta: pasa casi siempre. */
+export function faltaAlgunaZona(stats: Array<Pick<ZoneStats, 'pages' | 'failed_pages'>>): boolean {
+  return stats.some((zona) => zona.pages === 0 && zona.failed_pages > 0);
+}
+
 /**
  * Separa los errores que hablan de la corrida de los que hablan de un aviso.
  *
@@ -368,7 +373,10 @@ async function runOperation(operation: 'venta' | 'arriendo', opts: Opts) {
     + `${totalRejected ? `; ${totalRejected} fuera de rango` : ''}) · ${totalInserted} filas`
     + `${opts.dry ? ' (DRY, no escrito)' : ''}`,
   );
-  return { records_found: totalSeen, records_inserted: totalInserted, records_eligible: totalEligible, errors };
+  return {
+    records_found: totalSeen, records_inserted: totalInserted, records_eligible: totalEligible, errors,
+    incompleta: faltaAlgunaZona(stats),
+  };
 }
 
 export async function run(opts: Opts = parseArgs()) {

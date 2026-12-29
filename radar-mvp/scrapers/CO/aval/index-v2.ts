@@ -194,7 +194,7 @@ function parseAvalPage(text: string): AvalFields | null {
 // ────────────────────────────────────────────────────────────
 // PASO 3: Convertir fields + URL imagen → Inmueble normalizado
 // ────────────────────────────────────────────────────────────
-function toInmueble(fields: AvalFields, imageUrl: string, sourcePdfUrl: string, pageNum: number): Inmueble {
+function toInmueble(fields: AvalFields, imageUrl: string | null, sourcePdfUrl: string, pageNum: number): Inmueble {
   const features: Record<string, unknown> = {
     price_raw: fields.price_raw,
     pdf_page: pageNum,
@@ -288,7 +288,7 @@ export async function run(opts: { maxPages?: number } = {}): Promise<ScrapingRun
       sourceIdsSeen.add(fields.source_id);
 
       // Render página + upload
-      let imageUrl = '';
+      let imageUrl: string | null = null; // vacía no vale como dirección, y se perdía la ficha entera
       try {
         const jpgPath = renderPage(pdfPath, p, WORK_DIR, { dpi: 130, quality: 80, prefix: 'page' });
         const buf = readJpg(jpgPath);
