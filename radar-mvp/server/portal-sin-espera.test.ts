@@ -67,9 +67,18 @@ const PAGINA = 24;
 function simularBase(recuento: Contestar) {
   const base = {
     recuento, leer: paginaLlena, estimacion: contado(ESTIMACION_BUENA), peticiones: [] as Peticion[],
+    /** Las funciones de la base, por su nombre. Las que no están contestan como si faltara la migración. */
+    funciones: {} as Record<string, (parametros: Record<string, unknown>, senal?: AbortSignal | null) => unknown>,
   };
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const destino = new URL(String(url));
+    const funcion = /\/rpc\/(\w+)$/.exec(destino.pathname)?.[1];
+    if (funcion) {
+      const contestar = base.funciones[funcion];
+      if (!contestar) return Response.json({ code: 'PGRST202', message: `no existe ${funcion}` }, { status: 404 });
+      const contestado = await contestar(JSON.parse(String(init?.body)), init?.signal);
+      return contestado instanceof Response ? contestado : Response.json(contestado);
+    }
     const p: Peticion = {
       tabla: destino.pathname.split('/').pop() ?? '',
       soloContar: init?.method === 'HEAD',
@@ -658,4 +667,76 @@ test('una página que no es un número es la primera', async () => {
   const r = await queryPortal({ page: Number('dos'), pageSize: Number('muchas') });
 
   assert.deepEqual([r.page, r.pageSize, r.data.length], [1, PAGINA, PAGINA]);
+});
+
+test('con las listas de la base entera, cada desplegable ofrece todas sus ciudades y ninguna vacía', async () => {
+  // Lo que la prueba anterior dejó leyendo por detrás preguntaría a esta base.
+  await dejarTerminar();
+  const base = simularBase(contado(TOTAL_REAL));
+  let preguntas = 0;
+  base.funciones.ciudades_con_avisos = () => {
+    preguntas += 1;
+    return { portal: ['bogota', 'yopal'], bancos: ['bogota d.c.', 'neiva'], remates: ['tunja'] };
+  };
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+
+  assert.deepEqual((await facetsDeMemoria('todas')).cities, ['bogota', 'neiva', 'tunja', 'yopal']);
+  assert.equal(preguntas, 1, 'las tres listas llegan en una sola pregunta');
+  assert.deepEqual((await facetsDeMemoria('portal')).cities, ['bogota', 'yopal']);
+  assert.deepEqual((await facetsDeMemoria('bancos')).cities, ['bogota d.c.', 'neiva']);
+});
+
+test('una ciudad que se queda sin avisos deja de ofrecerse', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const base = simularBase(contado(TOTAL_REAL));
+  base.funciones.ciudades_con_avisos = () => ({ portal: ['cali', 'nilo'], bancos: [], remates: [] });
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+  await facetsDeMemoria('portal');
+
+  base.funciones.ciudades_con_avisos = () => ({ portal: ['cali'], bancos: [], remates: [] });
+  t.mock.timers.tick(11 * MINUTO);
+  await facetsDeMemoria('portal');
+  await dejarTerminar();
+
+  assert.deepEqual((await facetsDeMemoria('portal')).cities, ['cali']);
+});
+
+test('los barrios salen de todos los avisos de la ciudad, escrita como esté', async () => {
+  const base = simularBase(contado(TOTAL_REAL));
+  let pedidas: unknown;
+  base.funciones.ciudades_con_avisos = () => ({ portal: ['bogota', 'bogota d.c.'], bancos: [], remates: [] });
+  base.funciones.barrios_de_portales = ({ p_ciudades }) => {
+    pedidas = p_ciudades;
+    return [['Chapinero', 40], ['Usaquén', 3], ['Un edificio suelto', 1], ['Conjunto Los Pinos', 9], ['Bogotá, D.C.', 80]];
+  };
+  const { facetsDeMemoria } = await servidorRecienArrancado();
+
+  assert.deepEqual((await facetsDeMemoria('portal', 'bogota')).zones, ['Chapinero', 'Usaquén']);
+  assert.deepEqual(pedidas, ['bogota', 'bogota d.c.']);
+});
+
+test('si la base no da las listas enteras, los filtros salen de una muestra y queda dicho', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const registro = t.mock.method(console, 'error', () => {});
+  const fallos = {
+    'falla': () => agotaElTiempo(),
+    'contesta otra cosa': () => ({ portal: 'cali' }),
+    'no contesta': (_: unknown, senal?: AbortSignal | null) => hastaQueLaCorten(senal),
+  };
+  for (const [caso, contestar] of Object.entries(fallos)) {
+    const base = simularBase(contado(TOTAL_REAL));
+    base.funciones.ciudades_con_avisos = contestar;
+    base.funciones.barrios_de_portales = contestar;
+    base.leer = () => Array.from({ length: 8 }, () => ({ city: 'cali', zone: 'Granada', type: 'house' }));
+    const { facetsDeMemoria } = await servidorRecienArrancado();
+
+    const pedidos = facetsDeMemoria('portal', 'cali');
+    const segundos = await segundosHastaTerminar(t, pedidos);
+
+    const { cities, zones } = await pedidos;
+    assert.deepEqual([cities, zones], [['cali'], ['Granada']], caso);
+    assert.ok(segundos < 10, `${caso}: tardó ${segundos} s y a los 10 se rinde el filtro entero`);
+  }
+  const dicho = registro.mock.calls.map(({ arguments: [linea] }) => String(linea)).join('\n');
+  assert.match(dicho, /ciudades_con_avisos: .*Los filtros salen de una muestra/);
 });

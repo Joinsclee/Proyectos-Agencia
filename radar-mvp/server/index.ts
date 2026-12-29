@@ -22,29 +22,30 @@ import { filasCargadas as filasDemoCargadas } from './demo/cliente-falso.js';
 import { DEMO_ELIGE_QUIEN, MODO_DEMO } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import {
-  queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, getProperty, remateBankFacets,
+  queryPortal, queryBancos, queryRemates, queryTodas, facetsDeMemoria, facetsRemates, stats, ciudadesConAvisos, avisosContados, oportunidadesDelMapa, getProperty, remateBankFacets,
   warmStats, warmZonas, warmMetricas, destacados, warmDestacados,
   type ListQuery,
 } from './queries.js';
 import { parametrosGastos, warmParametrosGastos } from './parametros-gastos.js';
-import { fichasDe } from './destacados.js';
+import { fichasDe, visiblesDe } from './destacados.js';
+import { sinLaQueAbre } from './oportunidad-semanal.js';
 import { IdentidadNoDisponible, registerUser, loginUser, refreshSession } from './auth.js';
-import { solicitarRecuperacion, restablecerPassword, correoDeRecuperacionDisponible } from './recuperar-password.js';
+import { solicitarRecuperacion, restablecerPassword } from './recuperar-password.js';
+import { avisoDeRematesListo, CambioDeAvisoSchema } from './aviso-remates.js';
+import { correoListo } from './correo.js';
 import { analyzeProperty, marketOnly, rentalOnly } from './analysis.js';
 import { MENSAJE_ANALISIS_CERRADO, puedeForzarAnalisis } from './analysis-access.js';
 import { consumirCupo, estadoCupo, leerCupo } from './cupo.js';
-import { estadoCupoReportes, leerCupoReportes } from './cupo-reportes.js';
+import { estadoCupoReportes, leerCupoReportes, reporteSinGastar } from './cupo-reportes.js';
 import {
   MENSAJE_RECHAZO,
-  construirReporte,
   datosDeInmueble,
   decidirReporte,
   nombreArchivoReporte,
-  type ArriendoReporte,
-  type ComparablesReporte,
 } from './reporte.js';
+import { construirReporte } from './reporte-html.js';
+import { fotoDelReporte } from './foto-del-reporte.js';
 import { construirResumenCuenta, nombreArchivoResumen } from './resumen-cuenta.js';
-import { nombreDelAmbito } from './nombres.js';
 import { warmCityPools } from '../engine/zone-comps.js';
 import { planDe, redactarLista, redactarMixta, redactar, resumenBloqueo, accesoInmueble, accesoRemateFicha, accesoSinGastar } from './acceso.js';
 import {
@@ -75,6 +76,8 @@ import {
   gastarConsulta,
   gastarFicha,
   gastarReporte,
+  guardarAvisoDeRemates,
+  guardarConsentimientos,
   registrarHito,
   saveAlert,
   syncAccount,
@@ -88,10 +91,16 @@ import {
 } from './http-security.js';
 import { estadoDelCatalogo } from './estado-catalogo.js';
 import { checkRateLimit, clientAddress, type RateLimitPolicy } from './rate-limit.js';
-import { env } from '../lib/env.js';
+import type { MetaPagina } from './seo.js';
+import { CambioDeConsentimientoSchema } from './consentimiento.js';
+import { mapaDeAvisos } from './mapa.js';
+import { ubicacionDeFicha } from './ubicacion.js';
+import { comprimido } from './estaticos.js';
+import { conPartes } from './partes.js';
+import { env, sinDireccionPublica } from '../lib/env.js';
+import { queFalta, SIN_DIRECCION } from '../lib/que-falta.js';
 import {
   alertDispatchEnabled,
-  emailDeliveryReady,
   parseAlertDispatchCanary,
   runAlertDispatch,
   type AlertDispatchCanary,
@@ -100,11 +109,11 @@ import {
   createWompiCheckout,
   getWompiPayment,
   processWompiEvent,
-  wompiPaymentDemoReady,
+  estadoDelCobro,
 } from './payments.js';
 
 const log = createLogger('server');
-const PORT = Number(process.env.PORT ?? 8787);
+const PORT = Number(process.env.PORT || 8787);
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /**
@@ -242,7 +251,7 @@ const MAX_CUERPO_ASISTENTE = 16 * 1024 * 1024;
 const ADJUNTAR_REQUIERE_PLAN = {
   ok: false,
   motivo: 'adjunto_requiere_plan',
-  error: 'Adjuntar documentos e imágenes es parte del plan completo. '
+  error: 'Adjuntar documentos e imágenes es parte de Radar Pro. '
     + 'Puedes preguntarme lo que necesites escribiéndolo.',
 };
 
@@ -308,79 +317,28 @@ async function gastarCupoSiHaceFalta(
   return { desbloqueada: consumo.permitido, restantes: estadoCupo(consumo.cupo, 'free').restantes };
 }
 
+/** ¿Esta ficha está cerrada para el plan gratuito, o el Radar se la enseña a cualquiera? */
+function fichaDePago(kind: 'portal' | 'banco' | 'remate', fila: any): boolean {
+  return !(kind === 'remate' ? accesoRemateFicha(fila, 'free') : accesoInmueble(fila.crece_tier, 'free')).completa;
+}
+
 /**
- * Evidencia de mercado que acompaña al reporte.
+ * Lo que hay que ir a buscar para un reporte: los parecidos, el arriendo y la foto.
  *
- * Se pide al MISMO motor que produce el −X% de la tarjeta, no a un cálculo
- * propio: el reporte es el documento que el usuario le enseña a un tercero, y una
- * cifra que no cuadre con la que vio en pantalla destruye la credibilidad de las
- * dos. Los comparables salen del veredicto cuando existe (es lo que sostiene el
- * descuento) y del resumen de mercado cuando no.
- *
- * Es best-effort a propósito: si Supabase va lento o la ciudad no tiene baseline,
- * el reporte sale igual diciendo que no hubo comparables suficientes. Negarle al
- * usuario un reporte que ya pagó porque una consulta auxiliar falló sería peor
- * que entregarlo con una sección menos.
+ * Nada de esto lo detiene: si una consulta falla, el reporte sale y dice que no se pudo volver a comparar.
+ * Negarle a alguien un documento que ya pagó por una consulta auxiliar sería peor que darle una parte menos.
  */
-async function evidenciaParaReporte(
-  kind: 'portal' | 'banco' | 'remate',
-  id: string,
-): Promise<{ comparables: ComparablesReporte | null; arriendo: ArriendoReporte | null }> {
-  const [mercado, arriendo] = await Promise.all([
-    marketOnly(kind, id).catch(() => null),
-    // Los remates no tienen mercado de arriendo asociado en el motor.
-    kind === 'remate' ? Promise.resolve(null) : rentalOnly(kind, id).catch(() => null),
+async function loDelReporte(kind: 'portal' | 'banco' | 'remate', id: string, fila: Record<string, any>) {
+  const o = <T>(que: string, consulta: Promise<T>): Promise<T | null> => consulta.catch((causa) => {
+    log.error(`reporte de ${id}: no se pudo consultar ${que}: ${String(causa)}`);
+    return null;
+  });
+  // Un remate se mide contra su avalúo, no contra el mercado, y no trae fotos.
+  if (kind === 'remate') return { mercado: null, arriendo: null, foto: null };
+  const [mercado, arriendo, foto] = await Promise.all([
+    o('el mercado', marketOnly(kind, id)), o('el arriendo', rentalOnly(kind, id)), fotoDelReporte(fila),
   ]);
-
-  const m = mercado?.market ?? null;
-  const v = mercado?.verdict ?? null;
-  const alcance = v?.radius_used_km != null
-    ? `${v.radius_used_km} km a la redonda`
-    : nombreDelAmbito(m) || null;
-
-  const comparables: ComparablesReporte | null = v && v.market_ppm2 != null
-    ? {
-      n: v.n_comparables,
-      medianaPpm2: v.market_ppm2,
-      medianaTotal: null, // el veredicto trabaja por m²; mezclar medianas de conjuntos distintos confundiría
-      confianza: v.confidence,
-      alcance,
-      criterios: v.criteria ?? [],
-      // El veredicto del motor exige el mismo tipo en todos los niveles de la
-      // cascada (engine/comparables.ts): aquí nunca hay mezcla.
-      mismoTipo: true,
-      ambitoCiudad: v.cascada_nivel === 'ciudad',
-    }
-    : m && m.n
-      ? {
-        n: m.n,
-        medianaPpm2: m.median_ppm2,
-        medianaTotal: m.median_total,
-        confianza: m.confidence,
-        alcance: nombreDelAmbito(m),
-        criterios: m.criteria ?? [],
-        // El resumen de zona SÍ se abre a todos los tipos cuando no encuentra
-        // suficientes del pedido, y el reporte tiene que decirlo donde se lee.
-        mismoTipo: m.matched_type,
-        ambitoCiudad: m.scope === 'ciudad',
-      }
-      : null;
-
-  const r = arriendo?.rental_market ?? null;
-  return {
-    comparables,
-    arriendo: r && r.available && r.median_monthly_rent != null
-      ? {
-        canonMediano: r.median_monthly_rent,
-        rangoBajo: r.p25_monthly_rent,
-        rangoAlto: r.p75_monthly_rent,
-        canonPorM2: r.median_rent_per_m2,
-        n: r.n,
-        confianza: r.confidence,
-        alcance: nombreDelAmbito(r),
-      }
-      : null,
-  };
+  return { mercado, arriendo, foto };
 }
 
 function parseListQuery(url: URL): ListQuery {
@@ -434,9 +392,8 @@ function baseUrlDe(req: import('node:http').IncomingMessage): string {
  * pintan desde el navegador: un rastreador no ejecuta la aplicación, así que todo
  * lo que dependa de `app.js` para existir, para él no existe.
  */
-async function inyectarSeo(html: string, url: URL, base: string): Promise<string> {
-  const { metaDeUrl, bloqueSeoHtml } = await import('./seo.js');
-  const meta = metaDeUrl(url.searchParams);
+async function inyectarSeo(html: string, meta: MetaPagina, base: string): Promise<string> {
+  const { bloqueSeoHtml } = await import('./seo.js');
   const e = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
   let salida = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${e(meta.title)}</title>`);
@@ -446,7 +403,7 @@ async function inyectarSeo(html: string, url: URL, base: string): Promise<string
     `<meta property="og:title" content="${e(meta.title)}">`,
     `<meta property="og:description" content="${e(meta.description)}">`,
     `<meta property="og:type" content="website">`,
-    base ? `<meta property="og:url" content="${e(base + meta.canonical)}">` : '',
+    base ? `<meta property="og:url" content="${e(base + (meta.enlace ?? meta.canonical))}">` : '',
   ].filter(Boolean).join('\n  ');
   salida = salida.replace('</head>', `  ${cabeza}\n</head>`);
 
@@ -474,9 +431,11 @@ async function serveStatic(
     const file = join(PUBLIC, rel);
     const buf = await readFile(file);
     const contentType = contentTypeFor(file);
-    if (seo && contentType.startsWith('text/html')) {
-      const html = await inyectarSeo(buf.toString('utf8'), seo.url, seo.base);
-      const { metaDeUrl } = await import('./seo.js');
+    const pagina = contentType.startsWith('text/html') ? await conPartes(buf.toString('utf8')) : null;
+    if (seo && pagina !== null) {
+      const { metaDeEnlace } = await import('./vista-previa.js');
+      const meta = await metaDeEnlace(seo.url.searchParams);
+      const html = await inyectarSeo(pagina, meta, seo.base);
       res.writeHead(200, {
         'Content-Type': contentType,
         'Cache-Control': 'no-cache, must-revalidate',
@@ -488,21 +447,24 @@ async function serveStatic(
         // que ahora se puede obtener sin bajarse la página entera.
         Link: [
           `<${seo.base}/sitemap.xml>; rel="sitemap"; type="application/xml"`,
-          `<${seo.base}${metaDeUrl(seo.url.searchParams).canonical}>; rel="canonical"`,
+          `<${seo.base}${meta.canonical}>; rel="canonical"`,
         ].join(', '),
       });
       res.end(html);
       return;
     }
     allowCrossOriginImageEmbedding(res, contentType);
+    const gzip = comprimido(pagina === null ? buf : Buffer.from(pagina, 'utf8'), contentType, res.req?.headers['accept-encoding']);
     // no-cache: el navegador SIEMPRE revalida los estáticos. Evita el bug de
     // assets desincronizados (HTML nuevo + app.js viejo cacheado → pantalla
-    // colgada). En producción se versionarían los assets; aquí no-cache basta.
+    // colgada). Lo de `vendor/` lleva la versión en la ruta: ese no cambia nunca.
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': 'no-cache, must-revalidate',
+      'Cache-Control': rel.startsWith('vendor/') ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate',
+      Vary: 'Accept-Encoding',
+      ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
     });
-    res.end(buf);
+    res.end(gzip ?? pagina ?? buf);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('No encontrado');
   }
@@ -571,6 +533,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // Se cuenta, pero no cambia el código: sacar de servicio la única réplica por un
         // tropiezo de la base dejaría sin web también lo que no la necesita.
         catalogo: ready ? await estadoDelCatalogo() : undefined,
+        aviso: sinDireccionPublica() ? SIN_DIRECCION : undefined,
       });
     }
     if (path.startsWith('/api/')) {
@@ -583,7 +546,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       }
       if (path === '/api/plans') {
         if (req.method !== 'GET') return sendJSON(res, 405, { ok: false, error: 'Método no permitido' });
-        return sendJSON(res, 200, { ok: true, plans: listPlans() });
+        return sendJSON(res, 200, { ok: true, ...listPlans() });
       }
       if (path === '/api/internal/alerts/run' || path === '/api/internal/alerts/canary') {
         if (req.method !== 'POST') return sendJSON(res, 405, { ok: false, error: 'Método no permitido' });
@@ -668,6 +631,22 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         }
         // Un primer paso cumplido. Lo marca el navegador cuando el usuario cierra
         // la bienvenida, termina el recorrido o guarda sus preferencias.
+        if (path === '/api/account/consents' && req.method === 'POST') {
+          if (rateLimited(res, `consents:${user.id}`, { limit: 30, windowMs: 60 * 60 * 1000 })) return;
+          const cambio = CambioDeConsentimientoSchema.safeParse(await readJsonBody(req));
+          if (!cambio.success) return sendJSON(res, 400, { ok: false, error: 'No pudimos guardar tu respuesta.' });
+          return sendJSON(res, 200, { ok: true, account: await guardarConsentimientos(user.id, cambio.data) });
+        }
+        if (path === '/api/account/aviso-remates' && req.method === 'POST') {
+          if (rateLimited(res, `aviso-remates:${user.id}`, { limit: 30, windowMs: 60 * 60 * 1000 })) return;
+          const cambio = CambioDeAvisoSchema.safeParse(await readJsonBody(req));
+          if (!cambio.success) return sendJSON(res, 400, { ok: false, error: 'No pudimos guardar el cambio.' });
+          // Apagarlo se puede siempre. Encenderlo, solo si hay quien lo mande.
+          if (cambio.data.active && !(avisoDeRematesListo() && await alertDispatchEnabled())) {
+            return sendJSON(res, 409, { ok: false, error: 'Este aviso todavía no está disponible.' });
+          }
+          return sendJSON(res, 200, { ok: true, account: await guardarAvisoDeRemates(user.id, cambio.data.active) });
+        }
         if (path === '/api/account/hito' && req.method === 'POST') {
           if (rateLimited(res, `hito:${user.id}`, { limit: 60, windowMs: 60 * 60 * 1000 })) return;
           const cuerpo = (await readJsonBody(req)) as { hito?: unknown };
@@ -1024,8 +1003,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           return sendJSON(res, 404, { ok: false, error: 'No pudimos leer este inmueble. Inténtalo de nuevo en un momento.' });
         }
         const accesoAnalisis = accesoSinGastar(quienAnaliza, body.kind, body.id, filaAnalisis);
-        if (!accesoAnalisis.completa) {
-          const requiere = accesoAnalisis.requiere ?? 'suscripcion';
+        if (!accesoAnalisis.completa || accesoAnalisis.sinExpediente) {
+          const requiere = accesoAnalisis.sinExpediente ? 'registro' : accesoAnalisis.requiere ?? 'suscripcion';
           // 401 cuando falta identificarse: es la señal con la que el navegador
           // renueva una sesión caducada. Con 403, a quien ya pagó y dejó la pestaña
           // abierta una hora se le diría que cree una cuenta.
@@ -1099,9 +1078,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // abierta para todos no puede gastar cupo de reportes, o el usuario del
         // plan gratuito quema sus 20 descargas en fichas que nunca estuvieron
         // cerradas.
-        const esDePago = !(kind === 'remate'
-          ? accesoRemateFicha(fila as any, 'free')
-          : accesoInmueble((fila as any).crece_tier, 'free')).completa;
+        const esDePago = fichaDePago(kind, fila);
 
         const cupoReportes = usuario.cupoReportes ?? leerCupoReportes(null);
         let decision = decidirReporte({ plan, acceso, cupo: cupoReportes, id, esDePago });
@@ -1126,16 +1103,10 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           });
         }
 
-        const evidencia = await evidenciaParaReporte(kind, id);
         // `redactar` sobre una ficha ya autorizada no quita nada; se aplica igual
         // para que el reporte NUNCA lea la fila cruda. Ver `server/reporte.ts`.
-        const datos = datosDeInmueble({
-          kind,
-          fila: redactar(fila as any, acceso),
-          comparables: evidencia.comparables,
-          arriendo: evidencia.arriendo,
-          plan: plan === 'suscrito' ? 'suscrito' : 'free',
-        });
+        const abierta = redactar(fila as any, acceso);
+        const datos = datosDeInmueble({ kind, fila: abierta, ...await loDelReporte(kind, id, abierta) });
         const restantes = estadoCupoReportes(decision.cupo, plan).restantes;
         // Cabecera propia para que la ficha actualice el contador sin volver a
         // preguntar por la cuenta entera después de cada descarga.
@@ -1219,7 +1190,12 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
           kind,
           plan: planFicha,
           cupo: estadoCupo(usuarioFicha?.cupo ?? leerCupo(null), planFicha),
-          data: redactar(row as any, acceso),
+          data: {
+            ...redactar(row as any, acceso),
+            _ubicacion: ubicacionDeFicha(row as any, acceso.completa && !acceso.sinExpediente),
+            // Para no quitarle el botón del reporte a quien agotó el mes en las que no gastan.
+            _reporteSinGastar: reporteSinGastar(usuarioFicha?.cupoReportes ?? leerCupoReportes(null), id, fichaDePago(kind, row)),
+          },
         });
       }
       // Los listados se filtran según el plan ANTES de salir del servidor: lo que
@@ -1299,7 +1275,8 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         const estadoHome = estadoCupo(cupoHome, planHome);
         const acceso = { desbloqueadas: cupoHome.desbloqueadas, restantes: estadoHome.restantes };
         const seleccion = await destacados();
-        const bloques = seleccion.bloques.map((bloque) => ({
+        const { semanal } = seleccion;
+        const bloques = sinLaQueAbre(seleccion.bloques, semanal?.ficha.id).map((bloque) => ({
           ...bloque,
           grupos: bloque.grupos.map((grupo) => ({
             ...grupo,
@@ -1309,15 +1286,17 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // El mismo resumen comercial del listado, calculado sobre lo que la persona
         // tiene delante en la portada: sirve para el aviso de "esto es lo que no
         // puedes abrir todavía" sin inventar una segunda métrica.
-        const todas = bloques.flatMap((bloque) => fichasDe(bloque as any));
+        const abre = semanal ? redactarMixta([semanal.ficha] as any[], planHome, acceso) : [];
+        const todas = [...abre, ...bloques.flatMap((bloque) => fichasDe(bloque as any))];
         return sendJSON(res, 200, {
           ok: true,
+          semanal: semanal ? { ...semanal, ficha: abre[0] } : null,
           plan: planHome,
           cupo: estadoHome,
           semana: seleccion.semana,
           periodo: seleccion.periodo,
           total: todas.length,
-          visibles: seleccion.visibles,
+          visibles: bloques.reduce((suma, bloque) => suma + visiblesDe(bloque as any), abre.length),
           bloqueo: resumenBloqueo(todas),
           bloques,
         });
@@ -1332,6 +1311,9 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         return sendJSON(res, 200, await facetsDeMemoria(source, url.searchParams.get('city') ?? undefined));
       }
       if (path === '/api/remate-banks') return sendJSON(res, 200, await remateBankFacets());
+      // Dos peticiones: el dibujo sale al instante y no espera a que se lean todas las oportunidades.
+      if (path === '/api/mapa') return sendJSON(res, 200, { ok: true, ...mapaDeAvisos(await ciudadesConAvisos(), avisosContados()) });
+      if (path === '/api/mapa/luces') return sendJSON(res, 200, { ok: true, ...await oportunidadesDelMapa() });
       if (path === '/api/stats') {
         try {
           return sendJSON(res, 200, { available: true, ...await stats() });
@@ -1349,16 +1331,17 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       // Config pública para el cliente (URL de Supabase para iniciar OAuth de Google).
       if (path === '/api/config') return sendJSON(res, 200, {
         supabaseUrl: env.SUPABASE_URL,
-        alertEmailDeliveryReady: emailDeliveryReady(),
+        alertEmailDeliveryReady: correoListo(),
         // Si no hay correo configurado, la recuperación no puede funcionar: el
         // servidor lo registra y responde igual —para no delatar qué cuentas
         // existen— pero la persona se queda esperando un mensaje que no va a
         // llegar. El resto de la app ya esconde lo que no está listo
         // (`microsoftLoginReady`, `asistenteReady`); esto faltaba.
-        recuperacionDisponible: correoDeRecuperacionDisponible(),
+        recuperacionDisponible: correoListo(),
         // Proveedor configurado y despachador encendido son cosas distintas: sin
         // las dos no sale ningún correo, y la cuenta no debe prometer lo contrario.
         alertDispatchEnabled: await alertDispatchEnabled(),
+        avisoRemates: avisoDeRematesListo() && await alertDispatchEnabled(),
         // Se publica a propósito: una puerta que regala el acceso completo no
         // debe poder estar abierta sin que se note desde fuera.
         demoPlanActivation: env.RADAR_DEMO_PLAN === '1',
@@ -1369,7 +1352,7 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
         // tenerlo. Más aún delante de un cliente.
         // Con las cuentas inventadas la pantalla tiene que verse como en la web.
         modoDemo: MODO_DEMO && !DEMO_ELIGE_QUIEN,
-        paymentDemoReady: wompiPaymentDemoReady(),
+        ...estadoDelCobro(),
         // Sin URL no hay botón. Ver `RADAR_COMUNIDAD_URL` en lib/env.ts.
         comunidadUrl: env.RADAR_COMUNIDAD_URL ?? null,
         // Sin contacto no hay enlace de ayuda. Ver `RADAR_AYUDA_URL` en lib/env.ts.
@@ -1417,6 +1400,10 @@ export async function manejarPeticion(req: IncomingMessage, res: ServerResponse)
       res.end(esMapa ? await sitemapXml(base) : robotsTxt(base));
       return;
     }
+    if (path.startsWith('/img/banco/')) {
+      const { servirFotoDeBanco } = await import('./fotos-de-banco.js');
+      return await servirFotoDeBanco(res, path.slice('/img/banco/'.length));
+    }
     if (path === '/login') return await serveStatic(res, '/login.html');
     if (path === '/auth/callback') return await serveStatic(res, '/auth-callback.html');
     if (path === '/planes') return await serveStatic(res, '/planes.html');
@@ -1463,6 +1450,15 @@ const server = createServer({ maxHeaderSize: CABECERA_MAXIMA }, manejarPeticion)
 /** Ciudades con más inventario: se precargan sus comparables para que la primera
  *  ficha abra al instante en vez de esperar a que se cargue el baseline. */
 const WARM_CITIES = ['bogota', 'medellin', 'cali'];
+/**
+ * Las que siguen, todas con más de 3.000 avisos (28 de diciembre de 2026). Leer una de estas por
+ * primera vez cuesta entre 4 y 8 páginas de unos 2,5 s: quien abría la primera ficha de Envigado
+ * esperaba más de 20 s por la comparación. Las demás ciudades caben en una o dos páginas.
+ */
+const WARM_CITIES_DESPUES = [
+  'barranquilla', 'envigado', 'pereira', 'manizales', 'rionegro', 'cartagena', 'sabaneta', 'bucaramanga', 'santa marta', 'chia',
+  'el retiro', 'cajica',
+];
 
 /**
  * En modo demo, traer el volcado ANTES de escuchar.
@@ -1585,6 +1581,7 @@ await prepararDemo();
 server.listen(PORT, () => {
   serviceReady = true;
   log.info(`Radar local en http://localhost:${PORT}`);
+  if (!MODO_DEMO) for (const aviso of queFalta('web')) log.warn(aviso);
   log.info('API: /health · /ready · /api/home · /api/portal · /api/bancos · /api/remates · /api/facets · /api/stats');
   // Primero las estadísticas y la portada (es lo primero que se pide al entrar),
   // luego los comparables de las ciudades grandes.
@@ -1592,6 +1589,7 @@ server.listen(PORT, () => {
     .then(() => log.info('Estadísticas precargadas'))
     .then(() => warmDestacados())
     .then(() => log.info('Destacados de la portada precargados'))
+    .then(() => oportunidadesDelMapa())
     // El bloque de enlaces del pie va aquí, con la portada, porque forma parte de
     // ella. Sin precalentar, el primer visitante tras cada despliegue esperaba
     // treinta segundos: ahora la portada nunca espera —si no está listo se sirve
@@ -1616,6 +1614,9 @@ server.listen(PORT, () => {
     // solo al administrador y no tienen por qué adelantarse a nada.
     .then(() => warmMetricas())
     .then(() => log.info('Métricas de operación precalculadas'))
+    // Al final del todo: son unas sesenta páginas y varios minutos, que no pueden retrasar lo de arriba.
+    .then(() => warmCityPools(WARM_CITIES_DESPUES, 0))
+    .then(() => log.info('Comparables precargados: ' + WARM_CITIES_DESPUES.join(', ')))
     .catch(() => { /* el precalentamiento es best-effort */ });
 });
 }

@@ -87,6 +87,10 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente, abandono
       log.error('n8n respondió sin texto reconocible');
       return { ok: false, error: 'El asistente no pudo responder. Vuelve a intentarlo en un momento.' };
     }
+    if (AVISO_DE_AVERIA.test(texto)) {
+      log.error('n8n contestó con su aviso de avería');
+      return { ok: false, error: 'El asistente no pudo responder. Vuelve a intentarlo en un momento.' };
+    }
     return { ok: true, respuesta: texto };
   } catch (e) {
     // Un aborto por tiempo se distingue de un fallo de red: la respuesta que ve
@@ -104,6 +108,12 @@ export async function preguntarAlAsistente(peticion: PeticionAsistente, abandono
     clearTimeout(reloj);
   }
 }
+
+/**
+ * Lo que contesta el flujo cuando falla por dentro, y con un 200 (`Respuesta Error` en
+ * `scripts/n8n-asistente.ts`). Tomado por respuesta, le gastaba a la persona una consulta.
+ */
+const AVISO_DE_AVERIA = /^Tuve un problema técnico procesando tu consulta/;
 
 /** Los nombres que puede tener el texto de la respuesta, en orden de preferencia. */
 const ALIAS = ['output', 'respuesta', 'respuesta_final', 'response', 'message', 'text'] as const;

@@ -1,19 +1,17 @@
 import { z } from 'zod';
+import { env } from '../lib/env.js';
+import { LIMITE_CONSULTAS_FREE } from './asistente.js';
 import { ciudadParaGuardar } from './ciudades-guardadas.js';
+import { CUPO_REPORTES_FREE } from './cupo-reportes.js';
+import { CUPO_MENSUAL_FREE } from './cupo.js';
+import { entornoDeLaLlave } from './wompi.js';
 
 export const PLAN_CATALOG = [
   {
     code: 'free',
     name: 'Explorador',
     priceMonthlyCop: 0,
-    description: 'Para conocer el mercado y evaluar unas cuantas oportunidades al mes.',
-    features: [
-      'Búsqueda en portal, bancos y remates',
-      '20 fichas de oportunidad completas al mes',
-      'Favoritos y simulaciones',
-      'Contexto de mercado',
-      'Hasta 1 alerta semanal',
-    ],
+    description: 'Para conocer el mercado y evaluar unas cuantas oportunidades.',
   },
   {
     code: 'pro',
@@ -21,16 +19,20 @@ export const PLAN_CATALOG = [
     priceMonthlyCop: 49_900,
     billingPeriodDays: 30,
     renewalMode: 'manual',
-    sandboxDemo: true,
-    description: 'Para evaluar primero las oportunidades de mayor señal.',
-    features: [
-      'Fichas de oportunidad completas, sin límite mensual',
-      'Datos de contacto y fuente original',
-      'Hasta 5 alertas personalizadas',
-      'Análisis y exportación de seguimiento',
-    ],
+    description: 'Para abrir todas las oportunidades y seguir varias búsquedas.',
   },
 ] as const;
+
+/** Las mismas filas para los dos planes, con las cifras que de verdad se aplican. */
+export const planComparison = () => [
+  { que: 'Buscar en portales, bancos y remates', free: 'Sí', pro: 'Sí' },
+  { que: 'Fichas de oportunidad completas', free: `${CUPO_MENSUAL_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Dirección, contacto y fuente original', free: `En esas ${CUPO_MENSUAL_FREE}`, pro: 'En todas' },
+  { que: 'Reportes para descargar', free: `${CUPO_REPORTES_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Preguntas a Mateo, el asistente', free: `${LIMITE_CONSULTAS_FREE} al mes`, pro: 'Sin límite' },
+  { que: 'Alertas por correo', free: String(maxAlertsForPlan('free')), pro: `Hasta ${maxAlertsForPlan('pro')}` },
+  { que: 'Guardados y simulaciones', free: 'Sí', pro: 'Sí' },
+];
 
 export type CommercialPlan = (typeof PLAN_CATALOG)[number]['code'];
 export type SubscriptionStatus = 'none' | 'interested' | 'trialing' | 'active' | 'past_due' | 'canceled';
@@ -46,7 +48,7 @@ export const SubscriptionAuditEventSchema = z.object({
   actorUserId: z.string().uuid().optional(),
   fromStatus: z.enum(['none', 'interested', 'trialing', 'active', 'past_due', 'canceled']),
   toStatus: z.enum(['none', 'trialing', 'active', 'past_due', 'canceled']),
-  source: z.enum(['admin', 'wompi_sandbox']),
+  source: z.enum(['admin', 'wompi', 'wompi_sandbox']),
   note: z.string().trim().max(500).optional(),
   providerReference: z.string().trim().max(100).optional(),
   providerTransactionId: z.string().trim().max(200).optional(),
@@ -211,14 +213,43 @@ export function commercialPlanFromMetadata(metadata: Record<string, unknown> | n
   return value === 'suscrito' || value === 'pro' || value === 'premium' ? 'pro' : 'free';
 }
 
+/** ¿Lo pagó la persona, con dinero real o de prueba? */
+export const esDePago = (origen: unknown): origen is 'wompi' | 'wompi_sandbox' => (
+  origen === 'wompi' || origen === 'wompi_sandbox'
+);
+
+/**
+ * ¿El plan se acaba al llegar su fecha? Lo pagado y lo que concede un administrador, siempre.
+ * La cortesía, cuando ya se cobra: mientras se regala, cualquiera puede volver a pedirla.
+ */
+export const venceEnSuFecha = (origen: unknown): boolean => (
+  esDePago(origen) || origen === 'admin' || (origen === 'demo' && env.RADAR_DEMO_PLAN !== '1')
+);
+
+/** Cuántos días antes de que termine se puede pagar el siguiente. */
+export const DIAS_PARA_RENOVAR = 7;
+
+/** ¿Le queda poco a su plan? Antes no se le ofrece: casi siempre sería pagar dos veces sin querer. Sin fecha no se acaba. */
+export function puedeRenovar(metadata: Record<string, unknown> | null | undefined, now = new Date()): boolean {
+  if (!venceEnSuFecha(metadata?.subscription_source) || subscriptionStatusFromMetadata(metadata, now) !== 'active') return false;
+  const leQueda = Date.parse(String(metadata?.subscription_valid_until ?? '')) - now.getTime();
+  return leQueda <= DIAS_PARA_RENOVAR * 86_400_000;
+}
+
+/** Lo pagado con la tarjeta de prueba de Wompi deja de valer en cuanto se cobra de verdad. */
+const fueDePruebaYYaSeCobra = (origen: unknown): boolean => (
+  origen === 'wompi_sandbox' && !!env.WOMPI_PUBLIC_KEY && entornoDeLaLlave(env.WOMPI_PUBLIC_KEY) === 'prod'
+);
+
 export function subscriptionStatusFromMetadata(
   metadata: Record<string, unknown> | null | undefined,
   now = new Date(),
 ): SubscriptionStatus {
   const value = String(metadata?.subscription_status ?? '').toLowerCase();
-  if (['trialing', 'active'].includes(value) && metadata?.subscription_source === 'wompi_sandbox') {
-    const validUntil = Date.parse(String(metadata.subscription_valid_until ?? ''));
+  if (['trialing', 'active'].includes(value) && venceEnSuFecha(metadata?.subscription_source)) {
+    const validUntil = Date.parse(String(metadata?.subscription_valid_until ?? ''));
     if (Number.isFinite(validUntil) && validUntil <= now.getTime()) return 'past_due';
+    if (fueDePruebaYYaSeCobra(metadata?.subscription_source)) return 'past_due';
   }
   if (['none', 'trialing', 'active', 'past_due', 'canceled'].includes(value)) return value as SubscriptionStatus;
   if (commercialPlanFromMetadata(metadata) === 'pro') return 'active';
@@ -241,6 +272,42 @@ export function entitledPlanFromMetadata(
 
 export function maxAlertsForPlan(plan: CommercialPlan): number {
   return plan === 'pro' ? 5 : 1;
+}
+
+/** Los tipos de una alerta, venga como lista o como el valor único de antes. */
+export function tiposDeAlerta(alert: { type?: unknown }): string[] {
+  if (Array.isArray(alert.type)) return alert.type.filter((t): t is string => typeof t === 'string' && t !== '');
+  return typeof alert.type === 'string' && alert.type !== '' ? [alert.type] : [];
+}
+
+/**
+ * Dos alertas que piden lo mismo son una alerta.
+ *
+ * Ciudad, tipos y presupuesto: si coinciden, el correo que saldría de una es el
+ * que saldría de la otra. La idempotencia de envío no protege de esto —su clave
+ * lleva el `alert.id`, así que dos identificadores distintos son dos correos—,
+ * y no es hipotético: al revisar antes de encender el despacho, dos de las tres
+ * cuentas con alertas tenían la suya duplicada. Una habría recibido el mismo
+ * correo dos veces; la otra, dos correos con 1 y con 7 inmuebles, que es peor
+ * porque parecen desmentirse.
+ */
+export function huellaDeAlerta(alert: RadarAlert): string {
+  return [
+    String(alert.city ?? '').trim().toLowerCase(),
+    tiposDeAlerta(alert).slice().sort().join('+'),
+    String(alert.budget ?? ''),
+  ].join('|');
+}
+
+/**
+ * Las alertas activas que salen con ese plan: las que se tocaron más tarde, que van primero en la cuenta.
+ *
+ * Quien deja el plan de pago conserva las suyas. Las que ya no le cubre esperan intactas, por si vuelve.
+ */
+export function alertasQueCubre(plan: CommercialPlan, alerts: RadarAlert[]): Set<string> {
+  const activas = alerts.filter(({ active }) => active);
+  const busquedas = [...new Set(activas.map(huellaDeAlerta))].slice(0, maxAlertsForPlan(plan));
+  return new Set(activas.filter((alert) => busquedas.includes(huellaDeAlerta(alert))).map(({ id }) => id));
 }
 
 export function readAlerts(metadata: Record<string, unknown> | null | undefined): RadarAlert[] {

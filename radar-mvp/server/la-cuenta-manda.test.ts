@@ -257,7 +257,7 @@ test('cuando se sabe cómo quedó, también lo dice lo que estaba abierto', asyn
   await asentar();
 
   assert.deepEqual([calc.boton(), p.lista().match(/Valor simulado \d+/g)], ['Simulación guardada ✓', ['Valor simulado 700']]);
-  assert.match(p.tarjeta(), /1 simulación/);
+  assert.match(p.tarjeta(), /Ver tu simulación guardada/);
 });
 
 test('lo que la cuenta rechaza se dice con su porqué y también se vuelve a mirar, si sigue dentro', async () => {
@@ -462,15 +462,15 @@ test('la alerta que se borró en otro aparato no vuelve por cambiar Mi Radar, y 
   for (const [desdeElTelefono, queda] of [[[], null], [[alerta('bogota', false)], 'medellin en pausa']] as const) {
     const beto = crearCuenta(LO_DE_BETO);
     const p = await abrir(navegador(sesionDe(beto.id)));
-    assert.match(p.tarjeta(), /Alerta activa/);
+    assert.match(p.tarjeta(), /Alerta semanal Activa\./);
     beto.cambiarDesdeElTelefono(() => ({ radar_alerts: [...desdeElTelefono] }));
 
     void p.personalizar({ city: 'medellin', budget: '300', type: [] });
     await asentar();
 
     assert.deepEqual([beto.tiene().alerta, p.aLaVista().alerta], [queda, queda]);
-    assert.match(p.tarjeta(), queda ? /Alerta en pausa/ : /Activar seguimiento/);
-    assert.doesNotMatch(p.tarjeta(), /Alerta activa/);
+    assert.match(p.tarjeta(), queda ? /Alerta semanal En pausa/ : /Activar alerta/);
+    assert.doesNotMatch(p.tarjeta(), /Alerta semanal Activa\./);
   }
 });
 
@@ -498,14 +498,14 @@ test('sin alerta para Mi Radar se ofrece activarla, si cabe en su plan', async (
   const deOtraBusqueda: Guardado = { ...LO_DE_BETO, radar_alerts: [alerta('pasto')] };
   const conPlanPro = crearCuenta({ ...deOtraBusqueda, plan: 'pro' });
   const pro = await abrir(navegador(sesionDe(conPlanPro.id)));
-  assert.match(pro.tarjeta(), /Activar seguimiento/);
+  assert.match(pro.tarjeta(), /Activar alerta/);
   void pro.activarAlerta();
   await asentar();
   assert.equal(conPlanPro.alertas(), 'bogota 900,pasto 900');
-  assert.match(pro.tarjeta(), /Alerta activa/);
+  assert.match(pro.tarjeta(), /Alerta semanal Activa\./);
 
   const gratis = await abrir(navegador(sesionDe(crearCuenta(deOtraBusqueda).id)));
-  assert.doesNotMatch(gratis.tarjeta(), /Alerta activa|Activar seguimiento/);
+  assert.doesNotMatch(gratis.tarjeta(), /Alerta semanal Activa|Activar alerta/);
   assert.match(gratis.tarjeta(), /Ya usas en otras búsquedas las alertas de tu plan.*Administrar/);
 });
 
@@ -1156,7 +1156,7 @@ test('mientras se guarda, Mi Radar lo dice y no se puede pulsar dos veces', asyn
   await asentar();
   assert.equal(pendientes.length, 1);
   await pendientes[0]!.soltar();
-  assert.match(p.tarjeta(), /Alerta activa.*Administrar/);
+  assert.match(p.tarjeta(), /Alerta semanal Activa\..*Administrar/);
   assert.deepEqual(p.avisos, ['Alerta semanal guardada en tu cuenta.']);
 
   void p.personalizar({ city: 'medellin', budget: '300', type: [] });

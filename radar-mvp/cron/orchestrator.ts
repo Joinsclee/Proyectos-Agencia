@@ -109,7 +109,8 @@ export async function runAll(portales: PortalRunner[] = PORTALS): Promise<Portal
           item.bumped = lc.incremented;
           item.deactivated = lc.deactivated;
         } catch (e) {
-          log.warn(`Lifecycle ${portal.name} falló: ${(e as Error).message}`);
+          item.incompleta = true;
+          log.error((e as Error).message);
         }
       } else {
         log.warn(`${portal.name}: ${r.records_inserted} guardados de ${r.records_found}${r.incompleta ? ' y partes sin leer' : ''}, sin dar de baja a nadie`);

@@ -9,7 +9,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { PLAN_CATALOG } from './commercial.js';
+import { PLAN_CATALOG, planComparison } from './commercial.js';
 import { abrirPagina, leerPublico, textoDe } from './demo/pagina-de-prueba.js';
 import { diferenciaConElMedio } from './nombres.js';
 
@@ -28,7 +28,7 @@ test('la diferencia se dice con palabras, y lo caro no se llama oportunidad', ()
 // ─────────────────────────────  la confirmación del pago  ─────────────────────────────
 
 const REFERENCIA = 'RADAR-DEMOAPPROVED000000000000';
-const abrirPago = (estado: string | null, opciones: { token?: string | null; direccion?: string; status?: number } = {}) => abrirPagina({
+const abrirPago = (estado: string | null, opciones: { token?: string | null; direccion?: string; status?: number; sandbox?: boolean } = {}) => abrirPagina({
   html: 'pago.html',
   guiones: ['pago.js'],
   token: opciones.token === undefined ? 'una-sesion' : opciones.token,
@@ -37,7 +37,7 @@ const abrirPago = (estado: string | null, opciones: { token?: string | null; dir
     status: opciones.status ?? 200,
     cuerpo: opciones.status
       ? { ok: false, error: 'No autorizado' }
-      : { ok: true, payment: { reference: REFERENCIA, status: estado, validUntil: null } },
+      : { ok: true, payment: { reference: REFERENCIA, status: estado, validUntil: null, sandbox: opciones.sandbox ?? false } },
   }),
 });
 type Pago = Awaited<ReturnType<typeof abrirPago>>;
@@ -59,7 +59,14 @@ test('pago: cada estado de Wompi se dice con su título y su texto', async () =>
 test('pago: antes de contestar el servidor, la página ya dice que está confirmando', async () => {
   const html = textoDe(await leerPublico('pago.html'));
   assert.match(html, /Confirmando tu pago Wompi nos avisa en unos segundos\. Puedes dejar esta página abierta\./);
-  assert.match(html, /Pago de prueba: no se mueve dinero/);
+});
+
+test('pago: solo dice que no se mueve dinero cuando de verdad no se mueve', async () => {
+  // Estaba fijo en la página: con el cobro real encendido se lo habría dicho a quien acababa de pagar.
+  assert.match(textoDe(await leerPublico('pago.html')), /Pago de prueba: no se mueve dinero/);
+  assert.equal((await abrirPago('APPROVED', { sandbox: true })).el('payment-sandbox').hidden, false);
+  assert.equal((await abrirPago('APPROVED')).el('payment-sandbox').hidden, true);
+  assert.equal((await abrirPago(null, { token: null })).el('payment-sandbox').hidden, true);
 });
 
 test('pago: a los veinte segundos avisa de que tarda, y sigue preguntando', async () => {
@@ -68,7 +75,7 @@ test('pago: a los veinte segundos avisa de que tarda, y sigue preguntando', asyn
   assert.equal(pagina.el('payment-copy').textContent, 'Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.');
   await pagina.avanzar(2_000);
   assert.deepEqual(loQueDice(pagina), [
-    'Confirmando tu pago', 'Está tardando más de lo normal. Puedes ver el estado en Mi cuenta.',
+    'Confirmando tu pago', 'Está tardando más de lo normal. Puedes ver el estado en Tu cuenta.',
   ]);
   const hastaAhora = pagina.peticiones.length;
   await pagina.avanzar(60_000);
@@ -158,30 +165,62 @@ test('pago: mientras nada cambia, la pantalla no se vuelve a escribir', async ()
 
 // ─────────────────────────────  los planes  ─────────────────────────────
 
-const abrirPlanes = (config: { demoPlanActivation?: boolean; paymentDemoReady?: boolean }) => abrirPagina({
+interface ConfigDePlanes { demoPlanActivation?: boolean; paymentReady?: boolean; paymentSandbox?: boolean }
+const abrirPlanes = (config: ConfigDePlanes, cuenta?: Record<string, unknown>) => abrirPagina({
   html: 'planes.html',
-  guiones: ['planes.js'],
-  responder: (ruta) => ({ cuerpo: ruta === '/api/config' ? config : { plans: PLAN_CATALOG } }),
+  guiones: ['marco.js', 'planes.js'],
+  token: cuenta ? 'una-sesion' : null,
+  responder: (ruta) => ({
+    cuerpo: ruta === '/api/config' ? config : ruta === '/api/account' ? { ok: true, account: cuenta } : { plans: PLAN_CATALOG, comparison: planComparison() },
+  }),
 });
-const tarjetaPro = (html: string) => html.slice(html.indexOf('plan-card featured'));
+const tarjetaPro = (html: string) => html.slice(html.indexOf('plan-card es-pro'), html.indexOf('</thead>'));
 
 test('planes: durante la cortesía dice cuánto cuesta hoy y cuánto costará, sin tachados ni etiqueta', async () => {
   const pagina = await abrirPlanes({ demoPlanActivation: true });
   const pro = tarjetaPro(pagina.el('plans').innerHTML);
-  assert.match(textoDe(pro), /Radar Pro Gratis por ahora Hoy Radar Pro cuesta \$0, sin tarjeta y sin cobros automáticos\. Más adelante costará \$49\.900 por 30 días\./);
+  assert.match(textoDe(pro), /Radar Pro Gratis por ahora .* Hoy Radar Pro cuesta \$0, sin tarjeta y sin cobros automáticos\. Más adelante costará \$49\.900 por 30 días\./);
   assert.doesNotMatch(pro, /plan-badge|tachado/);
+  assert.equal(pagina.el('planes-hoy').hidden, false, 'los dos son gratis');
   // El plazo guardado no se hace cumplir en la cortesía: anunciar que dura 30 días sería falso.
-  assert.doesNotMatch(pagina.el('payment-availability').textContent, /30 días|vigencia/);
+  assert.doesNotMatch(textoDe(pro), /dura|vigencia|vence/);
 });
 
 test('planes: fuera de la cortesía, el precio y una etiqueta que se entiende', async () => {
-  for (const [config, etiqueta] of [
-    [{ paymentDemoReady: true }, 'Pago de prueba'], [{}, 'Próximamente'],
+  const dePrueba = { paymentReady: true, paymentSandbox: true };
+  for (const [config, etiqueta, role] of [
+    [dePrueba, 'Pago de prueba', 'admin'], [dePrueba, 'Próximamente', 'user'], [dePrueba, 'Próximamente', undefined],
+    [{ paymentReady: true, paymentSandbox: false }, '', undefined], [{}, 'Próximamente', undefined],
   ] as const) {
-    const pro = tarjetaPro((await abrirPlanes(config)).el('plans').innerHTML);
+    const cuenta = role && { plan: 'free', subscriptionStatus: 'none', role };
+    const pro = tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML);
     assert.equal(textoDe(/<span class="plan-badge">[\s\S]*?<\/span>/.exec(pro)?.[0] ?? ''), etiqueta);
     assert.match(textoDe(pro), /\$49\.900 COP \/ 30 días/);
   }
+});
+
+test('planes: cuando se cobra de verdad, nada en la página habla de pruebas', async () => {
+  const pagina = await abrirPlanes({ paymentReady: true, paymentSandbox: false }, { plan: 'free', subscriptionStatus: 'none' });
+  const todo = textoDe(pagina.el('plans').innerHTML);
+  assert.equal(pagina.el('planes-hoy').hidden, true, 'Radar Pro ya no es gratis');
+  assert.doesNotMatch(todo, /prueba|piloto|próximamente/i);
+  assert.match(tarjetaPro(pagina.el('plans').innerHTML), /data-start-checkout/);
+  assert.match(todo, /sin cobros automáticos/);
+});
+
+test('planes: quien ya es Pro puede renovar en la última semana, y antes no se le ofrece pagar otra vez', async () => {
+  const pro = { plan: 'pro', subscriptionStatus: 'active', subscriptionSource: 'wompi' };
+  const botonDe = async (cuenta: Record<string, unknown>, config: ConfigDePlanes = { paymentReady: true }) =>
+    /<(a|p) class="boton[\s\S]*?<\/\1>/.exec(tarjetaPro((await abrirPlanes(config, cuenta)).el('plans').innerHTML))?.[0] ?? '';
+
+  const renovar = await botonDe({ ...pro, puedeRenovar: true });
+  assert.equal(textoDe(renovar), 'Renovar por 30 días más');
+  assert.match(renovar, /data-start-checkout/);
+
+  const recienPagado = await botonDe({ ...pro, puedeRenovar: false });
+  assert.equal(textoDe(recienPagado), 'Es tu plan');
+  assert.doesNotMatch(recienPagado, /<a|data-/, 'no hay nada que pulsar');
+  assert.equal(textoDe(await botonDe({ ...pro, puedeRenovar: true }, {})), 'Es tu plan', 'sin cobro abierto no hay cómo renovar');
 });
 
 // ─────────────────────────────  tu cuenta  ─────────────────────────────
@@ -195,12 +234,13 @@ async function funcionDe(archivo: string, nombre: string, alrededor: Record<stri
   return vm.runInNewContext(`(${nodo.getText(arbol)})`, { ...globalThis, ...alrededor });
 }
 
-test('tu cuenta: la cortesía no enseña una fecha que nadie hace cumplir', async () => {
-  const plan = await funcionDe('cuenta.js', 'comoSeLlamaElPlan', { formatDate: () => '26 de enero' });
+test('tu cuenta: la cortesía dice que es gratis por ahora, y su fecha cuando ya se cobra', async () => {
+  const plan = await funcionDe('cuenta.js', 'comoSeLlamaElPlan', { formatDate: () => '26 de enero', PAGADO: ['wompi', 'wompi_sandbox'] });
   const cortesia = { plan: 'pro', subscriptionSource: 'demo', subscriptionValidUntil: '2027-01-26T15:00:00Z' };
-  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro, gratis por ahora', vigencia: '' });
+  assert.deepEqual({ ...plan({ ...cortesia, subscriptionValidUntil: null }) }, { titulo: 'Radar Pro, gratis por ahora', vigencia: '' });
+  assert.deepEqual({ ...plan(cortesia) }, { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero.' });
   assert.deepEqual({ ...plan({ ...cortesia, subscriptionSource: 'wompi_sandbox' }) },
-    { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero · renovación manual' });
+    { titulo: 'Radar Pro', vigencia: 'Activo hasta el 26 de enero. No se renueva solo.' });
   assert.deepEqual({ ...plan({ plan: 'free', subscriptionValidUntil: null }) }, { titulo: 'Explorador', vigencia: '' });
 });
 
@@ -216,15 +256,16 @@ test('remates: sin ninguno se dice que no hay, y no se culpa a los filtros', asy
   assert.equal(aviso({ seccion: 'remates', alReves: [], conFiltros: true, remates: 0 }).titulo, sinRemates.titulo);
 });
 
-test('una lista vacía por los filtros sigue diciendo que son los filtros', async () => {
+test('una lista vacía por los filtros dice que son los filtros, y sin filtros no los culpa', async () => {
   const aviso = await funcionDe('app.js', 'avisoDeListaVacia');
-  for (const caso of [
-    { seccion: 'remates', alReves: [], conFiltros: true, remates: 12 },
-    { seccion: 'remates', alReves: [], conFiltros: true, remates: undefined },
-    { seccion: 'portal', alReves: [], conFiltros: false, remates: 0 },
-  ]) {
-    assert.deepEqual([aviso(caso).titulo, aviso(caso).detalle], ['Sin resultados', 'Ajusta los filtros para ver más.']);
+  for (const remates of [12, undefined]) {
+    const { titulo, detalle } = aviso({ seccion: 'remates', alReves: [], conFiltros: true, remates });
+    assert.equal(titulo, 'Ningún inmueble cumple todo eso');
+    assert.match(detalle, /Quita alguno de estos filtros/);
   }
+  const sinFiltros = aviso({ seccion: 'portal', alReves: [], conFiltros: false, remates: 0 });
+  assert.equal(sinFiltros.titulo, 'Sin resultados');
+  assert.doesNotMatch(sinFiltros.detalle, /filtro/);
   assert.equal(aviso({ seccion: 'remates', alReves: ['postura'], conFiltros: true, remates: 0 }).titulo, 'El filtro está al revés');
 });
 
@@ -256,7 +297,6 @@ test('los textos aprobados están donde se leen', async () => {
   const deApp = cadenasDe('app.js', await leerPublico('app.js')).map((c) => c.texto).join('\n');
   for (const frase of [
     'Avisos publicados por inmobiliarias y propietarios.',
-    'El aviso original trae el contacto de quien vende',
     'Tus guardados y una alerta semanal por correo',
   ]) assert.ok(deApp.includes(frase), `falta «${frase}»`);
   for (const archivo of ['app.js', 'tour.js']) {

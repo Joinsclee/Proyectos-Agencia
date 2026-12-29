@@ -102,11 +102,11 @@ const CON_FICHAS = ['medellin', 'envigado', 'cali', 'yumbo'];
 const EN_LA_DIRECCION: Record<string, string> = { bedroomsMin: 'beds', desbloqueadas: 'mias' };
 
 const FUNCIONES = [
-  'valoresDelPanel', 'buildFilters', 'htmlDeFiltros', 'fLista', 'fRange', 'fStratum', 'pedirLista', 'olvidarLista', 'ponerOpciones',
+  'valoresDelPanel', 'vaciarFiltros', 'buildFilters', 'htmlDeFiltros', 'fLista', 'fRange', 'fStratum', 'pedirLista', 'olvidarLista', 'ponerOpciones',
   'traerListas', 'quitarBarrio', 'mostrarMisFichas', 'readFilters', 'tiposDePreferencia', 'ponerCiudadesDelRadar',
   'ponerFiltros', 'loOfrece', 'restaurarValorDeFiltro', 'filtrosDeLosControles', 'busquedaComoQuery', 'sincronizarUrl',
   'restaurarDesdeUrl', 'ponerRadar', 'vecinasDisponibles', 'renderVecinas', 'normalizeRadarPreferences',
-  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'ponerLoGuardado', 'pintarCorazones',
+  'ponerRadarDeLaCuenta', 'ponerLoDeLaCuenta', 'ponerLoGuardado', 'pintarCorazones', 'marcarPestana',
 ];
 const ASINCRONAS = [
   'aplicarRadar', 'activarPestana', 'load', 'loadGuardados', 'pedirJSON', 'initAuth', 'pedirALaCuenta', 'pedirGuardados',
@@ -116,10 +116,11 @@ const VARIABLES = [
   'PAGE_SIZE', 'PAGE_SIZE_BUSCADOR', 'state', 'facetas', 'LISTA_VALE_MS', 'listasPedidas', 'planDelServidor', 'planActual',
   'radarPrefsYaAplicadas', 'entradaEnPortales', 'empujarProximaUrl', 'REINTENTOS_DE_LA_CUENTA', 'favKey',
   'corazones', 'deCamino', 'confirmados', 'marcar', 'comoLista', 'listasDeGuardados', 'listaPuesta',
+  'fPrecioRapido', 'filtrosPuestos', 'ultimoAviso',
 ];
 /** Lo que solo pinta. */
 const SIN_EFECTO = [
-  'updateFilterCount', 'setFiltersOpen', 'renderLeyenda', 'renderRadarSetup', 'refrescarMiRadar', 'aplicarVistaDePestana', 'showToast',
+  'updateFilterCount', 'repartirFiltros', 'setFiltersOpen', 'limpiarAlrededor', 'pintarFichas', 'alPrincipio', 'renderLeyenda', 'renderRadarSetup', 'refrescarMiRadar', 'aplicarVistaDePestana', 'showToast',
   'suave', 'renderLoadingSkeletons', 'clearLoadingSkeletons', 'renderCards', 'renderAvisoBloqueo', 'pintarVacio',
   'renderPager', 'emptyState', 'botonReintentar', 'updateFavCount', 'loadHome', 'renderAuthBar', 'paintFavs',
   'sumarLoDeAntes', 'ponerGuestSimulations', 'darLaBienvenidaSiHaceFalta', 'esSimulacion', 'esLaDeMiRadar', 'pintarBotonDeGuardar',
@@ -130,13 +131,23 @@ export async function abrirPanel(red: Red = {}) {
   const [app, urlEstado, pagina] = await Promise.all(['app.js', 'url-estado.js', 'index.html'].map(leerPublico));
   const trozo = (patron: string) => new RegExp(patron, 'm').exec(app)?.[0] ?? assert.fail(`app.js ya no trae ${patron}`);
 
+  /** Lo que hay en cada caja de los filtros. En qué caja cae cada uno depende del ancho, y aquí da igual. */
   let panel: Control[] = [];
+  const cajaDeFiltros = () => {
+    let suyos: Control[] = [];
+    return {
+      set innerHTML(html: string) {
+        panel = panel.filter((el) => !suyos.includes(el));
+        suyos = [...html.matchAll(new RegExp(`${DESPLEGABLE}|<input [^>]*id="([\\w-]+)"`, 'g'))]
+          .filter(([, id, , , deEscribir]) => (id ?? deEscribir).startsWith('f-'))
+          .map(([, id, atributos, opciones, deEscribir]) => (deEscribir ? campo(deEscribir) : desplegable(id, opciones, atributos)));
+        panel = [...panel, ...suyos];
+        if (html.includes('id="mis-fichas"')) misFichas = { hidden: /id="mis-fichas"[^>]* hidden/.test(html) };
+        else if (!panel.some((el) => el.id === 'f-desbloqueadas')) misFichas = null;
+      },
+    };
+  };
   const filtros = {
-    set innerHTML(html: string) {
-      panel = [...html.matchAll(new RegExp(`${DESPLEGABLE}|<input [^>]*id="([\\w-]+)"`, 'g'))]
-        .map(([, id, atributos, opciones, deEscribir]) => (deEscribir ? campo(deEscribir) : desplegable(id, opciones, atributos)));
-      misFichas = html.includes('id="mis-fichas"') ? { hidden: /id="mis-fichas"[^>]* hidden/.test(html) } : null;
-    },
     querySelectorAll: (selector: string) => (selector === '[data-lista]' ? conLista(panel) : panel),
   };
   /** La caja de «Mis fichas»: está siempre en el panel, y se enseña o no. */
@@ -156,7 +167,9 @@ export async function abrirPanel(red: Red = {}) {
     .map(([, id, atributos, opciones]) => desplegable(id, opciones, atributos));
   const otros: Record<string, object> = {
     filters: filtros,
-    clear: { addEventListener: (_: string, alPulsar: () => void) => { limpiar = alPulsar; } },
+    'filtros-barra': cajaDeFiltros(),
+    'filtros-orden': cajaDeFiltros(),
+    'filtros-campos': cajaDeFiltros(),
     ...Object.fromEntries(caja.map((el) => [el.id, el])),
     'buscador-form': { addEventListener() {}, querySelectorAll: () => conLista(caja) },
     'setup-city': desplegable('setup-city', ''),
@@ -210,7 +223,10 @@ export async function abrirPanel(red: Red = {}) {
       : panel.find((el) => el.id === id) ?? otros[id] ?? (id.startsWith('f-') ? null : elResto)),
     document: {
       createElement: () => ({ value: '', textContent: '' }),
-      querySelector: () => null,
+      querySelector: () => elResto,
+      addEventListener: (_: string, alPulsar: (e: object) => void) => {
+        limpiar = () => alPulsar({ target: { closest: () => ({}) } });
+      },
       querySelectorAll: (selector: string) => (selector.startsWith('#filters') ? panel : []),
     },
     window: {
@@ -222,10 +238,10 @@ export async function abrirPanel(red: Red = {}) {
     setTimeout: (reintentar: () => void) => { reintentarLaCuenta = reintentar; },
     radarPreferences: red.radar ?? {}, radarSetupState: { draft: { city: red.radar?.city ?? 'bogota' } },
     auth: { token: red.guardados || red.cuenta ? 'con-sesion' : null },
-    RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {} },
+    RadarSesion: { persona: () => 'quien-sea', recordarCuenta() {}, pasarPorLasCasillas: () => false },
     savedSimulations: new Map(), radarAlert: null, otrasAlertas: 0, guestSimulations: () => [],
     STATS: { perCity: CON_FICHAS.map((city) => ({ city })) },
-    favSet: new Set(), TABLA_CRECE: [], mobileQuery: { matches: false },
+    favSet: new Set(), TABLA_CRECE: [],
     historial: {
       escribir: (busqueda: string, pasoNuevo: boolean) => { direcciones.push({ busqueda, pasoNuevo }); },
       alVolver: () => true,
@@ -247,6 +263,7 @@ export async function abrirPanel(red: Red = {}) {
   });
   vm.runInContext(urlEstado, contexto);
   vm.runInContext([
+    trozo('^const ORDEN = \\{[\\s\\S]*?^\\};'),
     trozo('^const ORDERS = \\{[\\s\\S]*?^\\};'),
     trozo('^const LISTAS = \\{[\\s\\S]*?^\\};'),
     trozo('^const LECTURA_DE_FILTRO = .*$'),
@@ -254,7 +271,8 @@ export async function abrirPanel(red: Red = {}) {
     ...VARIABLES.map((nombre) => trozo(`^(?:let|const) ${nombre} = .*;$`)),
     ...FUNCIONES.map((nombre) => trozo(`^function ${nombre}\\([\\s\\S]*?^\\}`)),
     ...ASINCRONAS.map((nombre) => trozo(`^async function ${nombre}\\([\\s\\S]*?^\\}`)),
-    trozo("^\\$\\('clear'\\)\\.addEventListener\\([\\s\\S]*?^\\}\\);"),
+    trozo('^const campo = \\([\\s\\S]*?^ {2}`.*\\);$'),
+    trozo("^document\\.addEventListener\\('click', \\(e\\) => \\{\\n  if \\(!e\\.target\\.closest\\?\\.\\('\\[data-quitar-filtros\\]'\\)[\\s\\S]*?^\\}\\);"),
     trozo("^window\\.addEventListener\\('popstate'[\\s\\S]*?^\\}\\);"),
     'this.buscado = () => busquedaComoQuery(state.tab, state.page, filtrosDeLosControles());',
     `this.montarBuscador = () => ${trozo('^\\(function buscadorPrincipal\\(\\) \\{[\\s\\S]*?^\\}\\)\\(\\);')}`,

@@ -86,6 +86,11 @@
     other: 'Otros', others: 'Otros',
   });
 
+  const PLURALES = tabla({
+    apartment: 'apartamentos', house: 'casas', commercial: 'locales', lot: 'lotes', farm: 'fincas', office: 'oficinas',
+    warehouse: 'bodegas', parking: 'parqueaderos', building: 'edificios', vehicle: 'vehículos', rights: 'derechos',
+  });
+
   const FUENTES = tabla({
     davivienda: 'Davivienda', bancolombia: 'Bancolombia', bbva: 'BBVA', aval: 'Aval',
     fincaraiz: 'FincaRaíz', rematandobienes: 'Rama Judicial',
@@ -105,8 +110,8 @@
   const conMayusculas = (valor) => valor.split(' ')
     .map((palabra, i) => (i > 0 && ARTICULOS.has(palabra) ? palabra : palabra.replace(/\p{L}/u, (l) => l.toUpperCase())))
     .join(' ');
-  /** Lo que ya trae alguna mayúscula lo escribió alguien: «PH Torres II» no se toca. */
-  const respetando = (valor) => (valor === valor.toLowerCase() ? conMayusculas(valor) : valor);
+  /** Lo que trae una mayúscula más allá de la primera letra lo escribió alguien: «PH Torres II» no se toca, «Los andes» sí. */
+  const respetando = (valor) => (valor.slice(1) === valor.slice(1).toLowerCase() ? conMayusculas(valor) : valor);
 
   const ESCRITOS = new Map([...MUNICIPIOS, ...DE_USO, ...DEPARTAMENTOS].map((nombre) => [plana(nombre), nombre]));
 
@@ -161,6 +166,13 @@
     return nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`;
   }
 
+  /** Dentro de una frase: «apartamentos y casas». Los nombra todos, porque es lo que alguien pidió que le avisen. */
+  function enPlural(valor) {
+    const nombres = (Array.isArray(valor) ? valor : [valor]).filter(Boolean).map((uno) => PLURALES.get(uno) ?? 'inmuebles');
+    if (!nombres.length) return 'cualquier inmueble';
+    return nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`;
+  }
+
   function fuente(valor) {
     const nombre = texto(valor);
     return FUENTES.get(nombre.toLowerCase()) ?? respetando(nombre);
@@ -172,9 +184,10 @@
     return nombre ? `${tipo(queEs)} en ${nombre}` : tipo(queEs);
   }
 
-  /** Contra qué se comparó. El motor lo escribe con la clave de la base: «bogota (toda la ciudad)». */
+  /** Contra qué se comparó. El motor lo escribe con la clave de la base y punto decimal: «bogota (toda la ciudad)», «barrio villa carolina», «1.5 km a la redonda». */
   function ambito(mercado) {
-    return mercado?.scope === 'ciudad' ? `${ciudad(mercado.city)} (toda la ciudad)` : texto(mercado?.scope_label);
+    return mercado?.scope === 'ciudad' ? `${ciudad(mercado.city)} (toda la ciudad)` : texto(mercado?.scope_label)
+      .replace(/(\d)\.(\d)/g, '$1,$2').replace(/^barrio (.+)$/, (_, cual) => `sector ${lugar(cual)}`);
   }
 
   /**
@@ -201,5 +214,5 @@
     return `${Math.abs(Math.round(porcentaje))}% por ${porcentaje < 0 ? 'debajo' : 'encima'}`;
   }
 
-  global.RadarNombres = { ciudad, lugar, clave, tipo, tipos, fuente, inmueble, ambito, opciones, diferencia };
+  global.RadarNombres = { ciudad, lugar, clave, tipo, tipos, enPlural, fuente, inmueble, ambito, opciones, diferencia };
 })(globalThis);

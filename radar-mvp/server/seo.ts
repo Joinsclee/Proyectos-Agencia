@@ -15,6 +15,7 @@
  */
 import { supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
+import { hoyEnBogota } from './metricas.js';
 import { nombreDeCiudad } from './nombres.js';
 
 const log = createLogger('seo');
@@ -93,7 +94,7 @@ function consultaDe(cat: CategoriaSeo, proyeccion: string, opciones?: { count: '
   if (cat.tab === 'remates') {
     return supabase.from('remates').select(proyeccion, opciones)
       .eq('is_active', true).eq('property_type', cat.type)
-      .gte('auction_date', new Date().toISOString().slice(0, 10));
+      .gte('auction_date', hoyEnBogota());
   }
   const q = supabase.from('inmuebles').select(proyeccion, opciones)
     .eq('is_active', true).eq('source', 'fincaraiz').eq('type', cat.type);
@@ -216,13 +217,13 @@ export async function bloqueSeoHtml(): Promise<string> {
     if (!lista.length) return '';
     const enlaces = lista.map((c) =>
       `<a href="${esc(urlDeCategoria(cat, c.slug))}">${esc(`${cat.patron} en ${c.nombre}`)}</a>`).join('');
-    return `<div class="seo-col"><h4>${esc(cat.titulo)}</h4>${enlaces}`
+    return `<div class="seo-col"><h3>${esc(cat.titulo)}</h3>${enlaces}`
       + `<a class="seo-mas" href="${esc(urlDeCategoria(cat))}">Más ${esc(cat.patron.toLowerCase())}</a></div>`;
   }).filter(Boolean);
 
   if (!columnas.length) return '';
-  return `<nav class="seo-enlaces" aria-label="Búsquedas frecuentes">`
-    + `<h3>Búsquedas frecuentes</h3><div class="seo-cols">${columnas.join('')}</div></nav>`;
+  return `<nav class="seo-enlaces" aria-labelledby="seo-titulo">`
+    + `<h2 id="seo-titulo">Inmuebles por ciudad</h2><div class="seo-cols">${columnas.join('')}</div></nav>`;
 }
 
 /* ─────────────────────────── Título y descripción ─────────────────────────── */
@@ -237,6 +238,8 @@ export interface MetaPagina {
   description: string;
   /** Ruta canónica, sin dominio: quien sirve la página le antepone el suyo. */
   canonical: string;
+  /** La dirección que se comparte, cuando no es la canónica: la de una ficha. */
+  enlace?: string;
 }
 
 /**

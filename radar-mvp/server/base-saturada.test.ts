@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import vm from 'node:vm';
-import { abrirPagina } from './demo/pagina-de-prueba.js';
+import { abrirPagina, GUIONES_DE_LA_FICHA, leerLaFicha } from './demo/pagina-de-prueba.js';
 
 process.env.VERCEL = '1';
 process.env.SUPABASE_URL = 'https://base-de-mentira.supabase.co';
@@ -160,26 +160,57 @@ async function sinColgarse<T>(tarea: Promise<T>): Promise<T> {
   try { return await Promise.race([tarea, plazo]); } finally { clearTimeout(reloj); }
 }
 
+/** La ficha ya pintada, con `ficha-viva.js` esperando lo que contesta el servidor. */
+async function fichaPintada() {
+  const web = await abrirPagina({ html: 'index.html', guiones: GUIONES_DE_LA_FICHA });
+  const { RadarFicha, RadarFichaViva } = web.contexto;
+  const { contexto, plazos } = pagina(`${trozo('const PLAZO_DE_COMPARAR_MS', 'const tarjetaSugerida')} globalThis.pedirDeLaFicha = pedirDeLaFicha;`, {});
+  const modulos = { habitaciones: true, banos: true, parqueaderos: true, construccion: true, arriendo: true };
+  const caja = web.el('modal-content');
+  caja.innerHTML = RadarFicha.inmueble(FICHA, {
+    kind: 'portal', titulo: 'Apartamento en Cali', modulos, fotos: [], conCuenta: false, limite: 20, limiteReportes: 20, tarifas: TARIFAS,
+  });
+  const pedir = (ruta: string) => () => contexto.pedirDeLaFicha(ruta, { kind: 'portal', id: FICHA.id });
+  return { caja, plazos, pedir, RadarFichaViva, contextoDeLaFicha: () => ({ modulos }) };
+}
+const TARIFAS = { notaria: 0.0027, impuesto: 0.01, derechos: 0.005 };
+
 test('si los comparables no llegan, la ficha ofrece reintentar', async () => {
-  const { contexto, plazos, $ } = pagina(
-    `let gFichaSeq = 0; ${trozo('async function fillMarketLazy(', 'function rentalConfidenceLabel(')}`, {},
-  );
-  await sinColgarse(contexto.fillMarketLazy('portal', FICHA.id, null));
+  const { caja, plazos, pedir, RadarFichaViva, contextoDeLaFicha } = await fichaPintada();
+  await sinColgarse(RadarFichaViva.llenarMercado(caja, { p: FICHA, contexto: contextoDeLaFicha, pedir: pedir('/api/market') }));
 
   assert.deepEqual(plazos, [PACIENCIA_MS]);
-  assert.match($('mkt-lazy').innerHTML, /No se pudo calcular el mercado[\s\S]*Reintentar/);
+  assert.match(caja.querySelector('[data-fic="frases"]')!.innerHTML, /No se pudo volver a comparar[\s\S]*data-reintentar-mercado>Reintentar/);
+  assert.equal(caja.querySelector('[data-fic="regla"]')!.hidden, true, 'sin cuenta no se enseña una regla vacía');
+});
+
+test('el análisis de una ficha de portal se pide como el servidor lo entiende', async () => {
+  const pedidos: Array<{ kind: string; id: string }> = [];
+  const caja = { isConnected: true, innerHTML: '', append() {} };
+  const boton = { closest: () => caja, disabled: false, textContent: '' };
+  for (const kind of ['portal', 'banco', 'remate']) {
+    const { contexto } = pagina(trozo('async function analizarConIA(', '/** Los que se usaron para comparar.'), {
+      fichaEnPantalla: { kind, id: '7', p: { price: 1, minimum_bid: 1 } },
+      fetch: async (_: string, { body }: { body: string }) => { pedidos.push(JSON.parse(body)); return Response.json({ ok: true }); },
+      RadarFicha: { dictamen: () => '' }, RadarFichaViva: { otras() {} }, tarjetaSugerida: null, $: () => null,
+    });
+    await contexto.analizarConIA(boton);
+  }
+  assert.deepEqual(pedidos.map(({ kind }) => kind), ['banco', 'banco', 'remate'], '«portal» lo rechaza con un 400');
 });
 
 test('si el arriendo no llega, la calculadora sigue sin él', async () => {
-  const recibido: Array<Record<string, unknown>> = [];
-  const { contexto, plazos } = pagina(
-    `let gRentalSeq = 0; ${trozo('async function fillRentalMarket(', 'window.__retryMarket')}`,
-    { applyRentalMarket: (mercado: Record<string, unknown>) => { recibido.push({ ...mercado }); } },
-  );
-  await sinColgarse(contexto.fillRentalMarket('portal', FICHA.id));
+  const { caja, plazos, pedir, RadarFichaViva } = await fichaPintada();
+  const estado = caja.querySelector('[data-rental-market]')!;
+  const calc = caja.querySelector('.calc')!;
+  // El DOM de prueba no anida: la calculadora es toda la caja.
+  estado.closest = () => calc;
+  calc.querySelector = (selector) => caja.querySelector(selector);
+  await sinColgarse(RadarFichaViva.llenarArriendo(caja, { pedir: pedir('/api/rental-market'), tarifas: TARIFAS }));
 
   assert.deepEqual(plazos, [PACIENCIA_MS]);
-  assert.deepEqual(recibido, [{ available: false, reason: 'source_unavailable', n: 0 }]);
+  assert.equal(estado.hidden, true, 'no se queda en «Buscando…»');
+  assert.match(caja.querySelector('.rent-nota')!.innerHTML, /Escribe cuánto crees que podrías cobrar/);
 });
 
 const capa = { ficha: { kind: 'portal', id: FICHA.id } };
@@ -206,12 +237,19 @@ for (const [desde, abrir] of Object.entries({
 }
 
 test('un análisis con IA que no llega se dice, en vez de quedarse en «Analizando…»', async () => {
-  const caja = { innerHTML: '' };
-  const { contexto, plazos } = pagina(trozo('window.__analyzeAI', 'function gastosSection('), {});
-  await sinColgarse(contexto.__analyzeAI({ closest: () => caja }, 'banco', FICHA.id));
+  const { RadarFicha } = await leerLaFicha();
+  const puestos: unknown[] = [];
+  const caja = { innerHTML: '', isConnected: true, append: (uno: unknown) => { puestos.push(uno); } };
+  const boton = { closest: () => caja, disabled: false, textContent: 'Analizar' };
+  const { contexto, plazos } = pagina(trozo('async function analizarConIA(', '/** Los que se usaron para comparar'), {
+    RadarFicha, RadarFichaViva: { otras() {} }, tarjetaSugerida() {},
+    fichaEnPantalla: { kind: 'banco', id: FICHA.id, p: FICHA },
+  });
+  await sinColgarse(contexto.analizarConIA(boton));
 
   assert.deepEqual(plazos, [90_000], 'la IA tarda más que la base');
-  assert.match(caja.innerHTML, /No se pudo conectar con el análisis/);
+  assert.match(caja.innerHTML, /No se pudo generar el análisis/);
+  assert.deepEqual([puestos, boton.textContent, boton.disabled], [[boton], 'Reintentar', false]);
 });
 
 for (const [cual, servidorDice] of Object.entries({
@@ -225,8 +263,8 @@ for (const [cual, servidorDice] of Object.entries({
       trozo('async function loadGuardados(', 'function renderPager('),
     ].join('\n'), {
       servidorDice, state: { loadSeq: 0 }, corazones, confirmados: [], auth: { token: 'la-sesion-de-ana' },
-      setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {}, renderCards() {},
-      emptyState: (_icono: string, titulo: string) => titulo, botonReintentar: () => 'Reintentar',
+      setResultText() {}, renderLoadingSkeletons() {}, clearLoadingSkeletons() {}, updateFavCount() {},
+      limpiarAlrededor() {}, pintarFichas() {}, ultimoAviso: null, emptyState: (titulo: string) => titulo, botonReintentar: () => 'Reintentar',
     });
     await sinColgarse(contexto.loadGuardados());
 
@@ -238,7 +276,7 @@ for (const [cual, servidorDice] of Object.entries({
 
 test('el comparador dice que no pudo cargar los guardados, no que falten', async () => {
   const { el } = await abrirPagina({
-    html: 'comparador.html', guiones: ['nombres.js', 'comparador.js'], token: 'la-sesion-de-ana',
+    html: 'comparador.html', guiones: ['nombres.js', 'regla.js', 'tarjetas.js', 'marco.js', 'comparador.js'], token: 'la-sesion-de-ana',
     responder: () => ({ status: 500, cuerpo: { error: 'Error interno del servidor' } }),
   });
 

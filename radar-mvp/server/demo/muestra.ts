@@ -23,7 +23,8 @@ const DIA_MS = 86_400_000;
 const HORA_MS = 3_600_000;
 const FOTOS = 'https://fotos.radar.example';
 const FUENTE = 'https://avisos.radar.example';
-const HOJAS = 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf';
+/** Donde «están» las hojas de los bancos de la demo. Las dibuja `hojas-de-muestra.ts`. */
+export const HOJAS = 'https://base.radar.example/storage/v1/object/public/inmuebles-pdf';
 
 interface Ciudad { nombre: string; departamento: string; lat: number; lng: number; ppm2: number; barrios: string[] }
 
@@ -49,6 +50,7 @@ const CIUDADES_RARAS = ['santiago de cali', 'bogota d.c.', 'villa nueva', 'curru
   'vereda vanguardia', 'palermo vereda oriente', 'pitalito (huila)\u200b', 'jamundi -'];
 
 const AVISOS_POR_CIUDAD = 40;
+const AVISOS_DEL_BARRIO_GRANDE = 44;
 
 /** Índice de precio de las diez primeras de cada ciudad: de −58% a −22%. */
 const INDICES_DE_PAGO = [0.42, 0.46, 0.5, 0.54, 0.58, 0.62, 0.66, 0.7, 0.73, 0.78];
@@ -160,12 +162,21 @@ function avisosDePortal(ahora: Date): Fila[] {
     }, ahora);
     return { ...base, ...cambios(base) };
   };
+  // Un barrio con muchos avisos: la portada solo abre con una oportunidad de veinte parecidos o más.
+  // De cuatro en cuatro para que compartan estrato y parqueadero con la primera de Medellín.
+  const [conMuchos] = CIUDADES;
+  const deUnBarrio = Array.from({ length: AVISOS_DEL_BARRIO_GRANDE }, (_, i) => inmueble({
+    n: 6_101 + i * 4, ciudad: conMuchos.nombre, tipo: 'apartment', ppm2Base: conMuchos.ppm2,
+    indice: INDICES_RESTO[(i * 7) % INDICES_RESTO.length] + (i % 5) * 0.02, fuente: 'fincaraiz',
+    ...enCiudad(conMuchos, i), barrio: conMuchos.barrios[0],
+  }, ahora));
   const sinVeredicto = {
     is_opportunity: false, is_high: false, discount_pct: null, crece_index: null, crece_tier: null, cascada_nivel: null,
   };
   return [
     ...deCiudad,
     ...raras,
+    ...deUnBarrio,
     suelto(6_001, (b) => ({ image_url: null, features: { ...b.features, images: [] } })),
     suelto(6_002, () => ({ area_m2: null, price_per_m2: null, ...sinVeredicto })),
     suelto(6_003, () => ({ price: 2_985_000_000, area_m2: 412, price_per_m2: 7_245_146, ...sinVeredicto })),
@@ -179,9 +190,11 @@ function inmueblesDeBanco(ahora: Date): Fila[] {
     const c = CIUDADES[i % CIUDADES.length];
     const fuente = bancos[i % bancos.length];
     const indice = i % 3 === 2 ? INDICES_RESTO[i % INDICES_RESTO.length] : 0.42 + (i % 12) * 0.03;
-    const base = inmueble({
+    const entero = inmueble({
       n: 7_001 + i, ciudad: c.nombre, tipo: TIPOS[i % TIPOS.length], ppm2Base: c.ppm2, indice, fuente, ...enCiudad(c, i),
     }, ahora);
+    // Ningún banco publica el punto en el mapa: solo la dirección y, a veces, el sector.
+    const base = { ...entero, features: { ...entero.features, lat: null, lng: null } };
     const mercado = { confidence: 'high', n_comparables: 14 + (i % 9) };
     if (fuente !== 'bbva' && fuente !== 'aval') return { ...base, features: { ...base.features, market: mercado } };
     // BBVA y Aval publican una hoja por inmueble: es a la vez la portada y la
@@ -193,6 +206,21 @@ function inmueblesDeBanco(ahora: Date): Fila[] {
   });
 }
 
+/** Lo del proceso. Uno trae el secuestre en un párrafo, como pasa en los avisos de verdad. */
+function expediente(i: number): Fila {
+  const largo = 'Quien custodia el bien muestra el inmueble con cita previa y entrega copia del acta de secuestro. '.repeat(4).trim();
+  return {
+    court: `Juzgado ${i + 1} de ejemplo`,
+    case_number: `EJEMPLO-${2026000 + i}`,
+    plaintiff: i % 2 ? 'Persona de ejemplo' : 'Entidad de ejemplo',
+    defendant: 'Persona de ejemplo',
+    trustee: i === 3 ? largo : 'Persona de ejemplo',
+    matricula_inmobiliaria: i % 3 ? `EJ-${100200 + i}` : 'No se menciona en el texto',
+    deposit_pct: 40,
+    description: 'Bien de ejemplo. Este aviso es inventado y sirve para probar Radar.',
+  };
+}
+
 function remates(ahora: Date): Fila[] {
   const tipos = ['house', 'apartment', 'lot', 'commercial', 'apartment', 'farm', 'house', 'vehicle', 'rights', 'apartment', 'house', 'office'];
   return tipos.map((tipo, i) => {
@@ -201,6 +229,7 @@ function remates(ahora: Date): Fila[] {
     // Once cifras: el avalúo más largo que una tarjeta tiene que aguantar.
     const avaluo = i === 5 ? 12_480_000_000 : 96_000_000 + i * 47_000_000;
     const porcentaje = [70, 70, 100, 70, 40, 70][i % 6];
+    const conExpediente = i !== 8; // Hay avisos que no traen ni el juzgado.
     const dia = new Date(ahora.getTime() + (3 + i * 5) * DIA_MS).toISOString().slice(0, 10);
     return {
       id: `00000000-0000-4000-a000-${String(i + 1).padStart(12, '0')}`,
@@ -222,15 +251,14 @@ function remates(ahora: Date): Fila[] {
       source_id: `remate-de-ejemplo-${i + 1}`,
       source_url: `${FUENTE}/remates/${i + 1}`,
       image_url: null,
+      ...(conExpediente ? expediente(i) : {}),
       is_active: true,
       first_seen_at: new Date(ahora.getTime() - (i % 9) * DIA_MS).toISOString(),
       last_seen_at: new Date(ahora.getTime() - 6 * HORA_MS).toISOString(),
       features: {
         bank_name: deBanco ? ['Banco de ejemplo', 'Financiera de ejemplo'][(i / 2) % 2] : null,
         is_bank_plaintiff: deBanco,
-        juzgado: `Juzgado ${i + 1} de ejemplo`,
-        radicado: `EJEMPLO-${2026000 + i}`,
-        description: 'Aviso de remate inventado. Sirve para probar Radar.',
+        copia_publicacion: conExpediente && i % 4 !== 3 ? `Aviso de remate de ejemplo número ${i + 1}. Se remata el 100% del bien. ${'Texto inventado para probar Radar. '.repeat(12)}` : null,
         images: [],
       },
     };

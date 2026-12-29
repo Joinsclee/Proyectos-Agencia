@@ -3,7 +3,13 @@
 **Objetivo:** desplegar, verificar, contener incidentes y recuperar el Radar sin
 depender de memoria o improvisación.
 
-**Producción:** `https://joinsclee-radar.juno8i.easypanel.host`
+**Producción:** el dominio de la web. Los comandos de este documento lo leen de `RADAR_URL`:
+
+```bash
+export RADAR_URL='https://<dominio de la web>'
+```
+
+Para montar el Radar desde cero, ver [`INSTALACION.md`](./INSTALACION.md).
 
 ## 1. Servicios y responsabilidades
 
@@ -13,7 +19,7 @@ depender de memoria o improvisación.
 | `radar-cron` | Scrapers, motor CRECE y alertas programadas | EasyPanel |
 | Supabase | PostgreSQL, Auth y Storage | Supabase |
 | Resend | Correo transaccional | Resend |
-| Wompi Sandbox | Checkout y eventos de pago de prueba | Wompi |
+| Wompi | Cobro de Radar Pro y avisos de pago, de prueba o reales según las llaves | Wompi |
 | GitHub Actions | Calidad en PR y smoke diario de producción | GitHub |
 
 El trabajo `alertas` de `radar_cron_jobs` debe permanecer deshabilitado hasta que
@@ -43,12 +49,12 @@ Condiciones de salida:
 ## 3. Despliegue en EasyPanel
 
 1. Fusionar el PR en `main`.
-2. Abrir `joinsclee / radar`.
+2. Abrir el servicio `radar`.
 3. Pulsar **Implementar** y comprobar que el historial muestra el commit de
    merge con indicador verde.
 4. Esperar a que `/ready` responda `200`.
 5. Desplegar `radar-cron` únicamente cuando el cambio afecte `cron/`,
-   `scrapers/`, `engine/`, `lib/`, `server/notifications.ts`,
+   `scrapers/`, `engine/`, `lib/`, `server/notifications.ts`, `server/correo*.ts`, `server/aviso-remates.ts`,
    `Dockerfile.cron` o dependencias compartidas.
 6. Nunca activar un trabajo deshabilitado como parte incidental de un
    despliegue.
@@ -109,7 +115,9 @@ de `RADAR_ASISTENTE_SECRETO`. Para ponerlo en marcha, en este orden:
 
 1. Desplegar `radar`. La web empieza a mandar la cabecera; el flujo de antes la ignora.
 2. Con `N8N_API_URL`, `N8N_API_KEY` y `RADAR_ASISTENTE_SECRETO` (el mismo valor que en
-   EasyPanel) en el entorno, crear la credencial y actualizar el flujo:
+   EasyPanel) en el entorno, y además `RADAR_PUBLIC_URL`, `N8N_CREDENCIAL_OPENAI_ID` y los
+   dos `RADAR_TUTOR_*_WEBHOOK` (sin ellos el flujo se sube **sin tutores**), crear la
+   credencial y actualizar el flujo:
 
    ```bash
    npx tsx scripts/n8n-asistente.ts --actualizar
@@ -141,6 +149,7 @@ psql "$RADAR_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/ARCHIVO.sql
 | 3 | `20261227000003_busqueda_por_ciudad` | Con la web anterior, «Precio mayor» iría más lento |
 | 4 | `20261227000002_limpieza_por_fuente` | El `radar-cron` nuevo la necesita; el anterior sigue igual sin ella |
 | 5 | Desplegar `radar-cron` | |
+| 6 | `RADAR_AVISO_REMATES=1` en `radar`, con `alertas` ya habilitado | La web empieza a ofrecer el aviso de remates, que manda el `radar-cron` del paso 5 |
 
 El paso 3, lejos del motor (de 9:50 a 10:35 UTC) y de las cargas: durante unos minutos nadie
 puede escribir fichas y la web irá más lenta, aunque sigue funcionando.
@@ -154,6 +163,13 @@ Tras el paso 5, la primera carga de bancos borra lo que se sabe que ya no public
 27/12/2026 eran unas 4.100 fichas y 23.900 arriendos. Otros 78.000 llevan el mismo tiempo sin
 verse y se quedan, porque son de ciudades que no se leen hasta el final. Los detalles, en
 [`vercel-y-cron-manual.md`](./vercel-y-cron-manual.md).
+
+### Migración del 28/12/2026: ciudades y barrios completos
+
+`20261228000002_ciudades_y_barrios_completos.sql` crea dos consultas de solo lectura con las que
+los filtros ofrecen todas las ciudades y barrios del inventario. No toca datos, tarda un instante
+y se puede aplicar antes o después de desplegar `radar`: sin ella, los filtros salen de una
+muestra, como hasta ahora (82 ciudades de portales en vez de 138).
 
 ### Conceder o retirar el plan Pro a una cuenta
 
@@ -176,6 +192,21 @@ Queda registrado en el historial de suscripción de la cuenta, visible en `/cuen
 «el plan más alto»: el panel expone el correo de todas las cuentas y permite
 cambiarle la suscripción a terceros.
 
+### Quién aceptó recibir correos con oportunidades
+
+La casilla «Quiero recibir las mejores oportunidades inmobiliarias en mi correo» guarda el permiso y su
+fecha. **Radar no manda ese correo**: lo escribe y lo envía quien lleva la comunicación, con la herramienta
+que use. Los que sí manda Radar (alertas guardadas, remates nuevos, contraseña) van aparte. Antes de cada
+envío se saca la lista otra vez, porque la gente puede retirar el permiso en «Tu cuenta»:
+
+```sql
+select email, raw_user_meta_data #>> '{consents,emails,at}' as desde
+  from auth.users
+ where raw_user_meta_data #>> '{consents,emails,accepted}' = 'true' order by 2;
+```
+
+Son datos personales: el archivo no se sube al repositorio ni se comparte.
+
 ### Migración de privilegios a `app_metadata` (una sola vez)
 
 Desde el 2026-07-27 el plan, el rol y el ciclo de la suscripción se leen de
@@ -193,28 +224,61 @@ npx tsx scripts/migrar-privilegios-app-metadata.ts --aplicar  # escribe
 Es idempotente. Al terminar debe reportar `0 errores`, y una segunda corrida debe
 decir que todas las cuentas ya estaban migradas.
 
-Si el cambio incluye Wompi, antes de desplegar:
+Para encender el cobro con Wompi, primero con llaves de prueba y después con las reales:
 
-1. Aplicar `supabase/migrations/20260725000002_wompi_demo_payments.sql`.
-2. Configurar en `radar` las llaves de prueba `WOMPI_PUBLIC_KEY`,
-   `WOMPI_INTEGRITY_SECRET` y `WOMPI_EVENTS_SECRET`.
-3. Mantener fuera de `radar-cron` las llaves de pago: ese servicio no las usa.
-4. Registrar en Wompi la URL
-   `https://joinsclee-radar.juno8i.easypanel.host/api/payments/wompi/events`.
+1. Aplicar `supabase/migrations/20261228000001_cobrar_con_wompi.sql`. Sin ella, la base
+   rechaza los pagos reales y renovar antes de tiempo pierde los días que quedaban. Si dice
+   `lock timeout`, la tabla de cuentas estaba ocupada: no cambió nada, se vuelve a aplicar.
+2. En el panel de Wompi, registrar como URL de eventos
+   `https://<dominio de la web>/api/payments/wompi/events`. Wompi tiene una para pruebas y
+   otra para producción: hay que ponerla en las dos.
+3. Configurar en `radar` las tres llaves del mismo entorno: `WOMPI_PUBLIC_KEY`,
+   `WOMPI_INTEGRITY_SECRET` y `WOMPI_EVENTS_SECRET`. Mezcladas, la web no arranca.
+4. Mantener fuera de `radar-cron` las llaves de pago: ese servicio no las usa.
+5. Poner `RADAR_DEMO_PLAN=0`. Mientras valga `1`, Radar Pro se regala y no se cobra.
+6. Con las llaves de prueba, entrar con una cuenta de administrador que no tenga Radar Pro, pagar
+   una vez con la tarjeta de prueba de Wompi y comprobar que queda en Radar Pro. A los demás no
+   se les ofrece pagar, porque esa tarjeta es pública. Al poner las llaves reales, lo pagado de
+   prueba deja de valer: repetirlo con un pago de verdad y anularlo.
+
+Con el cobro encendido:
+
+- **Pagos que no llegan.** Si `WOMPI_EVENTS_SECRET` está mal copiado se cobra, pero nadie queda en
+  Radar Pro. En los registros de `radar` sale `aviso de Wompi rechazado`. Esta consulta enseña los
+  pagos que llevan más de una hora sin respuesta; muchos son gente que no terminó, así que se
+  comparan con el panel de Wompi:
+
+  ```sql
+  select reference, created_at from public.radar_payments
+   where status = 'PENDING' and created_at < now() - interval '1 hour' order by created_at desc limit 20;
+  ```
+
+- **Cobros repetidos.** Si alguien paga dos veces la misma referencia, en los registros sale
+  `se cobró dos veces` con la transacción que hay que devolver.
+- **Devoluciones hechas fuera de Wompi,** por ejemplo por transferencia. Además de quitar el plan
+  en el panel, hay que anular el pago. Si no, sus días se suman al siguiente:
+
+  ```sql
+  select status, valid_until from public.radar_payments where reference = 'RADAR-…';
+  select r.* from public.radar_payments p, public.apply_wompi_payment_event(
+    p.reference, p.transaction_id, 'VOIDED', null, p.amount_in_cents, p.currency::text,
+    (extract(epoch from now()) * 1000)::bigint, md5(p.reference) || md5('devuelto a mano'), 30) r
+   where p.reference = 'RADAR-…';
+  ```
 
 ## 4. Verificación posterior
 
 ```bash
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/health
+  "$RADAR_URL/health"
 
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/ready
+  "$RADAR_URL/ready"
 
 curl --fail --silent --show-error \
-  https://joinsclee-radar.juno8i.easypanel.host/api/config
+  "$RADAR_URL/api/config"
 
-E2E_BASE_URL=https://joinsclee-radar.juno8i.easypanel.host \
+E2E_BASE_URL="$RADAR_URL" \
   npm run test:e2e
 ```
 
@@ -224,7 +288,8 @@ Resultados esperados:
 - `/ready`: `200`, `ok: true`, estado `ready` y `catalogo: "accesible"`. Los otros dos
   valores, `vacío` y `no responde`, significan que la web abre pero sin fichas.
 - `/api/config`: Supabase público válido, estado del correo y
-  `paymentDemoReady: true` cuando Wompi Sandbox esté habilitado.
+  `paymentReady: true` cuando se puede pagar. `paymentSandbox: true` significa que es con
+  dinero de mentira: con el cobro real encendido tiene que ser `false`.
 - E2E: ningún fallo. Uno está en pausa por decisión del cliente.
 - Sin incremento sostenido de respuestas `500` en los logs.
 
@@ -312,7 +377,7 @@ con `pg_restore`, calcula SHA-256 y genera un manifiesto sin credenciales.
 ## 8. Monitor sintético e incidentes
 
 ```bash
-npm run monitor:production
+MONITOR_BASE_URL="$RADAR_URL" npm run monitor:production
 ```
 
 El monitor valida liveness, readiness, que el catálogo se pueda leer, contrato de
@@ -343,7 +408,7 @@ cifras. No pone la revisión en rojo: no es una avería de la web y no se arregl
 desplegando. El aviso lo escribe `scripts/aviso-datos.sh`.
 
 ```bash
-npm run monitor:production -- --datos
+MONITOR_BASE_URL="$RADAR_URL" npm run monitor:production -- --datos
 ```
 
 | Qué falta | Qué mirar |
@@ -376,7 +441,6 @@ Secretos a controlar:
   CRECE · webhook» de n8n. El guion reutiliza la credencial que encuentra, no la cambia
 - `WOMPI_INTEGRITY_SECRET`
 - `WOMPI_EVENTS_SECRET`
-- `WOMPI_PRIVATE_KEY` si se habilitan consultas servidor-servidor
 - credenciales de scrapers autenticados
 - claves de proveedores externos
 

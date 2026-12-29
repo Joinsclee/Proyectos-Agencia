@@ -3,56 +3,42 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Términos de uso y política de datos · Radar de Oportunidades Inmobiliarias</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <title>Términos de uso y política de datos · Radar CRECE</title>
+  <meta name="description" content="Términos y condiciones de uso, política de tratamiento de datos personales y política de cookies del Radar de Oportunidades Inmobiliarias.">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
-  <meta name="description" content="Términos y condiciones de uso, política de tratamiento de datos personales y política de cookies del Radar de Oportunidades Inmobiliarias.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal.css">
-  <link rel="stylesheet" href="/legal.css">
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
   <link rel="stylesheet" href="/cookies.css">
 </head>
-<body>
-  <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><img class="brand-mark" src="/radar/radar-crece.png" alt="" width="512" height="512">Radar CRECE</a>
-    <div class="portal-links">
-      <a class="portal-link" href="/">Explorar oportunidades</a>
-      <a class="portal-link" href="/planes">Planes</a>
-    </div>
-  </nav>
-
-  <main class="legal">
-    <header class="legal-cabecera">
-      <h1>Términos de uso y política de datos</h1>
-      <p class="legal-meta">Radar de Oportunidades Inmobiliarias · Versión 1.1 · 3 de agosto de 2026<br>
-        Servicio integrado al ecosistema Sistema de Inversión Inmobiliaria CRECE®</p>
+<body class="sistema">
+  <a class="skip-link" href="#cuerpo">Saltar al contenido</a>
+  <!--CABECERA-->
+  <main class="legal ancho" id="cuerpo" tabindex="-1">
+    <header>
+      <h1 class="titular titular-pagina">Términos de uso y política de datos</h1>
+      <p class="nota">Versión 1.1 · 3 de agosto de 2026. Servicio integrado al ecosistema Sistema de Inversión Inmobiliaria CRECE®</p>
       <!--
         PENDIENTE DEL CLIENTE, dos datos que la Ley 1581 de 2012 exige y que el
         documento entregado no traía:
           · Identificación del Responsable del tratamiento (razón social y NIT).
           · Correo de contacto para ejercer los derechos de habeas data — la
             propia política remite a «el correo de contacto» sin decir cuál.
-        Están marcados abajo con la clase `.legal-pendiente`, visible a propósito:
+        Están marcados abajo con la clase `.es-pendiente`, visible a propósito:
         una política que remite a un canal que no existe es peor que una que
         avisa de que falta. En cuanto lleguen los dos datos, se sustituyen.
       -->
-      <nav class="legal-indice" aria-label="Contenido">
-        <a href="#terminos">Términos y condiciones de uso</a>
-        <a href="#datos">Política de tratamiento de datos personales</a>
-        <a href="#cookies">Política de cookies</a>
+      <nav aria-label="Contenido">
+        <a class="enlace" href="#terminos">Términos y condiciones de uso</a>
+        <a class="enlace" href="#datos">Política de tratamiento de datos personales</a>
+        <a class="enlace" href="#cookies">Política de cookies</a>
       </nav>
     </header>
-
+    <div class="legal-texto">
     <section id="terminos">
       <h2>Términos y condiciones de uso</h2>
 
@@ -152,7 +138,7 @@
     <section id="datos">
       <h2>Política de tratamiento de datos personales</h2>
 
-      <p class="legal-pendiente"><strong>Responsable del tratamiento.</strong> Pendiente de
+      <p class="legal-destacado es-pendiente"><strong>Responsable del tratamiento.</strong> Pendiente de
       completar con la razón social, el NIT y el correo de contacto del Responsable, conforme al
       artículo 13 del Decreto 1377 de 2013.</p>
 
@@ -254,24 +240,25 @@
         comunicaciones relevantes del ecosistema CRECE dentro y fuera del sitio.</li>
       </ul>
       <p><strong>Gestión de cookies.</strong> Al ingresar por primera vez, el usuario verá un aviso
-      de cookies donde podrá aceptar, rechazar o configurar las categorías no esenciales. El usuario
-      puede además eliminar o bloquear las cookies desde la configuración de su navegador; esto
-      podría afectar algunas funcionalidades del sitio.</p>
-      <p><a href="#" data-cookie="abrir-preferencias">Abrir mis preferencias de cookies</a></p>
+      que explica qué se guarda. Al aceptarlo vale para todo el sitio y no vuelve a aparecer en seis
+      meses. El usuario puede además eliminar o bloquear las cookies desde la configuración de su
+      navegador; esto podría afectar algunas funcionalidades del sitio.</p>
 
       <!--
         Este recuadro dice qué se usa HOY, y existe porque la lista de arriba
         describe cuatro categorías de las que el sitio solo usa dos. Esa lista es
         el marco de lo que la política permite; esto es el estado real, que es lo
         que un usuario necesita para decidir. Se comprobó en el código antes de
-        escribirlo: cero cookies de servidor, cero analítica, cero publicidad.
+        escribirlo: cero cookies de servidor, cero analítica, cero publicidad, y
+        un mapa que tampoco las pone (`mapa.js`).
       -->
       <p class="legal-destacado"><strong>Qué usa el Radar en este momento.</strong> Ninguna cookie
-      de analítica, de publicidad ni de remarketing, y ningún píxel de redes sociales. Solo dos
-      cosas: el almacenamiento de tu propio navegador para la sesión, los filtros y los guardados
-      —que no sale de tu equipo—, y el <strong>mapa de Google</strong> de las fichas, que es
-      contenido de un tercero y no se carga hasta que lo autorizas. Si alguna de las categorías
-      descritas arriba llega a activarse, el aviso volverá a aparecer para pedirte permiso antes.</p>
+      de analítica, de publicidad ni de remarketing, y ningún píxel de redes sociales. Solo el
+      almacenamiento de tu propio navegador para la sesión, los filtros, los guardados y para
+      recordar que ya viste el aviso. Los <strong>mapas</strong> no instalan cookies: las calles las
+      sirve OpenFreeMap con datos de OpenStreetMap y, como cualquier servidor, recibe tu dirección
+      IP cuando se ve un mapa. Si alguna de las categorías descritas arriba llega a activarse, el
+      aviso volverá a aparecer para pedirte permiso antes.</p>
       <p><strong>Cookies de terceros.</strong> El Radar puede usar herramientas de terceros
       (analítica, mapas, video) que instalan sus propias cookies conforme a sus respectivas políticas
       de privacidad, sobre las cuales el Responsable no tiene control directo.</p>
@@ -280,16 +267,12 @@
       <p>Esta política podrá actualizarse para reflejar cambios normativos o del Servicio. La versión
       vigente estará siempre publicada en este sitio.</p>
     </section>
-
-    <p class="legal-volver"><a href="/">← Volver a las oportunidades</a></p>
+    </div>
   </main>
-  <footer class="pie">
-    <a href="/planes">Planes</a>
-    <a href="/terminos">Términos de uso y política de datos</a>
-    <a id="ayuda-pie" hidden>Ayuda</a>
-  </footer>
+  <!--PIE-->
   <!-- El enlace «Abrir mis preferencias» de esta página necesita el mismo módulo. -->
   <script src="/cookies.js"></script>
-  <script src="/pie.js"></script>
+  <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
 </body>
 </html>

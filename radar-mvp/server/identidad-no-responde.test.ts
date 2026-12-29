@@ -210,20 +210,23 @@ test('si la configuración no llega, la página pide la cuenta y abre la ficha d
   assert.deepEqual(hecho, ['la cuenta', 'la ficha']);
 });
 
-test('si la comparación de precios no llega se dice, en vez de quedarse en «Recalculando…»', async () => {
+test('si la tabla de parecidos no llega se dice, en vez de quedarse en «Buscando los parecidos…»', async () => {
   const red = redMuerta();
-  const caja = { hidden: true, innerHTML: '', dataset: {} };
-  const boton = { dataset: { comparables: '7' }, classList: { add() {}, remove() {} } };
-  const escucha = "document.addEventListener('click', async (e) => {\n  const boton = e.target.closest?.('[data-comparables]');";
-  vm.runInNewContext(trozo(escucha, '/**\n * Cuánto se aparta del precio medio'), {
+  const caja = { hidden: true, innerHTML: '', dataset: {} as Record<string, string> };
+  const boton = { dataset: { comparables: '7' }, setAttribute() {} };
+  const contexto: Record<string, any> = {
     ...red,
     $: () => caja,
-    document: { addEventListener: (_: string, pulsar: (e: object) => void) => pulsar({ target: { closest: () => boton } }) },
-  });
-  assert.match(caja.innerHTML, /Recalculando/);
+    PLAZO_DE_COMPARAR_MS: 25_000,
+    pedirJSON: (url: string) => red.fetch(url, { signal: red.AbortSignal.timeout() }),
+  };
+  vm.runInNewContext(trozo('async function verComparables(', '/** Abre a Mateo con el inmueble'), contexto);
+  void contexto.verComparables(boton);
+  assert.match(caja.innerHTML, /Buscando los parecidos/);
 
   await red.pasaElPlazo();
   assert.match(caja.innerHTML, /No se pudo cargar/);
+  assert.equal(caja.dataset.cargado, undefined, 'al volver a abrirla se pide otra vez');
 });
 
 test('si no se puede cargar la cuenta al entrar, no se enseña a la persona como desconectada', async () => {
@@ -232,12 +235,12 @@ test('si no se puede cargar la cuenta al entrar, no se enseña a la persona como
   await pagina.cargar();
 
   assert.doesNotMatch(pagina.barra(), /Ingresar/);
-  assert.match(pagina.barra(), /Cerrar sesión/);
+  assert.match(pagina.barra(), /Tu cuenta/);
 
   contestar = () => Response.json({ ok: true, user: { name: 'Ana Prueba' }, favorites: [], account: {} });
   pagina.pasan(5_000);
   await turno();
-  assert.match(pagina.barra(), /Ana Prueba/);
+  assert.equal(pagina.deQuien(), 'Ana Prueba');
 });
 
 test('la cuenta que no carga se vuelve a pedir unas pocas veces, cada vez más espaciadas', async () => {
@@ -264,6 +267,7 @@ async function paginaDeCuenta(contestar: () => Response) {
     localStorage: { getItem: () => 'vigente' },
     document: { getElementById: seccion },
     RadarSesion: { fetch: async () => contestar() },
+    RadarMarco: { pintarCuenta() {} },
   }));
   await new Promise((listo) => setImmediate(listo));
   return ['signed-out', 'load-failed', 'account-content'].filter((id) => !seccion(id).hidden);

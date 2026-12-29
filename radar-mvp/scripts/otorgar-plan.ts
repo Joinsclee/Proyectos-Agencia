@@ -30,6 +30,7 @@ import { createLogger } from '../lib/logger.js';
 import { isEntrypoint } from '../lib/is-main.js';
 import { subscriptionStatusFromMetadata, type SubscriptionAuditEvent } from '../server/commercial.js';
 import { metadatosDeCuenta } from '../server/account-metadata.js';
+import { todasLasCuentas } from '../server/cuentas.js';
 
 const log = createLogger('otorgar-plan');
 
@@ -46,12 +47,8 @@ export interface OpcionesOtorgar {
 
 async function buscarPorEmail(email: string) {
   const objetivo = email.trim().toLowerCase();
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error(error.message);
-    const encontrado = data.users.find((u) => (u.email ?? '').toLowerCase() === objetivo);
-    if (encontrado) return encontrado;
-    if (data.users.length < 1000) break;
+  for await (const cuenta of todasLasCuentas()) {
+    if ((cuenta.email ?? '').toLowerCase() === objetivo) return cuenta;
   }
   return null;
 }

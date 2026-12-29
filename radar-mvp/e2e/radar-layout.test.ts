@@ -47,14 +47,14 @@ after(async () => {
  * pantalla. Estas pruebas miden la disposición del BUSCADOR, así que van hasta él.
  */
 async function abrirBuscador(page: import('playwright').Page) {
-  await page.locator('button[data-tab="portal"]').click();
+  await page.locator('#tabs [data-tab="portal"]').click();
   await page.waitForFunction(
-    () => document.querySelector('button[data-tab="portal"]')?.getAttribute('aria-current') === 'page',
+    () => document.querySelector('#tabs [data-tab="portal"]')?.getAttribute('aria-current') === 'page',
   );
-  await page.waitForFunction(() => /\d[\d.,]*\s+resultados?/.test(document.getElementById('count')?.textContent || ''));
+  await page.waitForFunction(() => /\d[\d.,]*\s+inmuebles?/.test(document.getElementById('count')?.textContent || ''));
 }
 
-test('organiza los filtros en una columna lateral y los oculta donde no aplican', async () => {
+test('pone los filtros encima de los resultados y los oculta donde no aplican', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   // El tutorial de bienvenida tapa la portada en la primera visita; estas pruebas
   // miden la disposición de filtros y resultados, no el tutorial.
@@ -68,21 +68,23 @@ test('organiza los filtros en una columna lateral y los oculta donde no aplican'
   const filtersBox = await page.locator('.controls').boundingBox();
   const resultsBox = await page.locator('#results').boundingBox();
   assert.ok(filtersBox && resultsBox);
-  assert.ok(filtersBox.x < resultsBox.x, 'Los filtros deben quedar a la izquierda de los resultados');
-  assert.ok(filtersBox.width < resultsBox.width, 'El panel lateral no debe competir con la grilla');
+  assert.ok(filtersBox.y + filtersBox.height <= resultsBox.y, 'Los filtros van encima de los resultados');
+  assert.ok(filtersBox.height <= 80, `La barra de filtros mide ${filtersBox.height} px: se partió en dos líneas`);
+  const primera = await page.locator('#grid article.card').first().boundingBox();
+  assert.ok(primera && primera.y < 500, `Los inmuebles empiezan en ${primera?.y} px`);
 
   // Se comprueba con la PORTADA y no con Guardados: esa pestaña solo existe con
   // cuenta desde que la personalización y los favoritos pasaron a exigirla, y lo
   // que esta prueba defiende —que los filtros desaparecen donde no aplican— vale
   // igual en Inicio, que tampoco es una búsqueda sino una selección.
-  await page.locator('button[data-tab="home"]').click();
+  await page.locator('#tabs [data-tab="home"]').click();
   await page.waitForFunction(() => document.querySelector('.controls')?.hasAttribute('hidden'));
   assert.equal(await page.locator('.controls').isVisible(), false);
 
   await context.close();
 });
 
-test('mantiene los filtros como panel desplegable en móvil', async () => {
+test('en el celular los filtros se abren en una ventana, y se cierra con Escape', async () => {
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   // El tutorial de bienvenida tapa la portada en la primera visita; estas pruebas
   // miden la disposición de filtros y resultados, no el tutorial.
@@ -99,6 +101,10 @@ test('mantiene los filtros como panel desplegable en móvil', async () => {
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('#filters-panel').isVisible(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#filters-panel').isVisible(), false);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await toggle.evaluate((boton) => boton === document.activeElement), true, 'el teclado vuelve al botón');
 
   await context.close();
 });
@@ -120,12 +126,18 @@ test('el aviso de cookies deja ver el celular y no mueve la página', async () =
     assert.ok(aviso.height <= 82, `El aviso mide ${aviso.height} px en una pantalla de ${width}`);
     assert.ok(Math.abs(aviso.y + aviso.height - barra.y) < 1, 'El aviso va justo encima de la barra de pestañas');
 
-    // El panel toma el foco, y Escape lo devuelve al botón que lo abrió.
-    await page.locator('[data-cookie="config"]').click();
-    assert.equal(await page.locator('#cookie-panel [data-cat="mapas"]').evaluate((e) => e === document.activeElement), true);
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#cookie-panel').count(), 0);
-    assert.equal(await page.locator('[data-cookie="config"]').evaluate((e) => e === document.activeElement), true);
+    // En una ficha cerrada, la barra de abajo es la suya: tampoco lo tapa.
+    await page.goto(await fichaCualquiera((ficha) => Boolean(ficha._bloqueada)), { waitUntil: 'domcontentloaded' });
+    await page.locator('#modal.open .fic-fija').waitFor();
+    await page.waitForFunction(() => {
+      const [aviso, barra] = ['#cookie-banner', '.fic-fija'].map((s) => document.querySelector(s)!.getBoundingClientRect());
+      return Math.abs(aviso!.bottom - barra!.top) < 1;
+    });
+
+    // Se acepta una vez y vale para todo el sitio.
+    await page.locator('[data-cookie="si"]').click();
+    await page.goto(`${baseUrl}/terminos`, { waitUntil: 'load' });
+    assert.equal(await page.locator('#cookie-banner').count(), 0);
 
     await context.close();
   }
@@ -192,7 +204,7 @@ async function abrirEnComputador() {
 /** Abre con Enter la ficha de esa tarjeta del listado, y espera a que el teclado esté en ella. */
 async function abrirConEnter(page: import('playwright').Page, cual: number) {
   await page.locator('#grid article.card .card-open').nth(cual).press('Enter');
-  await page.locator('#modal.open .detail').waitFor();
+  await page.locator('#modal.open h1').waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'modal-close');
 }
 
@@ -220,49 +232,47 @@ function contraste(uno: number[], otro: number[]) {
   return Math.max(a!, b!) / Math.min(a!, b!);
 }
 
-test('con el teclado no se sale de la ficha, y en cada parada se ve dónde se está', async () => {
+test('con una ficha abierta, el teclado no pasa por el listado de detrás, y en cada parada se ve dónde se está', async () => {
   const { context, page } = await abrirEnComputador();
   await abrirBuscador(page);
   await abrirConEnter(page, 0);
-  // Todo desplegado, para pasar por cada campo, y al final un desplegable cerrado: es lo
-  // último a lo que se llega, aunque lleve dentro un enlace.
+  // Todo desplegado, para pasar por cada campo.
   await page.evaluate(() => {
     for (const bloque of Array.from(document.querySelectorAll<HTMLDetailsElement>('#modal details'))) bloque.open = true;
-    document.querySelector('#modal .detail')!.insertAdjacentHTML('beforeend', '<details><summary>El último</summary><a href="#dentro">Dentro</a></details>');
   });
 
   for (const tecla of ['Tab', 'Shift+Tab']) {
+    await page.locator('#modal-close').focus();
     const paradas = new Set<string>();
     for (let paso = 1; paso <= 100; paso += 1) {
       await page.keyboard.press(tecla);
       const foco = await page.evaluate(() => {
         const activo = document.activeElement!;
-        const estilo = getComputedStyle(activo);
+        // El enlace de una tarjeta la cubre entera, y el aro lo pinta ella.
+        const estilo = getComputedStyle(activo.matches('.card-open') ? activo.closest('.card')! : activo);
         // Lo que queda detrás del aro: la primera caja pintada que contiene al elemento.
         let fondo = activo.parentElement;
         while (fondo?.parentElement && getComputedStyle(fondo).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(fondo).backgroundImage === 'none') fondo = fondo.parentElement;
         return {
-          dentro: document.querySelector('#modal')!.contains(activo),
-          nombre: activo.getAttribute('aria-label') || activo.textContent!.trim().replace(/\s+/g, ' ').slice(0, 40) || activo.tagName,
+          enLaPagina: activo !== document.body, // Tras el último enlace el foco pasa por el navegador.
+          detras: Boolean(activo.closest('.portada, #home, #search-workspace')),
+          enLaFicha: document.querySelector('#modal')!.contains(activo),
+          nombre: activo.getAttribute('aria-label') || activo.textContent!.trim().replace(/\s+/g, ' ').slice(0, 40) || activo.id || activo.tagName,
           aro: `${estilo.outlineStyle === 'none' ? '' : estilo.outlineColor} ${estilo.boxShadow}`,
           fondo: fondo ? `${getComputedStyle(fondo).backgroundColor} ${getComputedStyle(fondo).backgroundImage}` : 'rgb(255, 255, 255)',
         };
       });
-      assert.ok(foco.dentro, `${tecla}, paso ${paso}: el foco salió de la ficha a «${foco.nombre}»`);
+      if (!foco.enLaPagina) break;
+      assert.equal(foco.detras, false, `${tecla}, paso ${paso}: el foco cayó en el listado, en «${foco.nombre}»`);
+      if (!foco.enLaFicha) continue;
       for (const fondo of coloresDe(foco.fondo)) {
         const mejor = Math.max(0, ...coloresDe(foco.aro).map((color) => contraste(color, fondo)));
         assert.ok(mejor >= 3, `«${foco.nombre}»: el aro (${foco.aro.trim()}) tiene contraste ${mejor.toFixed(1)} sobre ${fondo}`);
       }
       paradas.add(foco.nombre);
     }
-    assert.ok(paradas.has('Cerrar detalle') && paradas.has('El último'), `${tecla} no recorre la ficha entera: ${[...paradas].join(' · ')}`);
+    if (tecla === 'Tab') assert.ok(paradas.has('Compartir') && paradas.has('Arriendo al mes') && paradas.size > 6, `no recorre la ficha entera: ${[...paradas].join(' · ')}`);
   }
-
-  // Con permiso, lo último es el mapa de Google: dentro de él la página no ve las teclas.
-  await page.evaluate(() => document.querySelector('#modal .detail')!.insertAdjacentHTML('beforeend', '<iframe srcdoc="<button>Acercar</button>"></iframe>'));
-  await page.frameLocator('#modal iframe[srcdoc]').getByText('Acercar').focus();
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'modal-close', 'Al salir del mapa se vuelve al principio de la ficha');
 
   await context.close();
 });
@@ -290,6 +300,10 @@ test('al cerrar la ficha, el teclado vuelve a la tarjeta desde la que se abrió'
   await abrirConEnter(page, 2);
   await page.evaluate((id) => (window as unknown as { __openRec(kind: string, id: string): Promise<void> }).__openRec('portal', id), quinta);
   assert.equal(new URL(page.url()).searchParams.get('id'), quinta);
+  // Escape vuelve un paso: primero a la ficha de la que se venía.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((id) => new URL(location.href).searchParams.get('id') !== id, quinta);
+  await page.locator('#modal.open h1').waitFor();
   await cerrar();
   assert.equal(await dondeEstaElFoco(), 2, 'Se vuelve a donde se empezó, y no a la última ficha');
 
@@ -315,7 +329,7 @@ test('una tarjeta de Inicio abre su ficha cada vez que se toca', async () => {
   const direcciones: string[] = [];
   for (let vez = 1; vez <= 2; vez += 1) {
     await tarjeta.locator('.card-open').click();
-    await page.locator('#modal.open .detail').waitFor({ timeout: 10_000 });
+    await page.locator('#modal.open h1').waitFor({ timeout: 10_000 });
     direcciones.push(new URL(page.url()).search);
     await page.locator('#modal-close').click();
     await page.locator('#modal').waitFor({ state: 'hidden' });
@@ -329,34 +343,40 @@ test('una foto que no carga se cambia por un dibujo, y la tarjeta conserva lo qu
   const { context, page } = await abrirEnComputador();
   // Las siluetas de carga también son `article.card`: se espera a una que ya se pueda abrir.
   await page.locator('#home article.card .card-open').first().waitFor();
-  // También una de «Otras oportunidades cercanas», que solo salen dentro de la ficha.
-  await page.evaluate(() => {
-    const cercana = (window as unknown as { recCard(r: object): string }).recCard({
-      kind: 'portal', id: 'una', type: 'casa', city: 'cali', price: 300_000_000, discount_pct: 31, same_zone: true, image: '/no-existe.jpg',
-    });
-    document.querySelector('#home')!.insertAdjacentHTML('beforeend', cercana);
-  });
-  /** El porcentaje, la fuente, el aviso de la cuenta… de cada tarjeta, sin la foto. */
-  const encima = () => page.locator('#home .card-img-wrap, #home .rec-img').evaluateAll((marcos) => marcos.map((marco) =>
-    Array.from(marco.children).filter((uno) => !uno.matches('img, .card-ph, .bank-ph, .rec-ph')).map((uno) => uno.textContent!.trim())));
-  const antes = await encima();
-  assert.ok(antes.length > 10 && antes.every((textos) => textos.length > 1), 'las tarjetas ya venían sin nada encima');
+  /** Lo que dice cada tarjeta, sin lo que haya en el hueco de la foto. */
+  const loQueDice = () => page.locator('#home article.card:has(img)').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+    const copia = tarjeta.cloneNode(true) as Element;
+    copia.querySelectorAll('.card-img-wrap').forEach((uno) => uno.remove());
+    return copia.textContent!.trim();
+  }));
+  const conFoto = await page.locator('#home article.card:has(img)').count();
+  assert.ok(conFoto > 10, `solo hay ${conFoto} tarjetas con foto`);
+  await page.locator('#home article.card:has(img)').evaluateAll((tarjetas) => tarjetas.forEach((t) => t.setAttribute('data-tenia-foto', '')));
+  const antes = await loQueDice();
+  assert.ok(antes.every((texto) => texto.length > 1), 'las tarjetas ya venían sin nada escrito');
 
-  await page.locator('#home .card-img-wrap img, #home .rec-img img').evaluateAll((fotos) => {
+  await page.locator('#home .card-img-wrap img').evaluateAll((fotos) => {
     for (const foto of fotos as HTMLImageElement[]) Object.assign(foto, { loading: 'eager', src: '/no-existe.jpg' });
   });
-  await page.waitForFunction(() => !document.querySelector('#home .card-img-wrap img[data-card-source], #home .rec-img img'));
-  assert.deepEqual(await encima(), antes);
+  await page.waitForFunction(() => !document.querySelector('#home article.card img'));
+  const despues = await page.locator('#home [data-tenia-foto]').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
+    const copia = tarjeta.cloneNode(true) as Element;
+    copia.querySelectorAll('.card-img-wrap').forEach((uno) => uno.remove());
+    return copia.textContent!.trim();
+  }));
+  assert.deepEqual(despues, antes);
+  const vacios = await page.locator('#home [data-tenia-foto] .card-img-wrap').evaluateAll((marcos) => marcos.filter((marco) => !marco.textContent!.trim() && !marco.querySelector('svg')).length);
+  assert.equal(vacios, 0, 'hay huecos de foto sin dibujo');
   await context.close();
 });
 
 test('una tarjeta sin ciudad no deja un separador suelto detrás del barrio', async () => {
   const { context, page } = await abrirEnComputador();
   const lugar = await page.evaluate(() => {
-    const pintar = window as unknown as { inmuebleCard(p: object, kind: string): string };
+    const { tarjeta } = (window as unknown as { RadarTarjetas: { tarjeta(p: object, kind: string, opciones: object): string } }).RadarTarjetas;
     const marco = document.createElement('div');
-    marco.innerHTML = pintar.inmuebleCard({ id: 'una', source: 'fincaraiz', type: 'casa', price: 300_000_000, zone: 'Laureles', city: null }, 'portal');
-    return marco.querySelector('.card-ubic')!.textContent!.trim();
+    marco.innerHTML = tarjeta({ id: 'una', source: 'fincaraiz', type: 'house', price: 300_000_000, zone: 'laureles', city: null }, 'portal', { href: '/' });
+    return marco.querySelector('.card-ubic > :first-child')!.textContent!.trim();
   });
   assert.equal(lugar, 'Laureles');
   await context.close();
@@ -368,41 +388,46 @@ test('con la letra más grande no se corta un precio ni la página se mueve de l
   /** Cuánto se sale por la derecha lo que más se sale, de cada cosa que hay que poder leer. */
   const sobra = (selector: string) => page.evaluate((s) => Math.max(...Array.from(document.querySelectorAll(s)).map((uno) => {
     const texto = document.createRange();
-    texto.selectNodeContents(uno.firstChild!.nodeType === Node.TEXT_NODE ? uno.firstChild! : uno);
-    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .priceblock, body')!.getBoundingClientRect().right);
+    texto.selectNodeContents(uno);
+    return Math.round(texto.getBoundingClientRect().right - uno.closest('.card-img-wrap, .card, .fic-lee, .cookie-btn, body')!.getBoundingClientRect().right);
   })), selector);
   const agrandar = (cuanto: number) => page.evaluate((v) => document.documentElement.style.setProperty('font-size', `${v}%`, 'important'), cuanto);
-  const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open .detail'))].map((e) => e.scrollWidth - e.clientWidth)));
+  const deLado = () => page.evaluate(() => Math.max(...[document.documentElement, ...Array.from(document.querySelectorAll('#modal.open'))].map((e) => e.scrollWidth - e.clientWidth)));
 
-  for (const ruta of ['/planes', '/']) {
+  for (const ruta of ['/planes', '/?tab=bancos', '/?tab=remates', '/']) {
     await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
-    await page.locator(ruta === '/' ? '#home article.card .card-open' : '.plan-card').first().waitFor();
+    await page.locator(ruta === '/' ? '#home article.card .card-open' : ruta === '/planes' ? '.plan-card' : '#grid article.card').first().waitFor();
     await page.evaluate(() => document.fonts.ready); // la letra de reserva es más ancha
     await agrandar(200);
     assert.equal(await deLado(), 0, `${ruta} se mueve de lado`);
   }
+  // Sin lo que solo oye un lector de pantalla, que no ocupa sitio.
+  await page.evaluate(() => document.querySelectorAll('#home .card-price .sr-only').forEach((uno) => uno.remove()));
   assert.ok(await sobra('#home .card-price') <= 0, 'un precio de Inicio se corta');
+  assert.ok(await sobra('#home .opp-badge') <= 0, 'el «% menos» se sale de su tarjeta');
+  assert.ok(await sobra('.cookie-btn') <= 0, 'un botón del aviso de cookies sale cortado');
 
   await agrandar(130);
   await page.evaluate(() => {
-    const pintar = window as unknown as { bankPlaceholder(p: object): string };
-    document.querySelector('#home .card-img-wrap')!.innerHTML = pintar.bankPlaceholder({ source: 'bbva', type: 'apartamento' });
+    const { sinFoto } = (window as unknown as { RadarTarjetas: { sinFoto(p: object, kind: string): string } }).RadarTarjetas;
+    document.querySelector('#home .card-img-wrap')!.innerHTML = sinFoto({ source: 'bbva', type: 'apartamento', area_m2: 1240 }, 'banco');
   });
-  assert.ok(await sobra('#home .bank-ph-type') <= 0, '«Apartamento» se corta en el dibujo de un activo de banco');
+  assert.ok(await sobra('#home .sin-foto > *') <= 0, '«Apartamento» se corta en el dibujo de un activo de banco');
 
   await page.locator('#home article.card .card-open').first().click();
-  await page.locator('#modal.open .priceblock').waitFor();
+  await page.locator('#modal.open .fic-lee .precio').waitFor();
   await agrandar(200);
   assert.equal(await deLado(), 0, 'la ficha se mueve de lado');
+  assert.ok(await sobra('.fic-lee .precio b, .fic-lee h1, .calc-rows dd') <= 0, 'un precio de la ficha se corta');
   assert.deepEqual(await recuadrosDesbordados(page), []);
   await context.close();
 });
 
-/** Las características de la ficha abierta que se salen de su recuadro. */
-const recuadrosDesbordados = (page: Page) => page.locator('#modal.open .feat')
+/** Los datos de la ficha abierta que se salen de su sitio. */
+const recuadrosDesbordados = (page: Page) => page.locator('#modal.open :is(.fic-hechos, .fic-datos) > div')
   .evaluateAll((recuadros) => recuadros.filter((uno) => uno.scrollWidth > uno.clientWidth).map((uno) => uno.textContent));
 
-test('una administración de más de un millón cabe en su recuadro', async () => {
+test('una administración de más de un millón cabe en su sitio', async () => {
   const { context, page } = await abrirEnComputador();
   await page.route('**/api/property?*', async (route) => {
     const ficha = await (await route.fetch()).json();
@@ -410,7 +435,7 @@ test('una administración de más de un millón cabe en su recuadro', async () =
     await route.fulfill({ json: ficha });
   });
   await page.locator('#home article.card .card-open').first().click();
-  await page.locator('#modal.open .feat', { hasText: '$12.380.000/mes' }).waitFor();
+  await page.locator('#modal.open .fic-datos dd', { hasText: '$12.380.000 al mes' }).waitFor();
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     assert.deepEqual(await recuadrosDesbordados(page), [], `${width} px`);
@@ -434,28 +459,134 @@ test('en Tu cuenta, un nombre y un correo muy largos se parten en vez de mover l
   await context.close();
 });
 
-test('en un celular de 360 px, el encabezado de Planes no parte ningún nombre en dos líneas', async () => {
+test('en un celular de 360 px, la barra de arriba no parte ningún nombre en dos líneas', async () => {
   const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
   const page = await context.newPage();
   await page.goto(`${baseUrl}/planes`, { waitUntil: 'load' });
   await page.locator('.plan-card').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const partidos = await page.locator('.portal-nav a:visible, .portal-nav button:visible').evaluateAll((enlaces) => enlaces.filter((enlace) => {
+  const partidos = await page.locator('.cuenta-bar :is(.marca-nombre, .cuenta-enlace, .aprende-eyebrow):visible').evaluateAll((enlaces) => enlaces.filter((enlace) => {
     const texto = document.createRange();
-    texto.selectNodeContents(enlace.lastChild!);
+    texto.selectNodeContents(enlace);
     return texto.getBoundingClientRect().height > parseFloat(getComputedStyle(enlace).fontSize) * 1.8;
   }).map((enlace) => enlace.textContent!.trim()));
   assert.deepEqual(partidos, []);
   await context.close();
 });
 
-test('el aviso de que se acabaron las fichas queda centrado en su ventana', async () => {
+test('sin fichas por abrir sale el aviso, y al cerrarlo se sigue en el listado', async () => {
   const { context, page } = await abrirEnComputador();
-  await page.evaluate(() => (window as unknown as { mostrarCupoAgotado(cupo: object, kind: string, id: string): void })
-    .mostrarCupoAgotado({ diasParaReinicio: 5 }, 'portal', 'una'));
-  const [ventana, titulo] = await page.locator('#modal.open .modal-box, #modal .cupo-agotado h2').evaluateAll((cajas) => cajas
-    .map((caja) => caja.getBoundingClientRect()).map((caja) => Math.round(caja.left + caja.width / 2)));
-  assert.equal(titulo, ventana);
+  await page.route('**/api/property?*', async (route) => {
+    const ficha = await (await route.fetch()).json();
+    await route.fulfill({ json: {
+      ...ficha, plan: 'free', cupo: { limite: 20, usadas: 20, restantes: 0, ilimitado: false, diasParaReinicio: 5 },
+      data: { ...ficha.data, _bloqueada: true, _acceso: { completa: false, requiere: 'suscripcion' } },
+    } });
+  });
+  for (const cerrar of [() => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Seguir explorando' }).click()]) {
+    await page.locator('#home article.card .card-open').first().click();
+    await page.getByRole('dialog', { name: /Se te acabaron las 20 fichas/ }).waitFor();
+    assert.match(await page.locator('#ventana').innerText(), /se reinicia en 5 días/);
+    await cerrar();
+    await page.locator('#ventana').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !location.search.includes('id='));
+    assert.equal(await page.locator('#modal.open').count(), 0);
+    assert.equal(await page.locator('#home').isVisible(), true);
+  }
+  await context.close();
+});
+
+test('las fotos se amplían, se pasan con las flechas y al cerrarlas se vuelve a la ficha', async () => {
+  const { context, page } = await abrirEnComputador();
+  await page.route('**/api/property?*', async (route) => {
+    const ficha = await (await route.fetch()).json();
+    const images = ['uno', 'dos', 'tres'].map((n) => `https://fotos.radar.example/${n}.jpg`);
+    await route.fulfill({ json: { ...ficha, data: { ...ficha.data, image_url: images[0], features: { ...ficha.data.features, images } } } });
+  });
+  await page.route('https://fotos.radar.example/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#888"/></svg>' }));
+  await page.locator('#home article.card .card-open').first().click();
+  await page.locator('#modal [data-foto]').first().click();
+  const cuenta = page.locator('#visor .visor-barra p');
+  await cuenta.getByText('1 de 3').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await cuenta.getByText('2 de 3').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#visor').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#modal.open h1').isVisible(), true, 'debajo sigue la ficha');
+  await page.waitForFunction(() => document.activeElement?.matches('#modal [data-foto]'));
+  await context.close();
+});
+
+test('lo importante de una ficha se ve sin bajar', async () => {
+  for (const { width, height, visibles } of [
+    { width: 1440, height: 789, visibles: ['.fic-lee .valor', '.fic-lee .precio', '.fic-pide .boton', '.fic-regla-dibujo'] },
+    { width: 390, height: 664, visibles: ['.fic-lee .valor', '.fic-lee .precio', '.fic-fija .boton'] },
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.semana a[data-id], #home article.card .card-open').first().click();
+    await page.locator('#modal.open h1').waitFor();
+    await page.locator('.fic-regla:not(.es-silueta)').waitFor({ state: 'attached', timeout: 20_000 });
+    for (const cual of visibles) {
+      const caja = await page.locator(`#modal ${cual}`).first().boundingBox();
+      assert.ok(caja && caja.y >= 0 && caja.y + caja.height <= height, `a ${width} px, ${cual} queda fuera: ${JSON.stringify(caja)}`);
+    }
+    await context.close();
+  }
+});
+
+const CALLES = 'https://tiles.openfreemap.org/**';
+
+interface FichaDeLista { id: string; _bloqueada?: boolean }
+/** La dirección de la primera ficha de portal que cumpla. */
+async function fichaCualquiera(cumple: (ficha: FichaDeLista) => boolean): Promise<string> {
+  const { data } = await (await fetch(`${baseUrl}/api/portal?pageSize=48`)).json() as { data: FichaDeLista[] };
+  const hallada = data.find(cumple);
+  assert.ok(hallada, 'no hay ninguna ficha así');
+  return `${baseUrl}/?kind=portal&id=${hallada.id}`;
+}
+
+test('la ficha pone el mapa sin pedir permiso, y el enlace al aviso va al final', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  let pedidas = 0;
+  await page.route(CALLES, (route) => { pedidas += 1; return route.abort(); });
+  await page.goto(await fichaCualquiera((ficha) => !ficha._bloqueada), { waitUntil: 'domcontentloaded' });
+  await page.locator('#modal.open h1').waitFor();
+  assert.equal(await page.locator('#cookie-banner').count(), 1, 'nadie ha aceptado nada todavía');
+
+  await page.locator('#modal [data-mapa]').scrollIntoViewIfNeeded();
+  // Aquí no llegan las calles, así que además tiene que decirlo.
+  await page.locator('#modal .fic-mapa-fallo').waitFor({ state: 'visible' });
+  assert.ok(pedidas > 0, 'el mapa no se pidió solo');
+
+  const aviso = page.locator('#modal a[target="_blank"]', { hasText: 'Ver el aviso en' });
+  assert.equal(await aviso.count(), 1);
+  const alto = async (selector: string) => (await page.locator(`#modal ${selector}`).first().boundingBox())!.y;
+  const salida = (await aviso.boundingBox())!.y;
+  for (const antes of ['.fic-lee', '[data-mapa]', '.fic-costos', '.fic-arriendo']) {
+    assert.ok(await alto(antes) < salida, `${antes} va antes del enlace al aviso`);
+  }
+  await context.close();
+});
+
+test('el mapa de «Crea tu cuenta» se puede parar, y se para solo al escribir', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  // Calles de mentira: vacías, para no depender de la red.
+  await page.route(CALLES, (route) => (route.request().url().endsWith('.pbf')
+    ? route.fulfill({ body: '', contentType: 'application/x-protobuf', headers: { 'Access-Control-Allow-Origin': '*' } })
+    : route.fulfill({ json: { tilejson: '3.0.0', tiles: ['https://tiles.openfreemap.org/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 }, headers: { 'Access-Control-Allow-Origin': '*' } })));
+  await page.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+  const boton = page.locator('#entrada-pausa');
+  await boton.waitFor({ timeout: 20_000 });
+  assert.equal((await boton.innerText()).trim(), 'Pausar');
+  await boton.click();
+  assert.equal((await boton.innerText()).trim(), 'Seguir');
+  await boton.click();
+  await page.locator('#email').focus();
+  assert.equal((await boton.innerText()).trim(), 'Seguir', 'se mueve al lado de quien escribe');
   await context.close();
 });
 
@@ -488,7 +619,7 @@ async function abrirComo(cuenta: Cuenta, width: number) {
   });
   await page.goto(baseUrl, { waitUntil: 'load' });
   await page.locator('#aprende-btn').waitFor();
-  await page.locator(cuenta === 'sin cuenta' ? '#authbar .auth-link.primary' : '#auth-menu-btn').waitFor();
+  await page.locator(cuenta === 'sin cuenta' ? '#authbar .auth-link' : '#authbar a[href="/cuenta"]').waitFor();
   if (cuenta === 'pro') await page.locator('.auth-plan').waitFor({ state: 'attached' });
   await page.evaluate(() => document.fonts.ready);
   return { context, page };
@@ -501,56 +632,50 @@ test('la cabecera cabe en el celular con cada tipo de cuenta', async () => {
       const donde = `${cuenta}, ${width} px`;
       const { ancho, piezas } = await page.evaluate(() => ({
         ancho: document.documentElement.scrollWidth,
-        piezas: Array.from(document.querySelectorAll('.cuenta-marca, .tab-fav, #comunidad-link, #authbar .auth-link, #auth-menu-btn, #aprende-btn'))
+        piezas: Array.from(document.querySelectorAll('.cuenta-marca, .tab-fav, #comunidad-link, #authbar a, #aprende-btn'))
           .filter((pieza) => pieza.getClientRects().length)
           .map((pieza) => {
             const caja = pieza.getBoundingClientRect();
-            // Lo que ocupa su contenido de verdad, quepa o no en la caja.
-            const contenido = document.createRange();
-            contenido.selectNodeContents(pieza);
-            const dentro = contenido.getBoundingClientRect();
             return {
               nombre: pieza.getAttribute('aria-label') || pieza.textContent!.trim(),
               x: caja.left, y: caja.top, x2: caja.right, y2: caja.bottom,
-              margen: Math.min(dentro.left - caja.left, caja.right - dentro.right),
+              // Lo que ocupa su contenido de verdad, quepa o no en la caja.
+              sobra: pieza.scrollWidth - pieza.clientWidth,
             };
           }),
       }));
       const pieza = (nombre: string) => piezas.find((p) => p.nombre.startsWith(nombre));
 
       assert.equal(ancho, width, `${donde}: la página mide ${ancho}`);
+      const [marca, aprende] = [pieza('Radar CRECE'), pieza('Aprende con')];
+      assert.ok(marca && aprende && pieza(cuenta === 'sin cuenta' ? 'Ingresar' : 'Tu cuenta'), `${donde}: faltan piezas`);
       for (const p of piezas) {
         assert.ok(p.x >= 0 && p.x2 <= width, `${donde}: «${p.nombre}» se sale (${p.x} a ${p.x2})`);
-        assert.ok(p.margen >= 0, `${donde}: «${p.nombre}» sale cortado`);
+        assert.ok(p.sobra <= 1, `${donde}: «${p.nombre}» sale cortado`);
+        assert.ok(p.y < marca.y2 && marca.y < p.y2, `${donde}: «${p.nombre}» se cayó de la línea de la marca`);
+        assert.ok(p.x2 - p.x >= 44 && p.y2 - p.y >= 44, `${donde}: «${p.nombre}» mide ${p.x2 - p.x}×${p.y2 - p.y}, menos que un dedo`);
         for (const otra of piezas) {
           if (otra === p) continue;
           const sePisan = p.x < otra.x2 && otra.x < p.x2 && p.y < otra.y2 && otra.y < p.y2;
           assert.ok(!sePisan, `${donde}: «${p.nombre}» pisa «${otra.nombre}»`);
         }
       }
-
-      const [aprende, marca] = [pieza('Aprende con'), pieza('Radar CRECE')];
-      assert.ok(aprende && marca);
-      for (const p of piezas.filter((x) => x !== aprende && x.nombre !== 'Comunidad')) {
-        assert.ok(aprende.y >= p.y2, `${donde}: «Aprende con Andrés Giraldo» comparte línea con «${p.nombre}»`);
-        assert.ok(p.y < marca.y2, `${donde}: «${p.nombre}» se cayó de la línea de la marca`);
-      }
-      if (cuenta === 'sin cuenta') {
-        assert.ok(pieza('Ingresar')!.margen >= 12, `${donde}: «Ingresar» va pegado a su borde`);
-      } else {
-        assert.equal(await page.locator('#c-guardados').innerText(), '12');
-        const corazon = await page.locator('.tab-fav .ic').boundingBox();
+      const logo = await page.locator('.marca-radar').boundingBox();
+      assert.ok(!logo || logo.width >= 26, `${donde}: el logo se encogió a ${logo?.width} px`);
+      if (cuenta !== 'sin cuenta') {
+        assert.equal(await page.locator('#c-guardados').textContent(), '12');
+        const corazon = await page.locator('.tab-fav .corazon').boundingBox();
         assert.ok(corazon && corazon.width >= 16, `${donde}: el corazón mide ${corazon?.width} px`);
       }
 
-      // Cada menú cuelga de su botón: con el botón en el lado equivocado, se sale.
-      for (const [boton, menu] of [['#auth-menu-btn', '#auth-menu'], ['#aprende-btn', '#aprende-menu']]) {
-        if (!(await page.locator(boton).count())) continue;
-        await page.locator(boton).click();
-        const caja = await page.locator(menu).boundingBox();
-        assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= width, `${donde}: ${menu} va de ${caja?.x} a ${caja && caja.x + caja.width}`);
-        await page.keyboard.press('Escape');
-      }
+      assert.equal(await page.locator('.pie [data-comunidad]').isVisible(), true, `${donde}: no hay por dónde ir a la comunidad`);
+
+      // El menú cuelga de su botón: con el botón en el lado equivocado, se sale.
+      await page.locator('#aprende-btn').click();
+      const caja = await page.locator('#aprende-menu').boundingBox();
+      assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= width, `${donde}: el menú va de ${caja?.x} a ${caja && caja.x + caja.width}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#aprende-menu').isVisible(), false);
       await context.close();
     }
   }

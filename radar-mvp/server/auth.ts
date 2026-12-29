@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { supabase, clienteDeSesion, DEMO_ELIGE_QUIEN, MODO_DEMO } from '../lib/supabase.js';
+import { conConsentimientos, FALTAN_LOS_TERMINOS } from './consentimiento.js';
 import { loginDeDemo } from './demo/sesion.js';
 import { createLogger } from '../lib/logger.js';
 
@@ -14,6 +15,8 @@ const RegisterSchema = z.object({
   name: z.string().trim().min(2, 'Nombre muy corto').max(80).optional(),
   email: z.string().trim().toLowerCase().email('Correo inválido'),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(72),
+  acceptTerms: z.boolean().default(false),
+  acceptEmails: z.boolean().default(false),
 });
 const LoginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Correo inválido'),
@@ -32,13 +35,14 @@ export interface AuthResult {
 export async function registerUser(input: unknown): Promise<AuthResult> {
   const parsed = RegisterSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
-  const { name, email, password } = parsed.data;
+  const { name, email, password, acceptTerms, acceptEmails } = parsed.data;
+  if (!acceptTerms) return { ok: false, error: FALTAN_LOS_TERMINOS };
 
   const { data, error } = await supabase.auth.admin.createUser({
     email,
     password,
     email_confirm: true, // MVP: sin verificación por correo todavía
-    user_metadata: name ? { name } : {},
+    user_metadata: { ...(name ? { name } : {}), consents: conConsentimientos({}, { terms: true, emails: acceptEmails }) },
   });
 
   if (error) {
@@ -60,10 +64,10 @@ export async function registerUser(input: unknown): Promise<AuthResult> {
           + 'y si olvidaste la contraseña, puedes recuperarla.',
       };
     }
-    log.error(`register ${email}: ${error.message}`);
+    log.error(`registro de ${email.slice(0, 3)}***: ${error.message}`);
     return { ok: false, error: 'No se pudo crear la cuenta. Intenta de nuevo.' };
   }
-  log.info(`Nuevo registro: ${email}`);
+  log.info(`Nuevo registro: ${data.user!.id.slice(0, 8)}`);
   return { ok: true, user: { id: data.user!.id, email, name } };
 }
 

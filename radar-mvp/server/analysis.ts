@@ -7,6 +7,7 @@
  * 3. Pide la opinión a OpenAI (server/ai) — o devuelve la cacheada.
  * 4. Cachea el resultado en features.ai_analysis (evita repetir el gasto).
  */
+import { separarParecidos, type Parecidos } from './parecidos.js';
 import { supabase } from '../lib/supabase.js';
 import {
   loadCityPool, summarizeMarket, evaluateBank, mapType,
@@ -19,6 +20,8 @@ import {
 import { analyzeWithAI, AnalisisIncoherenteError, NoOpenAIKeyError, type AiResult, type AiPropertyFacts } from './ai.js';
 import { recommendInZone, type Rec } from './recommend.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
+import { sinDatosPersonales } from './aviso-sin-datos.js';
+import { enSector, publicaSuPunto, puntoPropio, type UbicacionDeFicha } from './ubicacion.js';
 import { createLogger } from '../lib/logger.js';
 
 const log = createLogger('analysis');
@@ -56,6 +59,34 @@ export async function analyzeProperty(
   return { ok: false, cached: false, error: 'kind inválido' };
 }
 
+/** Lo que hace falta de una fila de `inmuebles` para medirla contra sus parecidos. */
+export type InmuebleAComparar = Record<'id' | 'source' | 'source_id' | 'type' | 'price' | 'area_m2' | 'city' | 'zone' | 'features', any>;
+
+/**
+ * La única cuenta de una ficha: veredicto y parecidos, con los avisos de su ciudad.
+ *
+ * Es el MISMO motor que produce el −X% de la tarjeta (precio por m², cascada de
+ * condicionales). Así el porcentaje y los comparables que lo sustentan salen del mismo
+ * conjunto, en vez de enfrentar un descuento por m² contra una mediana de precios totales.
+ */
+export async function compararInmueble(data: InmuebleAComparar) {
+  const f = (data.features ?? {}) as any;
+  const propio = data.source === 'fincaraiz' ? data.source_id : null;
+  const pool = await loadCityPool(data.city ?? '');
+  const { verdict, parecidos } = separarParecidos(evaluateBank(
+    {
+      id: data.id, source: data.source, source_id: data.source_id, type: data.type,
+      price: num(data.price), area_m2: num(data.area_m2),
+      lat: num(f.lat), lng: num(f.lng), stratum: num(f.stratum),
+      city: data.city, zone: data.zone ?? (f.neighborhood as string | null) ?? null,
+      bedrooms: num(f.bedrooms), garages: num(f.garages),
+    },
+    propio ? pool.filter((r) => r.source_id !== propio) : pool, // no ser su propio comparable
+    { incluirComparables: true },
+  ));
+  return { pool, verdict, parecidos };
+}
+
 /**
  * Contexto de mercado SIN IA (gratis) para una ficha cualquiera — incluidas las
  * del portal, que el motor batch no persiste (releerlas 105K veces sería caro).
@@ -68,7 +99,9 @@ export async function marketOnly(
   ok: boolean; error?: string;
   market?: MarketContext;
   verdict?: ReturnType<typeof evaluateBank>;
+  parecidos?: Parecidos | null;
   recommendations?: Rec[];
+  ubicacion?: UbicacionDeFicha | null;
 }> {
   if (kind === 'remate') {
     const { data } = await supabase
@@ -87,36 +120,21 @@ export async function marketOnly(
   if (!data) return { ok: false, error: 'inmueble no encontrado' };
   const f = (data.features ?? {}) as any;
   const zone = data.zone ?? (f.neighborhood as string | null) ?? null;
-
-  const propio = data.source === 'fincaraiz' ? data.source_id : null;
-  const pool = await loadCityPool(data.city ?? '');
+  const { pool, verdict, parecidos } = await compararInmueble(data);
   const market = summarizeMarket(pool, data.city ?? '', data.type, {
     zone, lat: num(f.lat), lng: num(f.lng),
     bedrooms: num(f.bedrooms), garages: num(f.garages),
-    excludeSourceId: propio,
+    excludeSourceId: data.source === 'fincaraiz' ? data.source_id : null,
   });
-
-  // Veredicto del MISMO motor que produce el −X% de la tarjeta (precio por m²,
-  // cascada de condicionales). Es lo que se le muestra al usuario: así el
-  // porcentaje y los comparables que lo sustentan salen del mismo conjunto, en vez
-  // de enfrentar un descuento por m² contra una mediana de precios totales.
-  const verdict = evaluateBank(
-    {
-      id: data.id, source: data.source, source_id: data.source_id, type: data.type,
-      price: num(data.price), area_m2: num(data.area_m2),
-      lat: num(f.lat), lng: num(f.lng), stratum: num(f.stratum),
-      city: data.city, zone,
-      bedrooms: num(f.bedrooms), garages: num(f.garages),
-    },
-    propio ? pool.filter((r) => r.source_id !== propio) : pool, // no ser su propio comparable
-  );
 
   const recommendations = await recommendInZone({
     excludeKind: kind, excludeId: id, city: data.city, type: data.type,
     zone, lat: num(f.lat), lng: num(f.lng),
     minDiscount: verdict.discount_pct ?? num(data.discount_pct) ?? 0,
   });
-  return { ok: true, market, verdict, recommendations };
+  // Los bancos no publican el punto. Los avisos de portal de su sector ya están leídos: con ellos se sitúa.
+  const ubicacion = publicaSuPunto(data.source) && puntoPropio(f) ? null : enSector(zone, data.city, pool);
+  return { ok: true, market, verdict, parecidos, recommendations, ubicacion };
 }
 
 /**
@@ -346,7 +364,8 @@ async function analyzeRemate(id: string, refresh: boolean): Promise<AnalyzeResul
     avaluo_cop: num(safeData.appraisal_value), postura_cop: num(safeData.minimum_bid),
     postura_pct: num(safeData.minimum_bid_pct), banco_demandante: f.is_bank_plaintiff === true,
   };
-  const avisoText = (f.copia_publicacion as string | null) ?? safeData.description ?? undefined;
+  const aviso = (f.copia_publicacion as string | null) ?? safeData.description;
+  const avisoText = aviso ? sinDatosPersonales(aviso) : undefined;
 
   try {
     const ai = await analyzeWithAI(facts, market, avisoText);

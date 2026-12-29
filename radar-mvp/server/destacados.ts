@@ -24,6 +24,7 @@ import { esPlausible } from '../engine/plausibilidad.js';
 import { rotarSemanal, semanaISO } from '../engine/rotacion.js';
 import { periodoDe } from './cupo.js';
 import { claveDeCiudad } from './nombres.js';
+import type { OportunidadSemanal } from './oportunidad-semanal.js';
 
 export type FuenteDestacado = 'portal' | 'banco' | 'remate';
 
@@ -414,10 +415,11 @@ const porIndice = (a: FichaDestacada, b: FichaDestacada): number =>
  * limpio (engine/remates-legal.ts). Entre iguales manda la audiencia más próxima,
  * que es lo único accionable: un remate a seis meses no sirve para decidir hoy.
  */
-const porRemate = (a: FichaDestacada, b: FichaDestacada): number =>
-  Number(b.origen_demandante === 'bancario') - Number(a.origen_demandante === 'bancario')
-  || String(a.auction_date ?? '9999').localeCompare(String(b.auction_date ?? '9999'))
+const porAudiencia = (a: FichaDestacada, b: FichaDestacada): number =>
+  String(a.auction_date ?? '9999').localeCompare(String(b.auction_date ?? '9999'))
   || String(a.id).localeCompare(String(b.id));
+const porRemate = (a: FichaDestacada, b: FichaDestacada): number =>
+  Number(b.origen_demandante === 'bancario') - Number(a.origen_demandante === 'bancario') || porAudiencia(a, b);
 
 const grupoUnico = (fichas: FichaDestacada[], preview: number): GrupoDestacados[] =>
   [{ clave: 'todas', etiqueta: null, detalle: null, fichas, preview: Math.min(preview, fichas.length) }];
@@ -690,7 +692,8 @@ function elegirDeFuente(
   if (fuente === 'portal') return unaPorCiudad(pool, semana, reparto);
   if (fuente === 'banco') return repartidasPorDescuento(pool, semana, reparto);
   const ventana = [...pool].sort(porRemate).slice(0, tamanos.poolSemana);
-  return rotarSemanal(ventana, semana).slice(0, tamanos.porFuenteTop).sort(porRemate);
+  // Se eligen por riesgo jurídico y se enseñan por fecha: es lo que dice el texto del bloque.
+  return rotarSemanal(ventana, semana).slice(0, tamanos.porFuenteTop).sort(porAudiencia);
 }
 
 /**
@@ -707,7 +710,7 @@ function elegirDeFuente(
  *
  *  · Portal, una por ciudad, y bancos, una por tramo de rebaja. Las que se ven
  *    juntas van de mayor a menor descuento contra el mercado de su propia zona.
- *  · Remates, por RIESGO JURÍDICO. La base legal de toda subasta en Colombia es
+ *  · Remates, elegidos por RIESGO JURÍDICO y enseñados por fecha de audiencia. La base legal de toda subasta en Colombia es
  *    el 70% del avalúo, así que casi todos los avisos sanos dan el mismo 30% y
  *    ordenarlos por descuento sería ordenar por ruido. Lo que los separa es si el
  *    demandante es un banco —proceso hipotecario estándar, título más limpio— y
@@ -738,17 +741,17 @@ export function bloqueDeFuente(
       // Llamar «mercancía» a la casa de alguien es frío para lo que se está
       // vendiendo, y la frase explicaba una obviedad del canal.
       criterio: `Una oportunidad por ciudad, todas al menos ${DESCUENTO_MIN_PORTADA_PORTAL}% por debajo de `
-        + 'ofertas similares de su zona.',
+        + 'ofertas similares de su sector.',
     },
     banco: {
       id: 'bancos',
-      titulo: 'Lo mejor de la semana en cartera de bancos',
+      titulo: 'Lo mejor de la semana en inmuebles de banco',
       icono: 'bank',
       // Fuera «aquí manda la diferencia relativa, no la rebaja bruta»: explicaba
       // cómo ordenamos por dentro, no qué está mirando quien lee. Y de paso
       // pedía perdón por un descuento pequeño antes de que nadie se quejara.
       criterio: 'Inmuebles que los bancos recibieron de clientes que no pudieron pagar su crédito y '
-        + 'ahora quieren vender, ordenados por descuento contra ofertas similares de su zona.',
+        + 'ahora quieren vender, ordenados por descuento contra ofertas similares de su sector.',
     },
     remate: {
       id: 'remates',
@@ -764,11 +767,9 @@ export function bloqueDeFuente(
       // Y la base del 70% no es universal: en segunda o tercera licitación baja,
       // y hay fichas reales al 100%. Decirlo como ley sin excepciones deja al
       // usuario con una expectativa que la propia ficha contradice.
-      criterio: 'Subastas ante un juez con audiencia futura. No se ordenan por descuento: la postura '
-        + 'mínima la fija el juzgado y suele ser un porcentaje del avalúo, así que casi todas parten '
-        + 'de un punto parecido. Se ordenan por audiencia más próxima. Que el demandante sea un banco '
-        + 'no garantiza que el inmueble esté libre de problemas: revisa el expediente y las '
-        + 'condiciones de entrega antes de participar.',
+      // La cautela completa va debajo de la lista, que es donde se decide.
+      criterio: 'Subastas ante un juez, empezando por la audiencia más próxima. La postura mínima la fija '
+        + 'el juzgado. Que demande un banco no garantiza que el inmueble esté libre de problemas.',
     },
   };
   const meta = META[fuente];
@@ -798,6 +799,8 @@ export interface Destacados {
   total: number;
   /** Las que se pintan antes de que nadie pulse nada. */
   visibles: number;
+  /** La que abre la portada. La pone `queries.ts`: hay que medirla contra la base. */
+  semanal?: OportunidadSemanal | null;
 }
 
 /** Cuántas fichas de un bloque se pintan de entrada. */

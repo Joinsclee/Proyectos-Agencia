@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from '../lib/env.js';
 import {
   AccountSyncSchema,
   RadarAlertInputSchema,
@@ -8,6 +9,8 @@ import {
   commercialPlanFromMetadata,
   entitledPlanFromMetadata,
   isAlertDue,
+  alertasQueCubre,
+  huellaDeAlerta,
   maxAlertsForPlan,
   readAlerts,
   readDeliveryHistory,
@@ -15,7 +18,7 @@ import {
   subscriptionStatusFromMetadata,
   type RadarAlert,
 } from './commercial.js';
-import { huellaDeAlerta, principalesDeAlertas } from './notifications.js';
+import { principalesDeAlertas } from './notifications.js';
 
 test('normaliza planes históricos al catálogo comercial', () => {
   assert.equal(commercialPlanFromMetadata(undefined), 'free');
@@ -270,4 +273,39 @@ test('dos alertas gemelas mandan un solo correo, y gana la de ventana más antig
   const apagada = alerta({ id: 'apagada', active: false });
   const m2 = principalesDeAlertas([apagada, gemelas[0]]);
   assert.equal(m2.get('nueva'), 'nueva');
+});
+
+test('el plan cubre las primeras búsquedas activas; las iguales cuentan una vez y las pausadas no cuentan', () => {
+  const alerta = (extra: Partial<RadarAlert> & { id: string }): RadarAlert => ({
+    city: 'armenia', budget: '200', type: [], active: true, frequency: 'weekly',
+    createdAt: '2026-07-29T22:47:22.265Z', updatedAt: '2026-07-29T22:47:22.265Z', ...extra,
+  });
+  const alertas = [
+    alerta({ id: 'pausada', city: 'cali', active: false }),
+    alerta({ id: 'primera', city: 'pasto' }),
+    alerta({ id: 'gemela', city: 'pasto' }),
+    alerta({ id: 'segunda', city: 'neiva' }),
+  ];
+
+  assert.deepEqual([...alertasQueCubre('free', alertas)], ['primera', 'gemela']);
+  assert.deepEqual([...alertasQueCubre('pro', alertas)], ['primera', 'gemela', 'segunda']);
+});
+
+test('lo que concede un administrador y las cortesías vencen en su fecha', () => {
+  const ahora = new Date('2027-01-10T12:00:00Z');
+  const con = (origen: string, hasta?: string) => entitledPlanFromMetadata({
+    subscription_status: 'active', plan: 'pro', subscription_source: origen, subscription_valid_until: hasta,
+  }, ahora);
+  const [ayer, manana] = ['2027-01-09T12:00:00Z', '2027-01-11T12:00:00Z'];
+
+  assert.deepEqual([con('admin', manana), con('admin', ayer)], ['pro', 'free']);
+  assert.equal(con('admin'), 'pro', 'sin fecha no vence');
+
+  const antes = env.RADAR_DEMO_PLAN;
+  try {
+    env.RADAR_DEMO_PLAN = '1';
+    assert.equal(con('demo', ayer), 'pro', 'mientras se regala, cualquiera puede volver a pedirla');
+    env.RADAR_DEMO_PLAN = '0';
+    assert.deepEqual([con('demo', manana), con('demo', ayer)], ['pro', 'free']);
+  } finally { env.RADAR_DEMO_PLAN = antes; }
 });

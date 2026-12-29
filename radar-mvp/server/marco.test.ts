@@ -1,11 +1,11 @@
 /**
- * El pie de todas las páginas: Planes, los términos y a quién escribirle.
+ * La cabecera y el pie de todas las páginas: Planes, los términos y a quién escribirle.
  *
  * En el celular y sin cuenta no había forma de llegar a Planes. Y el contacto lo pone una
  * variable: mientras no exista no se enseña nada en su lugar.
  */
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { abrirPagina, leerPublico } from './demo/pagina-de-prueba.js';
 import { arrancarServidor } from './demo/servidor-de-prueba.js';
@@ -18,16 +18,31 @@ test('desde el pie de cualquier página se llega a Planes y a los términos, sin
   assert.ok(paginas.includes('index.html') && paginas.includes('login.html'));
   for (const pagina of paginas) {
     const [pie = ''] = /<footer[\s\S]*<\/footer>/.exec(await leerPublico(pagina)) ?? [];
-    assert.match(pie, /<a href="\/planes">Planes<\/a>/, `${pagina}: sin Planes en el pie`);
-    assert.match(pie, /<a href="\/terminos">Términos/, `${pagina}: sin los términos en el pie`);
+    assert.match(pie, /<a [^>]*href="\/planes">Planes<\/a>/, `${pagina}: sin Planes en el pie`);
+    assert.match(pie, /<a [^>]*href="\/terminos">Términos/, `${pagina}: sin los términos en el pie`);
   }
+});
+
+test('todas las páginas llevan la misma cabecera, escrita una sola vez, menos crear cuenta', async () => {
+  const carpeta = new URL('./public/', import.meta.url);
+  const cabeceras = new Set<string>();
+  // Crear cuenta e ingresar llevan solo el logotipo: ahí no hay nada más que hacer.
+  for (const pagina of paginas.filter((nombre) => nombre !== 'login.html')) {
+    const suyo = await readFile(new URL(pagina, carpeta), 'utf8');
+    assert.doesNotMatch(suyo, /class="[^"]*\b(?:cuenta-bar|tabs-bar)\b/, `${pagina}: tiene su propia cabecera`);
+    assert.equal(suyo.split('<!--CABECERA-->').length, 2, `${pagina}: la cabecera va una vez`);
+    const [cabecera = ''] = /<header[^>]*cabecera[\s\S]*?<\/header>/.exec(await leerPublico(pagina)) ?? [];
+    assert.ok(cabecera, `${pagina}: se sirve sin cabecera`);
+    cabeceras.add(cabecera);
+  }
+  assert.equal(cabeceras.size, 1);
 });
 
 /** Abre una página con ese contacto configurado y devuelve sus enlaces de ayuda. */
 async function ayudaEn(html: string, ayudaUrl: string | null, responde = true) {
   const pagina = await abrirPagina({
     html,
-    guiones: ['pie.js'],
+    guiones: ['marco.js'],
     responder: (ruta) => {
       assert.equal(ruta, '/api/config');
       if (!responde) throw new TypeError('Failed to fetch');
@@ -50,7 +65,7 @@ test('sin un contacto, ninguna página ofrece ayuda', async () => {
 test('con un contacto, sale en el pie de todas y en la confirmación de pago', async () => {
   const correo = 'mailto:ayuda@radar.example';
   for (const html of paginas) {
-    assert.match(await leerPublico(html), /<script src="\/pie\.js"><\/script>/, `${html} no carga pie.js`);
+    assert.match(await leerPublico(html), /<script src="\/marco\.js"><\/script>/, `${html} no carga marco.js`);
     const enlaces = await ayudaEn(html, correo);
     assert.deepEqual(enlaces.map((e) => e.id), html === 'pago.html' ? ['ayuda-pie', 'ayuda-pago'] : ['ayuda-pie'], html);
     for (const enlace of enlaces) {

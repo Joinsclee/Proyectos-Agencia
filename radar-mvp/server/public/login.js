@@ -1,6 +1,8 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+const esc = (valor) => String(valor).replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let mode = 'register';
 /** ¿Puede el servidor mandar el correo de recuperación? Lo dice `/api/config`. */
 let recuperacionDisponible = false;
@@ -21,19 +23,13 @@ const fichaPendiente = (() => {
   try { return window.__fichaPendiente?.leer() || null; } catch { return null; }
 })();
 
+/** Qué gana quien rellena el formulario. Lo que ya guardó en este navegador, o el inmueble que dejó a medias, van primero. */
 function pendingSubtitle(register) {
-  // Quien llega desde una ficha no viene a "crear una cuenta": viene a ver ESA
-  // ficha. Prometerle la vuelta es lo que convierte el formulario en un trámite
-  // que vale la pena, y por eso este mensaje gana a cualquier otro.
-  if (fichaPendiente) {
-    return register
-      ? 'Crea tu cuenta y te devolvemos a la ficha que estabas viendo.'
-      : 'Ingresa y te devolvemos a la ficha que estabas viendo.';
-  }
+  if (fichaPendiente) return 'Al entrar vuelves al inmueble que estabas viendo.';
   // Donde se acabó la sesión de alguien, lo que haya puede ser suyo: solo pasa a su cuenta.
   const tieneDueno = localStorage.getItem('radar_cuenta_v1');
   if (!savedSimulations.length || (register && tieneDueno)) {
-    return register ? 'Empieza a ver las oportunidades antes que nadie.' : 'Ingresa para ver tus oportunidades.';
+    return register ? 'Descubre 20 oportunidades de inmuebles al mes, gratis.' : 'Ingresa para ver tus oportunidades.';
   }
   if (tieneDueno) return 'Si entras con la misma cuenta de antes, pasa a ella lo que guardaste aquí.';
   return register
@@ -43,47 +39,75 @@ function pendingSubtitle(register) {
 
 function renderPendingContext() {
   const box = $('pending-context');
-  const frases = [];
-  // El subtítulo ya prometió la vuelta; aquí se NOMBRA la ficha, que es lo que
-  // convierte la promesa en comprobable: el usuario ve que el sistema sabe cuál
-  // es antes de darle un solo dato suyo. Repetir la promesa sería ruido.
-  if (fichaPendiente) {
-    frases.push(fichaPendiente.titulo
-      ? `Ficha guardada: ${fichaPendiente.titulo}.`
-      : 'Ficha guardada en este dispositivo.');
-  }
-  if (savedSimulations.length) {
-    frases.push(savedSimulations.length === 1
-      ? 'Guardada en este dispositivo: 1 simulación.'
-      : `Guardadas en este dispositivo: ${savedSimulations.length} simulaciones.`);
-  }
-  if (!frases.length) {
-    box.hidden = true;
-    return;
-  }
-  box.textContent = frases.join(' ');
-  box.hidden = false;
+  box.hidden = !savedSimulations.length;
+  box.textContent = savedSimulations.length === 1
+    ? 'Guardada en este dispositivo: 1 simulación.'
+    : `Guardadas en este dispositivo: ${savedSimulations.length} simulaciones.`;
+}
+
+/** Al lado del formulario, el inmueble que se estaba viendo: es lo que se viene a buscar. */
+function pintarFicha({ kind, id, titulo, visto }) {
+  $('volver').href = `/?kind=${kind}&id=${encodeURIComponent(id)}`;
+  $('volver').hidden = false;
+  $('entrada-titular').textContent = 'Te falta un paso para ver la dirección y el contacto';
+  $('entrada-texto').hidden = true;
+  $('entrada-mapa').hidden = true;
+  if (!visto) return; // Una nota de antes de guardar lo que se veía.
+  const remate = kind === 'remate';
+  const foto = /^(https:\/\/|\/(?!\/))/.test(visto.foto ?? '') ? visto.foto : '';
+  const caja = $('entrada-ficha');
+  caja.innerHTML = `<div class="entrada-foto">${foto ? `<img src="${esc(foto)}" alt="">` : RadarTarjetas.sinFoto(visto, kind)}</div>
+    <p class="valor">${remate ? 'Remate judicial' : RadarRegla.valoracionHTML(visto)}</p>
+    <p class="precio"><span>${RadarRegla.millonesHTML(remate ? visto.minimum_bid : visto.price)}</span> ${
+  remate ? '<small>Postura mínima</small>' : RadarRegla.diferenciaHTML(visto.discount_pct)}</p>
+    <p>${esc(titulo || RadarTarjetas.titulo(visto))}</p>`;
+  caja.hidden = false;
+  // Una foto que ya no está deja su sitio al recuadro sin foto.
+  caja.querySelector('img')?.addEventListener('error', () => { caja.querySelector('.entrada-foto').innerHTML = RadarTarjetas.sinFoto(visto, kind); });
+}
+
+const cifra = (n) => n.toLocaleString('es-CO');
+
+/** Primero un dibujo con un punto por municipio, que sale al instante. Encima, cuando carga, el mapa de verdad. Sin respuesta se queda la frase. */
+async function pintarMapa() {
+  const pidiendoLuces = fetch('/api/mapa/luces').then((r) => r.json()).catch(() => null);
+  try {
+    const mapa = await (await fetch('/api/mapa')).json();
+    if (!mapa.ok) return;
+    $('entrada-dibujo').innerHTML = `<svg viewBox="0 0 ${mapa.ancho} ${mapa.alto}"><path d="${esc(mapa.apagados)}"/><path class="es-encendido" d="${esc(mapa.encendidos)}"/>${
+      mapa.nombres.map(({ nombre, x, y }) => `<text x="${x + 9}" y="${y + 5}">${esc(nombre)}</text>`).join('')}</svg>`;
+    if (mapa.avisos && mapa.municipios) {
+      $('entrada-titular').textContent = `${cifra(mapa.avisos)} avisos en ${cifra(mapa.municipios)} municipios`;
+      $('entrada-texto').textContent = 'Cada punto dorado es un municipio con avisos de portales o de bancos.';
+    }
+    const { luces, recorrido } = await pidiendoLuces ?? {};
+    if (!luces?.length) return;
+    const montado = await RadarMapaAcceso.montar({
+      caja: $('entrada-calles'), boton: $('entrada-pausa'), formulario: $('cuerpo'), luces, paradas: recorrido,
+    });
+    if (montado) $('entrada-texto').textContent = 'Cada luz es un inmueble que pide menos que los parecidos de su sector.';
+  } catch { /* El mapa acompaña: sin él se puede entrar igual. */ }
 }
 
 function setMode(nextMode) {
   mode = nextMode;
   const register = nextMode === 'register';
-  $('tab-register').classList.toggle('active', register);
-  $('tab-register').setAttribute('aria-selected', String(register));
-  $('tab-login').classList.toggle('active', !register);
-  $('tab-login').setAttribute('aria-selected', String(!register));
-  $('name-field').style.display = register ? 'block' : 'none';
-  $('title').textContent = register ? 'Crea tu cuenta' : 'Bienvenido de nuevo';
+  $('name-field').hidden = !register;
+  $('name').required = register;
+  $('casillas').hidden = !register;
+  $('acepta-terminos').required = register;
+  $('title').textContent = register ? 'Crea tu cuenta' : 'Inicia sesión';
+  document.title = `${register ? 'Crea tu cuenta' : 'Inicia sesión'} · Radar CRECE`;
   $('subtitle').textContent = pendingSubtitle(register);
-  $('submit').textContent = register ? 'Crear cuenta gratis →' : 'Iniciar sesión →';
+  $('submit').textContent = register ? 'Crear cuenta gratis' : 'Iniciar sesión';
+  $('cambio-texto').textContent = register ? '¿Ya tienes cuenta?' : '¿Aún no tienes cuenta?';
+  $('cambiar-modo').textContent = register ? 'Inicia sesión' : 'Crea una gratis';
   const password = $('password');
   password.setAttribute('autocomplete', register ? 'new-password' : 'current-password');
   password.setAttribute('placeholder', register ? 'Mínimo 8 caracteres' : 'Tu contraseña');
+  // Hay contraseñas de antes con menos de ocho, y tienen que poder entrar.
   if (register) password.setAttribute('minlength', '8');
   else password.removeAttribute('minlength');
-  // Solo se ofrece recuperar al iniciar sesión: al crear la cuenta todavía no hay
-  // contraseña que olvidar.
-  // Solo si el servidor puede mandar el correo (ver `recuperacionDisponible`).
   $('olvide-fila').hidden = register || !recuperacionDisponible;
   mostrarRecuperacion(false);
   hideMsg();
@@ -92,29 +116,33 @@ function setMode(nextMode) {
 /**
  * Intercambia el formulario de acceso por el de recuperación, en el mismo sitio.
  *
- * No es una página aparte a propósito: quien acaba de fallar la contraseña está
- * a mitad de una tarea, y mandarlo a otra pantalla le hace perder de vista dónde
- * estaba y qué venía a hacer. Las pestañas de arriba también se ocultan mientras
- * tanto, porque ahí no está eligiendo entre entrar y registrarse.
+ * No es una página aparte: quien acaba de fallar la contraseña está a mitad de una tarea. El cambio entre
+ * crear e ingresar se esconde mientras tanto, porque ahí no está eligiendo eso.
  */
 function mostrarRecuperacion(visible) {
   $('form').hidden = visible;
   $('form-olvide').hidden = !visible;
-  const tabs = document.querySelector('.tabs');
-  if (tabs) tabs.style.display = visible ? 'none' : '';
-  // El aviso de registro no aplica aquí: nadie está creando una cuenta.
-  const legal = $('legal');
-  if (legal) legal.hidden = visible;
-  if (visible) {
-    $('title').textContent = 'Recupera tu acceso';
-    $('subtitle').textContent = 'Te mandamos un enlace para elegir una contraseña nueva.';
-    // Se arrastra lo que ya escribió en el formulario de acceso: volver a teclear
-    // el mismo correo es trabajo que ya hizo.
-    const escrito = $('email').value.trim();
-    if (escrito) $('olvide-email').value = escrito;
-    $('olvide-email').focus();
-  }
+  $('cambio').hidden = visible;
+  if (!visible) return;
+  $('title').textContent = 'Recupera tu acceso';
+  $('subtitle').textContent = 'Te mandamos un enlace para elegir una contraseña nueva.';
+  // Volver a teclear el mismo correo es trabajo que ya hizo.
+  const escrito = $('email').value.trim();
+  if (escrito) $('olvide-email').value = escrito;
+  $('olvide-email').focus();
 }
+
+/**
+ * A dónde se va al entrar. Solo a las páginas de Radar que mandan aquí a mitad de algo: cualquier otra
+ * dirección que venga en `next` la pudo escribir otra persona.
+ */
+const VUELTAS = new Set(['/pago', '/planes', '/cuenta', '/comparador']);
+const destino = (() => {
+  try {
+    const pedido = new URL(new URLSearchParams(location.search).get('next') ?? '/', location.origin);
+    return pedido.origin === location.origin && VUELTAS.has(pedido.pathname) ? pedido.pathname + pedido.search : '/';
+  } catch { return '/'; }
+})();
 
 /**
  * Guarda la sesión completa, no solo el token de acceso.
@@ -132,11 +160,11 @@ function guardarSesion(data) {
 function showMsg(text, ok) {
   const message = $('msg');
   message.textContent = text;
-  message.className = 'msg ' + (ok ? 'ok' : 'err');
+  message.className = `mensaje ${ok ? 'ok' : 'error'}`;
 }
 
 function hideMsg() {
-  $('msg').className = 'msg';
+  $('msg').className = 'mensaje';
   $('msg').textContent = '';
 }
 
@@ -157,21 +185,23 @@ $('form-olvide').addEventListener('submit', async (evento) => {
     });
     const data = await res.json();
     aviso.textContent = data.ok ? data.mensaje : (data.error || 'No se pudo enviar. Inténtalo de nuevo.');
-    aviso.className = 'msg ' + (data.ok ? 'ok' : 'err');
+    aviso.className = `mensaje ${data.ok ? 'ok' : 'error'}`;
     // El botón NO vuelve a habilitarse tras un envío correcto: reenviar en bucle
     // no acelera nada y el correo puede tardar un par de minutos en llegar.
     if (!data.ok) { boton.disabled = false; boton.textContent = 'Enviarme el enlace'; }
     else boton.textContent = 'Enlace enviado';
   } catch {
     aviso.textContent = 'Se cortó la conexión. Inténtalo de nuevo.';
-    aviso.className = 'msg err';
+    aviso.className = 'mensaje error';
     boton.disabled = false;
     boton.textContent = 'Enviarme el enlace';
   }
 });
 
-$('tab-register').addEventListener('click', () => setMode('register'));
-$('tab-login').addEventListener('click', () => setMode('login'));
+$('cambiar-modo').addEventListener('click', () => {
+  setMode(mode === 'register' ? 'login' : 'register');
+  $(mode === 'register' ? 'name' : 'email').focus();
+});
 
 /**
  * Los permisos que hay que pedirle a cada proveedor.
@@ -200,7 +230,10 @@ async function entrarCon(proveedor, nombre) {
     // Se deja constancia de con quién se va, para que la página de vuelta pueda
     // nombrarlo si algo falla. Sin esto decía «no se pudo iniciar sesión con
     // Google» a quien lo había intentado con Microsoft.
-    try { sessionStorage.setItem('radar_oauth', proveedor); } catch { /* modo privado */ }
+    try {
+      sessionStorage.setItem('radar_oauth', proveedor);
+      sessionStorage.setItem('radar_oauth_destino', destino);
+    } catch { /* modo privado */ }
     const permisos = PERMISOS_OAUTH[proveedor];
     location.href = `${supabaseUrl.origin}/auth/v1/authorize?provider=${proveedor}`
       + `&redirect_to=${redirect}${permisos ? `&scopes=${encodeURIComponent(permisos)}` : ''}`;
@@ -243,7 +276,10 @@ $('google-btn').addEventListener('click', () => entrarCon('google', 'Google'));
 })();
 
 renderPendingContext();
-setMode('register');
+if (fichaPendiente) pintarFicha(fichaPendiente);
+else void pintarMapa();
+// «Ingresar» trae directo a iniciar sesión.
+setMode(location.hash === '#ingresar' ? 'login' : 'register');
 
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -251,7 +287,11 @@ $('form').addEventListener('submit', async (event) => {
   const button = $('submit');
   button.disabled = true;
   const payload = { email: $('email').value, password: $('password').value };
-  if (mode === 'register') payload.name = $('name').value;
+  if (mode === 'register') {
+    payload.name = $('name').value;
+    payload.acceptTerms = $('acepta-terminos').checked;
+    payload.acceptEmails = $('acepta-correos').checked;
+  }
 
   try {
     const response = await fetch('/api/auth/' + mode, {
@@ -267,7 +307,7 @@ $('form').addEventListener('submit', async (event) => {
     }
 
     if (mode === 'register') {
-      showMsg('¡Cuenta creada! Iniciando sesión…', true);
+      showMsg('Cuenta creada. Entrando…', true);
       const loginResponse = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -276,34 +316,19 @@ $('form').addEventListener('submit', async (event) => {
       const loginData = await loginResponse.json();
       if (loginData.ok) {
         guardarSesion(loginData);
-        location.href = '/';
+        location.href = destino;
       } else {
         setMode('login');
         $('email').value = payload.email;
         button.disabled = false;
       }
     } else {
-      showMsg('¡Bienvenido! Entrando…', true);
+      showMsg('Entrando…', true);
       guardarSesion(data);
-      window.setTimeout(() => (location.href = '/'), 500);
+      window.setTimeout(() => (location.href = destino), 500);
     }
   } catch {
     showMsg('Error de conexión. Intenta de nuevo.', false);
     button.disabled = false;
   }
 });
-
-/*
- * El vídeo de fondo se detiene si la persona pidió reducir movimiento.
- *
- * `autoplay loop` no lo consulta por su cuenta, y la hoja de estilos no puede
- * pausar un vídeo. Quien activa esa preferencia lo hace por vértigo o migraña:
- * un bucle de imágenes en movimiento detrás del formulario es justo lo que se
- * quería evitar. Se queda el póster, que dice lo mismo sin moverse.
- */
-try {
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    const video = document.querySelector('.promo video');
-    if (video) { video.pause(); video.removeAttribute('autoplay'); video.removeAttribute('loop'); }
-  }
-} catch { /* si matchMedia no existe, el vídeo se queda como estaba */ }

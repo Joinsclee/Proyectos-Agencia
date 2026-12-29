@@ -100,6 +100,8 @@ process.env.SUPABASE_URL = 'https://ejemplo.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'clave-inventada-para-las-pruebas';
 process.env.RADAR_ASISTENTE_WEBHOOK = WEBHOOK;
 process.env.RADAR_ASISTENTE_SECRETO = SECRETO;
+process.env.RADAR_PUBLIC_URL = 'https://radar.ejemplo.co';
+process.env.N8N_CREDENCIAL_OPENAI_ID = 'credencial-openai-inventada';
 const { preguntarAlAsistente } = await import('./asistente-n8n.js');
 const { construirWorkflow } = await import('../scripts/n8n-asistente.js');
 

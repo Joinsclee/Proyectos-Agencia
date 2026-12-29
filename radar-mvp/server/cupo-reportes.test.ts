@@ -13,6 +13,7 @@ import {
   consumirCupoReportes,
   estadoCupoReportes,
   leerCupoReportes,
+  reporteSinGastar,
   yaReportado,
   type CupoReportes,
 } from './cupo-reportes.js';
@@ -130,4 +131,11 @@ test('reportes: el cupo de reportes y el de fichas no se pisan', () => {
   const trasReporte = consumirCupoReportes(leerCupoReportes(metadata, ahora), 'f-1', 'free');
   assert.equal(trasReporte.consumido, true);
   assert.equal(leerCupo(metadata, ahora).desbloqueadas.length, 20, 'las fichas siguen intactas');
+});
+
+test('reportes: se sabe de antemano cuáles no gastan, para no esconder el botón a quien agotó el mes', () => {
+  const agotado = { periodo: '2026-07', generados: Array.from({ length: 20 }, (_, i) => `ficha-${i}`) };
+  assert.equal(reporteSinGastar(agotado, 'ficha-3', true), true, 'ya la descargó este mes');
+  assert.equal(reporteSinGastar(agotado, 'otra', false), true, 'la ficha es abierta para todos');
+  assert.equal(reporteSinGastar(agotado, 'otra', true), false);
 });

@@ -40,6 +40,8 @@
   let turnos = [];
 
   let abierto = false;
+  /** Lo que tenía el foco al abrirlo. */
+  let loAbrio = null;
   let enviando = false;
   let adjunto = null;
   let disponible = false;
@@ -170,7 +172,7 @@
     hilo.innerHTML = turnos.map((t) => {
       if (t.de === 'usuario') {
         return `<div class="asis-msg asis-yo"><p>${esc(t.texto)}</p>${
-          t.archivo ? `<span class="asis-adj">📎 ${esc(t.archivo)}</span>` : ''}</div>`;
+          t.archivo ? `<span class="asis-adj">Adjunto: ${esc(t.archivo)}</span>` : ''}</div>`;
       }
       if (t.de === 'accion') {
         // El número puede faltar si la carga del listado falló: se dice lo que se
@@ -184,7 +186,7 @@
           : `Listo en ${donde}.`;
         return `<div class="asis-accion">
           <p>${cuantas}</p>
-          <button type="button" class="asis-ver">Ver las propiedades</button>
+          <button type="button" class="boton boton-chico asis-ver">Ver las propiedades</button>
         </div>`;
       }
       return `<div class="asis-msg asis-bot">${formatear(t.texto)}</div>`;
@@ -405,8 +407,8 @@
       <p><strong>Se te acabaron las consultas de este mes.</strong></p>
       <p>Puedes seguir usando el Radar con normalidad${
         dias ? `, y el ${dias === 1 ? 'mañana' : `día 1, en ${dias} días`} vuelves a tener consultas` : ''
-      }. Con el plan Pro no hay límite.</p>
-      <a class="asis-cta" href="/planes">Quitar el límite</a>`;
+      }. Con Radar Pro no hay límite.</p>
+      <a class="boton boton-chico" href="/planes">Quitar el límite</a>`;
     hilo.appendChild(aviso);
     hilo.scrollTop = hilo.scrollHeight;
   }
@@ -415,14 +417,14 @@
 
   function abrir() {
     abierto = true;
+    loAbrio = document.activeElement;
     $('asistente-panel').classList.add('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'false');
     $('asistente-btn').setAttribute('aria-expanded', 'true');
     pintarTurnos();
     pintarCupo();
-    // En un móvil el teclado tapa medio panel; enfocar en el escritorio ahorra un
-    // clic y en el móvil molesta, así que solo se hace donde ayuda.
-    if (window.innerWidth > 760) $('asistente-texto').focus();
+    // En un celular el teclado taparía medio panel: ahí el foco va al botón de cerrar.
+    $(window.innerWidth > 760 ? 'asistente-texto' : 'asistente-cerrar').focus();
   }
 
   function cerrar() {
@@ -433,7 +435,10 @@
     $('asistente-panel').classList.remove('abierto');
     $('asistente-panel').setAttribute('aria-hidden', 'true');
     $('asistente-btn').setAttribute('aria-expanded', 'false');
-    $('asistente-btn').focus();
+    // Se abre también desde una ficha: el foco vuelve a quien lo abrió, si sigue en la página.
+    const vuelta = loAbrio?.isConnected && loAbrio !== document.body ? loAbrio : $('asistente-btn');
+    loAbrio = null;
+    vuelta.focus();
   }
 
   // ───────────────────────── arranque ─────────────────────────
@@ -488,7 +493,7 @@
       const clip = $('asistente-adjuntar');
       if (clip) clip.hidden = true;
       const pie = document.querySelector('.asis-pie');
-      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte del plan completo.';
+      if (pie) pie.textContent = 'Escríbeme tu pregunta. Adjuntar documentos e imágenes es parte de Radar Pro.';
     }
     if (Array.isArray(window.__asistenteLimites)) limites = null;
   }
@@ -523,9 +528,12 @@
       const chip = e.target.closest('.asis-chip');
       if (chip) enviar(chip.textContent);
     });
+    // Antes que nadie: debajo puede haber una ficha, y Escape la cerraba a la vez.
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && abierto) cerrar();
-    });
+      if (e.key !== 'Escape' || !abierto) return;
+      e.preventDefault();
+      cerrar();
+    }, true);
     // Quien acaba de entrar o de salir cambia de estado sin recargar la página.
     window.addEventListener('storage', (e) => {
       if (e.key === 'radar_token') iniciar();

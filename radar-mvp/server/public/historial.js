@@ -104,8 +104,9 @@
     function volver() {
       if (volviendo) return;
       capa = null;
-      if (nivelDe(historia.state)) irAtras(1);
-      else alCerrar();
+      const nivel = nivelDe(historia.state);
+      if (nivel <= 1) alCerrar(); // Debajo está el listado: se ve ya, sin esperar al navegador.
+      if (nivel) irAtras(1);
     }
 
     /** La X, Escape y tocar fuera. Cierra todo, salvo un aviso encima de una ficha: ahí vuelve la ficha. */

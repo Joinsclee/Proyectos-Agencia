@@ -80,6 +80,8 @@ export function diaBogota(iso: string | Date): string {
   return new Date(t + HORAS_BOGOTA * 3_600_000).toISOString().slice(0, 10);
 }
 
+export const hoyEnBogota = (): string => diaBogota(new Date());
+
 /** `numeric`/`int` de Postgres pueden llegar como texto según el driver. */
 function entero(valor: unknown): number {
   const n = Number(valor);

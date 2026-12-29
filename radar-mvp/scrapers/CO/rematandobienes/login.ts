@@ -142,6 +142,8 @@ async function main() {
     log.info('   Publicada: la corrida automática del servidor ya puede usarla.');
   } catch (e) {
     log.error('   NO se pudo publicar en la base. La sesión sirve en este equipo, pero el cron seguirá fallando.', e);
+    await browser.close();
+    process.exit(3);
   }
   log.info('   Re-login solo si expira.');
 

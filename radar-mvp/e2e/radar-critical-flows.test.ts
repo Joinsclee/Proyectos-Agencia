@@ -35,7 +35,7 @@ async function waitForHealth(timeoutMs = 60_000) {
 async function waitForResults(page: Page) {
   await page.waitForFunction(() => {
     const value = document.getElementById('count')?.textContent || '';
-    return /\d[\d.,]*\s+resultados?/.test(value);
+    return /\d[\d.,]*\s+inmuebles?/.test(value);
   }, undefined, { timeout: 30_000 });
   assert.ok(await page.locator('#grid article.card').count(), 'La grilla debe contener al menos un inmueble');
 }
@@ -55,10 +55,10 @@ async function esperarPortada(page: Page) {
 }
 
 /**
- * Lo que en una tarjeta explica por qué se destaca: su descuento, el velo que lo
- * anuncia o, en un remate, el avalúo con su postura (`.card-sub` es solo de remates).
+ * Lo que en una tarjeta explica por qué se destaca: cuánto menos pide o, en un remate,
+ * qué parte del avalúo es la postura mínima (en las filas, junto al precio).
  */
-const MOTIVO = '.opp-badge, .lock-overlay, .card-sub';
+const MOTIVO = '.opp-badge:not(:empty), .card-sub, .fila-precio small';
 
 /** Lo que `load()` espera por el listado en `app.js` antes de decir «No se pudo cargar». */
 const ESPERA_DEL_LISTADO_S = 25;
@@ -75,16 +75,11 @@ async function hayRemates(page: Page): Promise<boolean> {
   return (await respuesta.json()).total > 0;
 }
 
-/** Abre uno de los bloques que la ficha trae plegados, como lo haría una persona. */
-async function desplegarEnLaFicha(page: Page, titulo: string) {
-  await page.locator('#modal .bloque-sec > summary').filter({ hasText: titulo }).click();
-}
-
 /** Cambia de pestaña y espera a que quede seleccionada, sin adivinar tiempos. */
 async function irAPestana(page: Page, pestana: string) {
-  await page.locator(`button[data-tab="${pestana}"]`).click();
+  await page.locator(`#tabs [data-tab="${pestana}"]`).click();
   await page.waitForFunction(
-    (destino) => document.querySelector(`button[data-tab="${destino}"]`)?.getAttribute('aria-current') === 'page',
+    (destino) => document.querySelector(`#tabs [data-tab="${destino}"]`)?.getAttribute('aria-current') === 'page',
     pestana,
     { timeout: 30_000 },
   );
@@ -344,14 +339,14 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       await irAPestana(page, 'portal');
       await page.locator('#grid .skeleton-card').first().waitFor();
-      assert.equal(await page.locator('#grid .skeleton-card').count(), 9);
+      assert.ok(await page.locator('#grid .skeleton-card').count() >= 8, 'la espera no llena la primera pantalla');
       assert.equal(await page.locator('#grid').getAttribute('aria-busy'), 'true');
       assert.equal(await page.locator('#loading').getAttribute('role'), 'status');
 
       await waitForResults(page);
       assert.equal(await page.locator('#grid .skeleton-card').count(), 0);
       assert.equal(await page.locator('#grid').getAttribute('aria-busy'), null);
-      assert.equal(await page.locator('#loading').isVisible(), false);
+      assert.equal(await page.locator('#loading').textContent(), '', 'sigue anunciando que carga');
       assertClean();
     } finally {
       await context.close();
@@ -391,7 +386,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // Un bloque por fuente, que es como el cliente describió el producto. El de
       // remates no se exige: sin ninguno que destacar, el servidor lo retira a
       // propósito (`destacados.test.ts`: «un bloque sin fichas no se anuncia»).
-      const titulos = (await page.locator('#home .home-bloque h3').allTextContents()).map((t) => t.trim());
+      const titulos = (await page.locator('#home .home-bloque h2').allTextContents()).map((t) => t.trim());
       assert.deepEqual(titulos, portada.bloques.map((b: any) => b.titulo));
       for (const esperado of ['portal', 'banco']) {
         assert.ok(
@@ -461,8 +456,10 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       const seccion = page.locator('#home .home-bloque').nth(indice);
       const tarjetas = seccion.locator('article.card');
-      assert.equal(await tarjetas.count(), grupo.preview,
-        'la portada pintó de entrada algo distinto del recorte que mandó el servidor');
+      // Puede enseñar alguna menos que el recorte: la última casilla es de la invitación.
+      const deEntrada = await tarjetas.count();
+      assert.ok(deEntrada > 0 && deEntrada <= grupo.preview,
+        `la portada pintó ${deEntrada} de entrada y el servidor mandó enseñar ${grupo.preview}`);
 
       // Expandir no puede costar una petición: las fichas ya llegaron —y ya pasaron
       // por el muro— en la respuesta de la portada. Una segunda ruta sería una
@@ -474,7 +471,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       page.on('request', espia);
 
       const boton = seccion.locator('.home-mas-btn').first();
-      assert.match((await boton.textContent()) ?? '', /Ver las \d+ restantes/);
+      assert.equal(await boton.textContent(), `Mostrar ${grupo.fichas.length - deEntrada} más`);
       await boton.click();
       await tarjetas.nth(grupo.fichas.length - 1).waitFor();
       assert.equal(await tarjetas.count(), grupo.fichas.length);
@@ -487,10 +484,10 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await tarjetas.filter({ has: page.locator(MOTIVO) }).count(), grupo.fichas.length);
 
       // Y se puede volver a plegar.
-      assert.match((await boton.textContent()) ?? '', /Ver solo las primeras/);
+      assert.match((await boton.textContent()) ?? '', /Mostrar menos/);
       await boton.click();
-      await tarjetas.nth(grupo.preview).waitFor({ state: 'detached' });
-      assert.equal(await tarjetas.count(), grupo.preview);
+      await tarjetas.nth(deEntrada).waitFor({ state: 'detached' });
+      assert.equal(await tarjetas.count(), deEntrada);
 
       assertClean();
     } finally {
@@ -582,6 +579,28 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await page.waitForFunction(() => !location.search.includes('city='), undefined, { timeout: 30_000 });
       await waitForResults(page);
       assert.equal(await page.locator('#f-city').inputValue(), '', 'el botón Limpiar dejó la ciudad puesta');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('una búsqueda sin resultados ofrece quitar cada filtro, y quitar uno vuelve a buscar', async () => {
+    const { context, page } = await openIsolatedPage();
+    try {
+      await page.setViewportSize({ width: 1440, height: 789 });
+      await page.goto(`${baseUrl}/?tab=portal&city=medellin&priceMax=1`, { waitUntil: 'domcontentloaded' });
+      const vacio = page.locator('#empty');
+      await vacio.getByText('Ningún inmueble cumple todo eso').waitFor({ timeout: 30_000 });
+      assert.deepEqual(await vacio.locator('[data-quita-filtro]').allTextContents(), ['Ciudad: Medellín', 'Precio: hasta $1 millón']);
+      assert.equal(await page.locator('#filter-count').isVisible(), false, 'los dos filtros ya se ven en la barra');
+
+      await vacio.locator('[data-quita-filtro="f-priceMax"]').click();
+      await waitForResults(page);
+      assert.equal(await vacio.isVisible(), false);
+      assert.match(page.url(), /city=medellin/);
+      assert.doesNotMatch(page.url(), /priceMax/);
+      assert.equal(await page.locator('#precio-rapido').inputValue(), '');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'results', 'el foco no se pierde con el botón que ya no está');
     } finally {
       await context.close();
     }
@@ -697,10 +716,11 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await esperarPortada(page);
+      await page.getByRole('heading', { level: 1, name: /Oportunidades Inmobiliarias/i }).waitFor();
       await irAPestana(page, 'portal');
       await waitForResults(page);
 
-      await page.getByRole('heading', { level: 1, name: /Oportunidades Inmobiliarias/i }).waitFor();
+      await page.getByRole('heading', { level: 1, name: 'Portales' }).waitFor();
       assert.equal(await page.locator('#tabs .tab-btn[aria-current="page"]').getAttribute('data-tab'), 'portal');
 
       const config = await page.evaluate(async () => {
@@ -744,7 +764,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
     }
   });
 
-  test('muestra el canon estimado y recalcula la rentabilidad con comparables de arriendo', async () => {
+  test('muestra el arriendo estimado y recalcula la rentabilidad con comparables de arriendo', async () => {
     const { context, page, assertClean } = await openIsolatedPage();
     try {
       await page.route('**/api/rental-market?*', async (route) => {
@@ -782,12 +802,11 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
-      await desplegarEnLaFicha(page, 'Costos de compra y rentabilidad');
       const rentalPanel = page.locator('[data-rental-market]');
       // «Canon» se retiró del producto: es vocabulario de abogado y el propio cliente
       // no conocía la palabra. Ahora dice «Valor de arrendamiento estimado».
       await rentalPanel.getByText('Valor de arrendamiento estimado').waitFor();
-      assert.match(await rentalPanel.textContent() ?? '', /4[.\s]850[.\s]000\/mes/);
+      assert.match(await rentalPanel.textContent() ?? '', /4[.\s]850[.\s]000 al mes/);
       assert.match(await page.locator('[data-rent]').inputValue(), /4[.\s]850[.\s]000/);
       assert.match(await page.locator('.rent-result').textContent() ?? '', /\d+[,.]\d+%/);
       assertClean();
@@ -814,11 +833,12 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       await waitForResults(page);
       await page.locator('#grid article.card .card-open').first().click();
 
-      await desplegarEnLaFicha(page, 'Descargar el reporte');
       const cta = page.locator('.reporte-box .reporte-cta');
       await cta.waitFor();
       assert.equal(await cta.evaluate((el) => el.tagName), 'A', 'al anónimo se le ofrece un enlace, no un botón');
       assert.match(new URL(await cta.getAttribute('href') ?? '', baseUrl).pathname, /^\/login$/);
+      // En computador los botones pequeños miden menos: lo que se toca con el dedo es esto.
+      await page.setViewportSize({ width: 390, height: 844 });
       const alto = await cta.evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(alto >= 44, `El objetivo táctil debe ser de al menos 44px (medido: ${alto}px)`);
       assert.match(
@@ -857,7 +877,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
 
       // La web pinta la portada antes de saber si hay sesión: Guardados asoma ese
       // instante y se retira. Lo que no puede es quedarse.
-      await page.locator('button[data-tab="guardados"]').waitFor({ state: 'hidden', timeout: 10_000 });
+      await page.locator('.tab-btn[data-tab="guardados"]').waitFor({ state: 'hidden', timeout: 10_000 });
       // El corazón se retira junto con la pestaña: dejar uno sin la otra sería
       // dar un botón de guardar que no lleva a ninguna parte.
       assert.equal(await page.locator('#home .fav-btn:visible').count(), 0);
@@ -887,7 +907,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       const password = page.locator('#password');
       assert.equal(await password.getAttribute('minlength'), '8');
       assert.equal(await password.getAttribute('autocomplete'), 'new-password');
-      await page.getByRole('tab', { name: 'Iniciar sesión' }).click();
+      await page.getByRole('button', { name: 'Inicia sesión' }).click();
       assert.equal(await password.getAttribute('minlength'), null);
       assert.equal(await password.getAttribute('autocomplete'), 'current-password');
 
@@ -970,25 +990,26 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       if (alertDispatch.status() === 503) assert.equal(alertDispatchBody.configured, false);
 
       await page.goto(`${baseUrl}/planes`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: 'Elige cuánto quieres profundizar' }).waitFor();
+      await page.getByRole('heading', { name: 'Planes', exact: true }).waitFor();
       await page.getByText('$49.900', { exact: false }).waitFor();
       // Son tres estados y se ven distintos. Mientras Radar Pro se regala, lo dice el precio
-      // y no hay insignia. Sin cortesía, la insignia dice si se puede hacer el pago de prueba
-      // o si todavía no hay cómo pagar: «Próximamente», por decisión de la reunión del
+      // y no hay insignia. Sin cortesía, la insignia dice si el pago es de prueba (cobrando de
+      // verdad tampoco hay) o si todavía no hay cómo pagar: «Próximamente», por decisión de la reunión del
       // 28-jul, para generar expectativa y quedarse con los datos de quien la pide.
       const insignias = (await page.locator('.plan-badge').allTextContents()).map((texto) => texto.trim());
       if (publicConfig.demoPlanActivation) {
         assert.equal((await page.locator('.plan-card.featured .plan-price').textContent())?.trim(), 'Gratis por ahora');
         assert.deepEqual(insignias, []);
       } else {
-        assert.deepEqual(insignias, [publicConfig.paymentDemoReady ? 'Pago de prueba' : 'Próximamente']);
+        const conPagos = publicConfig.paymentSandbox ? ['Pago de prueba'] : [];
+        assert.deepEqual(insignias, publicConfig.paymentReady ? conPagos : ['Próximamente']);
       }
       assert.equal(await page.getByText('sin cobros automáticos', { exact: false }).count() >= 1, true);
       await page.screenshot({ path: `${screenshotsDir}/06-planes-wompi-demo.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/pago?reference=RADAR-ABC123ABC123ABC123ABC123`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'Inicia sesión para consultar el pago' }).waitFor();
-      assert.equal(await page.getByText('Pago de prueba: no se mueve dinero').count(), 1);
+      assert.equal(await page.getByText('Pago de prueba: no se mueve dinero').isVisible(), false, 'sin saber qué pago es, no se dice que sea de prueba');
       await page.screenshot({ path: `${screenshotsDir}/07-pago-demo-signed-out.png`, fullPage: true });
 
       await page.goto(`${baseUrl}/cuenta`, { waitUntil: 'domcontentloaded' });
@@ -996,7 +1017,7 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       assert.equal(await page.locator('#export-csv-link').getAttribute('href'), '/api/account/export.csv');
 
       await page.goto(`${baseUrl}/comparador`, { waitUntil: 'domcontentloaded' });
-      await page.waitForURL(/\/login$/);
+      await page.waitForURL(/\/login\?next=\/comparador/);
       assertClean();
     } finally {
       await context.close();
@@ -1012,14 +1033,14 @@ describe('Radar de Oportunidades · recorridos críticos', { concurrency: 1 }, (
       // Sin 'guardados': esa pestaña solo existe con cuenta, y este recorrido es
       // el de un visitante anónimo en móvil.
       for (const tab of ['home', 'portal', 'bancos', 'remates']) {
-        await page.locator(`button[data-tab="${tab}"]`).waitFor({ state: 'visible' });
+        await page.locator(`#tabs [data-tab="${tab}"]`).waitFor({ state: 'visible' });
       }
       // La barra inferior sigue siendo UNA fila con la pestaña nueva dentro: si se
       // partiera en dos, el pulgar taparía media pantalla de resultados.
       // Se mide por solape y no por coordenada: «Inmuebles de banco» ocupa dos
       // renglones y su botón es 2 px más alto que los demás.
       const enUnaFila = await page.evaluate(() => {
-        const cajas = Array.from(document.querySelectorAll('.tabs-inner button, .tabs-inner a'))
+        const cajas = Array.from(document.querySelectorAll('#tabs button'))
           .map((el) => el.getBoundingClientRect())
           .filter((caja) => caja.width > 0);
         return Math.max(...cajas.map((caja) => caja.top)) < Math.min(...cajas.map((caja) => caja.bottom));

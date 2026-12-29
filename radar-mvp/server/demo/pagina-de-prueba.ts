@@ -7,9 +7,24 @@
  */
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { conPartes } from '../partes.js';
 
-export const leerPublico = (archivo: string): Promise<string> =>
-  readFile(new URL(`../public/${archivo}`, import.meta.url), 'utf8');
+/** Un archivo de `public/` como lo recibe el navegador: las páginas, con su cabecera y su pie. */
+export async function leerPublico(archivo: string): Promise<string> {
+  const contenido = await readFile(new URL(`../public/${archivo}`, import.meta.url), 'utf8');
+  return archivo.endsWith('.html') ? conPartes(contenido) : contenido;
+}
+
+/** Los guiones con los que se escribe una ficha, en el orden en que los carga la página. */
+export const GUIONES_DE_LA_FICHA = [
+  'nombres.js', 'regla.js', 'tarjetas.js', 'piezas.js', 'regla-viva.js', 'compra.js', 'ficha.js', 'ficha-remate.js', 'ficha-viva.js',
+];
+/** Lo que cuelgan esos guiones de la página: `RadarFicha`, `RadarCompra`, `RadarTarjetas`… */
+export async function leerLaFicha(): Promise<Record<string, any>> {
+  const contexto = vm.createContext({});
+  for (const guion of GUIONES_DE_LA_FICHA) vm.runInContext(await leerPublico(guion), contexto, { filename: guion });
+  return contexto;
+}
 
 /** Lo que lee una persona: sin etiquetas ni comentarios y con los espacios en su sitio. */
 export const textoDe = (html: string): string => html
@@ -46,6 +61,7 @@ export interface ElementoDePrueba {
   setAttribute(nombre: string, valor: string): void;
   getAttribute(nombre: string): string | null;
   removeAttribute(nombre: string): void;
+  readonly firstElementChild: ElementoDePrueba | null;
   querySelector(selector: string): ElementoDePrueba | null;
   querySelectorAll(selector: string): ElementoDePrueba[];
   closest(selector: string): ElementoDePrueba | null;
@@ -125,6 +141,7 @@ function crearElemento(registro: Registro, etiqueta = 'div', escritos: Record<st
     setAttribute(nombre, valor) { atributos.set(nombre, String(valor)); },
     getAttribute: (nombre) => atributos.get(nombre) ?? null,
     removeAttribute(nombre) { atributos.delete(nombre); },
+    get firstElementChild() { return dentro[0] ?? null; },
     querySelector: (selector) => uno.querySelectorAll(selector)[0] ?? null,
     querySelectorAll: (selector) => dentro.filter((otro) => cumple(otro, selector)),
     closest: (selector) => (cumple(uno, selector) ? uno : padre?.closest(selector) ?? null),
@@ -159,17 +176,20 @@ export interface OpcionesDePagina {
   guardado?: Record<string, string>;
   /** Qué contesta el servidor a cada ruta. */
   responder?: (ruta: string, peticion: RequestInit) => Respuesta | Promise<Respuesta>;
+  /** Lo que dejó puesto otro guion que aquí no se puede correr: el del mapa necesita un navegador. */
+  globales?: Record<string, unknown>;
 }
 
-export async function abrirPagina({ html, guiones, direccion = '/', token = null, guardado = {}, responder }: OpcionesDePagina) {
+export async function abrirPagina({ html, guiones, direccion = '/', token = null, guardado = {}, responder, globales = {} }: OpcionesDePagina) {
   const registro: Registro = { elementos: new Map(), activo: null, focos: [] };
   const { elementos } = registro;
   const pagina = await leerPublico(html);
   const almacen = new Map(Object.entries({ ...(token ? { radar_token: token } : {}), ...guardado }));
-  for (const { etiqueta, atributos } of etiquetasDe(pagina)) {
-    if (atributos.id) elementos.set(atributos.id, crearElemento(registro, etiqueta, atributos));
-  }
+  const escritos = etiquetasDe(pagina).map(({ etiqueta, atributos }) => crearElemento(registro, etiqueta, atributos));
+  for (const uno of escritos) if (uno.id) elementos.set(uno.id, uno);
   const peticiones: string[] = [];
+  const destinos: string[] = [];
+  const pestana = new Map<string, string>();
   const pendientes: Array<{ cuando: number; f: () => void; n: number }> = [];
   let reloj = Date.UTC(2026, 11, 27, 15);
 
@@ -188,13 +208,17 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   const cuerpo = crearElemento(registro, 'body');
   Object.defineProperty(documento, 'activeElement', { get: () => registro.activo ?? cuerpo });
   const contexto = vm.createContext({
+    ...globales,
     document: Object.assign(documento, {
       getElementById: (id: string) => elementos.get(id) ?? null,
+      querySelector: (selector: string) => escritos.find((uno) => uno.isConnected && cumple(uno, selector)) ?? null,
+      querySelectorAll: (selector: string) => escritos.filter((uno) => uno.isConnected && cumple(uno, selector)),
       createElement: (etiqueta: string) => crearElemento(registro, etiqueta),
       body: cuerpo,
       cookie: '',
     }),
-    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, reload() {} },
+    location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, reload() {}, replace(a: string) { destinos.push(a); } },
+    sessionStorage: { getItem: (clave: string) => pestana.get(clave) ?? null, setItem(clave: string, valor: string) { pestana.set(clave, valor); } },
     localStorage: {
       getItem: (clave: string) => almacen.get(clave) ?? null,
       setItem(clave: string, valor: string) { almacen.set(clave, String(valor)); },
@@ -202,6 +226,8 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
     },
     fetch: pedir,
     URL, URLSearchParams, AbortController, atob, console,
+    // Sin hojas de estilo nada está fijo ni escondido por ellas.
+    getComputedStyle: () => ({ position: 'static', display: 'block' }),
     addEventListener() {},
     setTimeout: (f: () => void, espera = 0) => pendientes.push({ cuando: reloj + espera, f, n: pendientes.length }),
     clearTimeout(n: number) { const uno = pendientes[n - 1]; if (uno) uno.cuando = Infinity; },
@@ -234,6 +260,10 @@ export async function abrirPagina({ html, guiones, direccion = '/', token = null
   };
   return {
     peticiones, asentar,
+    /** A qué páginas mandó, en orden. */
+    destinos,
+    /** Lo guardado solo para esta pestaña. */
+    pestana,
     /** Cada vez que un guion mueve el foco, en orden. */
     focos: registro.focos,
     /** Dónde está el foco ahora. */

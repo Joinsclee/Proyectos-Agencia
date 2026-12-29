@@ -65,12 +65,71 @@ test('sin cuenta, ninguna lista deja salir la hoja ni la fuente de una ficha cer
     'la lista de bancos tiene que incluir alguna a la que se le quitó la hoja');
 });
 
+test('el mapa de «Crea tu cuenta» no enseña el punto exacto ni de qué ficha es', async () => {
+  const { estado, json, texto } = await pedir('/api/mapa/luces');
+  assert.equal(estado, 200);
+  assert.ok(json.luces.length > 5, 'sin luces no se prueba nada');
+  assert.equal((await pedir('/api/mapa')).json.luces, undefined, 'el dibujo no espera por las luces');
+  const conPunto = inmuebles.filter((f) => f.features.lat !== null);
+  const exactos = new Set(conPunto.map((f) => `${f.features.lng},${f.features.lat}`));
+  assert.deepEqual([...json.luces, ...json.recorrido.map((p: any) => [p.lng, p.lat])].filter((l) => exactos.has(l.join(','))), []);
+  assert.deepEqual(conPunto.filter((f) => texto.includes(f.id)).map((f) => f.id), []);
+});
+
+/** Las fichas cerradas que haya en una respuesta, estén donde estén. */
+function cerradasEn(valor: any): unknown[] {
+  if (!valor || typeof valor !== 'object') return [];
+  return valor._bloqueada ? [valor] : Object.values(valor).flatMap(cerradasEn);
+}
+
+test('una ficha cerrada no trae el punto exacto: ni en las listas ni al abrirla', async () => {
+  const cerrada = inmuebles.find((f) => f.source === 'fincaraiz' && esDePago(f))!;
+  for (const ruta of ['/api/home', '/api/portal', '/api/bancos?pageSize=48', '/api/todas']) {
+    const filas = JSON.stringify(cerradasEn((await pedir(ruta)).json));
+    assert.notEqual(filas, '[]', `${ruta} no trajo ninguna cerrada: así no prueba nada`);
+    assert.doesNotMatch(filas, /"(lat|lng)":-?\d/, ruta);
+  }
+  const { json } = await pedir(`/api/property?kind=portal&id=${cerrada.id}`);
+  const ficha = json.property ?? json.data ?? json;
+  assert.equal(ficha._ubicacion.nivel, 'kilometro');
+  assert.notEqual(ficha._ubicacion.lat, cerrada.features.lat);
+  assert.notEqual(ficha._ubicacion.lng, cerrada.features.lng);
+  assert.ok(!JSON.stringify(json).includes(String(cerrada.features.lat)));
+});
+
+test('sin cuenta no sale el expediente de ningún remate, tampoco de los que se ven gratis', async () => {
+  const gratis = remates.filter((f) => accesoRemateFicha(f, 'anonimo').completa && f.defendant);
+  assert.ok(gratis.length, 'sin remates gratis con expediente no se prueba nada');
+  const suyos = gratis.flatMap((f) => [f.defendant, f.trustee, f.case_number, f.matricula_inmobiliaria, f.address, f.source_url, f.description, f.features.copia_publicacion])
+    .filter(Boolean).map((dato) => JSON.stringify(dato));
+  const uno = gratis[0]!;
+  for (const ruta of ['/api/home', '/api/todas?pageSize=100', '/api/remates?pageSize=100', `/api/property?kind=remate&id=${uno.id}`]) {
+    const { texto } = await pedir(ruta);
+    assert.deepEqual(suyos.filter((dato) => texto.includes(dato)), [], ruta);
+  }
+  const { json } = await pedir(`/api/property?kind=remate&id=${uno.id}`);
+  assert.deepEqual([json.data._bloqueada, json.data._acceso.sinExpediente], [undefined, true], 'no se cobra: solo pide cuenta');
+  assert.equal(json.data.minimum_bid, uno.minimum_bid);
+
+  const analisis = await pedir('/api/analyze', { cuerpo: { kind: 'remate', id: uno.id } });
+  assert.deepEqual([analisis.estado, analisis.json.requiere], [401, 'registro'], 'el análisis cita el aviso');
+
+  const conCuenta = await pedir(`/api/property?kind=remate&id=${uno.id}`, { cuenta: 'gratis' });
+  assert.equal(conCuenta.json.data.defendant, uno.defendant);
+});
+
 test('sin cuenta, la ficha de banco cerrada llega sin su hoja y avisa de que existe', async () => {
   const { json, texto } = await pedir(`/api/property?kind=banco&id=${conHoja.id}`);
   assert.equal(json.data._bloqueada, true);
   assert.equal(json.data._hoja_reservada, true);
   assert.equal(json.data.image_url, null);
   assert.deepEqual(fugasEn(texto), []);
+});
+
+test('la foto recortada se puede enseñar en un correo, que la pide desde otro sitio', async () => {
+  const res = await fetch(`${servidor.url}/img/banco/${conHoja.id}`);
+  assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'image/webp']);
+  assert.equal(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
 });
 
 test('las sugerencias cercanas no llevan la fuente de nadie ni la hoja de una cerrada', async () => {

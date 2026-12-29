@@ -116,7 +116,7 @@ test('una ciudad escrita de dos formas se ofrece una vez, y elegirla trae las do
 test('el correo de alerta, el reporte, el resumen de la cuenta y el título escriben la misma ciudad', async () => {
   process.env.SUPABASE_URL ??= 'https://ci-placeholder.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY ??= 'ci-placeholder-service-role-key-000000';
-  const { buildAlertDigestHtml, buildAlertDigestText } = await import('./notifications.js');
+  const { buildAlertDigestHtml, buildAlertDigestText } = await import('./correo-alerta.js');
   const { datosDeInmueble } = await import('./reporte.js');
   const { construirResumenCuenta } = await import('./resumen-cuenta.js');
   const { metaDeUrl } = await import('./seo.js');
@@ -139,11 +139,10 @@ test('el correo de alerta, el reporte, el resumen de la cuenta y el título escr
   const reporte = datosDeInmueble({
     kind: 'remate',
     fila: { id: 'r', city: 'monteria', department: 'cordoba', property_type: 'house', source: 'rematandobienes', features: {} },
-    comparables: null, arriendo: null, plan: 'suscrito',
+    mercado: null, arriendo: null,
   });
   assert.equal(reporte.titulo, 'Casa en Montería');
   assert.equal(reporte.ciudad, 'Montería');
-  assert.equal(reporte.departamento, 'Córdoba');
   assert.equal(reporte.fuente, 'Rama Judicial de Colombia');
 
   const resumen = construirResumenCuenta({
@@ -159,7 +158,9 @@ test('el correo de alerta, el reporte, el resumen de la cuenta y el título escr
 
 test('un barrio o un departamento que ya trae mayúsculas no se toca', () => {
   assert.equal(nombreDeLugar('PH Torres II'), 'PH Torres II');
-  assert.equal(nombreDeLugar('Verbenal san antonio'), 'Verbenal san antonio');
+  assert.equal(nombreDeLugar('Los andes'), 'Los Andes');
+  assert.equal(nombreDeLugar('San Antonio de prado'), 'San Antonio de prado');
+  assert.equal(nombreDeLugar('Verbenal san antonio'), 'Verbenal San Antonio');
   assert.equal(nombreDeLugar('norte de santander'), 'Norte de Santander');
   assert.equal(nombreDeLugar('atlantico'), 'Atlántico');
   assert.equal(nombreDeLugar('villa nueva'), 'Villa Nueva', 'es un barrio: no se convierte en el municipio');
@@ -218,14 +219,15 @@ test('una lista de ciudades se ofrece por su nombre y en orden, con las que la c
   assert.deepEqual(opcionesDeCiudad([], []), []);
 });
 
-test('el ámbito de la comparación nombra la ciudad con su tilde y deja el resto como viene', () => {
+test('el ámbito de la comparación nombra la ciudad con su tilde y escribe los decimales con coma', () => {
   // El motor lo escribe con la clave de la base: la ficha decía «bogota (toda la ciudad)».
   assert.equal(
     nombreDelAmbito({ scope: 'ciudad', city: 'bogota', scope_label: 'bogota (toda la ciudad)' }),
     'Bogotá (toda la ciudad)',
   );
-  assert.equal(nombreDelAmbito({ scope: 'zona', city: 'bogota', scope_label: 'barrio Chapinero' }), 'barrio Chapinero');
-  assert.equal(nombreDelAmbito({ scope: 'radio', city: 'bogota', scope_label: '1.5 km a la redonda' }), '1.5 km a la redonda');
+  // Al comparar se dice «sector» y no «barrio» (decisión de Andrés).
+  assert.equal(nombreDelAmbito({ scope: 'zona', city: 'barranquilla', scope_label: 'barrio villa carolina' }), 'sector Villa Carolina');
+  assert.equal(nombreDelAmbito({ scope: 'radio', city: 'bogota', scope_label: '1.5 km a la redonda' }), '1,5 km a la redonda');
   assert.equal(nombreDelAmbito(null), '');
 });
 

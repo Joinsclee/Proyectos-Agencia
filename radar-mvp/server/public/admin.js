@@ -290,7 +290,7 @@ const SERIES_CORRIDAS = [
 
 function renderCorridas(scraping, ventanaDias) {
   const destino = document.getElementById('corridas-grafica');
-  const tarjeta = destino.closest('.viz-card');
+  const tarjeta = destino.closest('.account-card');
   const globo = prepararGlobo(tarjeta);
   destino.replaceChildren();
   pintarLeyenda('corridas-leyenda', SERIES_CORRIDAS);
@@ -415,7 +415,7 @@ function claseTrabajo(trabajo) {
 
 function renderTrabajos(trabajos) {
   const destino = document.getElementById('trabajos-grafica');
-  const tarjeta = destino.closest('.viz-card');
+  const tarjeta = destino.closest('.account-card');
   const globo = prepararGlobo(tarjeta);
   destino.replaceChildren();
   pintarLeyenda('trabajos-leyenda', SERIES_TRABAJOS);
@@ -709,7 +709,7 @@ function marcasDeEjeCliente(maximo, objetivo = 4) {
 function renderQueue(items) {
   const list = document.getElementById('commercial-queue-list');
   if (!items.length) {
-    list.innerHTML = '<div class="empty-state">No hay solicitudes ni suscripciones para gestionar.</div>';
+    list.innerHTML = '<div class="nota">No hay solicitudes ni suscripciones para gestionar.</div>';
     return;
   }
   list.innerHTML = items.map((item) => `
@@ -741,7 +741,7 @@ function renderQueue(items) {
           Motivo o referencia
           <input data-subscription-note maxlength="500" placeholder="Ej. prueba autorizada por 7 días">
         </label>
-        <button class="portal-button" type="button" data-update-subscription>Aplicar cambio</button>
+        <button class="boton boton-chico" type="button" data-update-subscription>Aplicar cambio</button>
       </div>
     </article>
   `).join('');
@@ -809,12 +809,12 @@ async function loadZonas() {
   const retry = document.getElementById('zonas-retry');
   mostrar('grupo-inventario');
   retry.hidden = true;
-  message.className = 'message';
+  message.className = 'mensaje';
   message.textContent = 'Calculando el inventario por ciudad…';
   try {
     const data = await adminFetch('/api/admin/oportunidades-por-zona');
     renderZonas(data);
-    message.className = 'message';
+    message.className = 'mensaje';
     // Separador «·» y no punto: `toLocaleString('es-CO')` ya termina en «a. m.»
     // y encadenar un punto dejaba un «a. m..» a la vista del cliente.
     message.textContent = `Corte del inventario ${new Date(data.generadoEn).toLocaleString('es-CO')} · `
@@ -822,7 +822,7 @@ async function loadZonas() {
   } catch (error) {
     // Que falle el inventario no puede tumbar el resto del panel: la operación
     // comercial se sigue pudiendo usar aunque Supabase se demore en los conteos.
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = `No se pudo calcular el inventario por zona: ${error.message}`;
     retry.hidden = false;
   }
@@ -833,7 +833,7 @@ async function loadMetricas() {
   const retry = document.getElementById('metricas-retry');
   mostrar('grupo-sistema');
   retry.hidden = true;
-  message.className = 'message';
+  message.className = 'mensaje';
   message.textContent = 'Leyendo el histórico de corridas…';
   try {
     const data = await adminFetch('/api/admin/metricas');
@@ -841,14 +841,17 @@ async function loadMetricas() {
     renderCorridas(data.scraping, data.ventanaDias);
     // Los procesos se llaman como la fuente que revisan: se leen igual que en la app.
     renderTrabajos(data.trabajos.map((t) => ({ ...t, nombre: RadarNombres.fuente(t.nombre) })));
-    const vencidos = data.trabajos.filter((t) => t.vencido).length;
-    message.className = vencidos ? 'message error' : 'message ok';
-    message.textContent = vencidos
-      ? `${plural(vencidos, 'trabajo automático pasado de su cadencia', 'trabajos automáticos pasados de su cadencia')}.`
-        + ` Corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`
-      : `Todos los trabajos habilitados están dentro de su cadencia · corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`;
+    const cuantos = (cuales) => data.trabajos.filter((t) => t.habilitado && cuales(t)).length;
+    const vencidos = cuantos((t) => t.vencido);
+    const conError = cuantos((t) => t.estado === 'error');
+    const pegas = [
+      vencidos && plural(vencidos, 'trabajo automático pasado de su cadencia', 'trabajos automáticos pasados de su cadencia'),
+      conError && plural(conError, 'trabajo automático terminó mal o a medias', 'trabajos automáticos terminaron mal o a medias'),
+    ].filter(Boolean);
+    message.className = pegas.length ? 'mensaje error' : 'mensaje ok';
+    message.textContent = `${pegas.join(' · ') || 'Todos los trabajos habilitados terminaron bien y a tiempo'} · corte ${new Date(data.generadoEn).toLocaleString('es-CO')}`;
   } catch (error) {
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = `No se pudieron leer las métricas de operación: ${error.message}`;
     retry.hidden = false;
   }
@@ -992,10 +995,10 @@ async function loadParametros() {
     const config = await response.json();
     if (!config || !config.gastos) throw new Error('La configuración no trae los porcentajes');
     pintarParametros(config.gastos);
-    message.className = 'message';
+    message.className = 'mensaje';
     message.textContent = '';
   } catch (error) {
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = `No se pudieron leer los porcentajes vigentes: ${error.message}`;
   }
 }
@@ -1006,12 +1009,12 @@ async function guardarParametros(event) {
   const boton = document.getElementById('param-guardar');
   const revision = actualizarEfecto();
   if (!revision.ok) {
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = 'Corrige los porcentajes antes de guardar.';
     return;
   }
   boton.disabled = true;
-  message.className = 'message';
+  message.className = 'mensaje';
   message.textContent = 'Guardando…';
   try {
     const data = await adminFetch('/api/admin/parametros-gastos', {
@@ -1025,10 +1028,10 @@ async function guardarParametros(event) {
       }),
     });
     pintarParametros(data.parametros);
-    message.className = 'message ok';
+    message.className = 'mensaje ok';
     message.textContent = 'Porcentajes guardados. La próxima ficha que abra cualquier usuario ya los usa.';
   } catch (error) {
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = error.message;
   } finally {
     boton.disabled = false;
@@ -1048,7 +1051,7 @@ async function init() {
   try {
     data = await adminFetch('/api/admin/summary');
   } catch (error) {
-    message.innerHTML = `<h3>Acceso no disponible</h3><p>${esc(error.message)}</p>`;
+    message.innerHTML = `<h2>Acceso no disponible</h2><p>${esc(error.message)}</p>`;
     return;
   }
   document.getElementById('m-users').textContent = data.summary.users.toLocaleString('es-CO');
@@ -1080,9 +1083,9 @@ async function init() {
   void loadParametros();
   void loadZonas();
   const deliveryCopy = data.summary.lastDeliveryAt
-    ? `Último procesamiento registrado ${new Date(data.summary.lastDeliveryAt).toLocaleString('es-CO')}.`
-    : 'Todavía no hay entregas registradas; el panel no presenta métricas simuladas.';
-  message.innerHTML = `<h3>Lectura operativa</h3><p>${deliveryCopy} Corte generado ${new Date(data.summary.generatedAt).toLocaleString('es-CO')}.</p>`;
+    ? `Último procesamiento registrado: ${new Date(data.summary.lastDeliveryAt).toLocaleString('es-CO')}`
+    : 'Todavía no hay entregas registradas';
+  message.innerHTML = `<h2>Lectura operativa</h2><p>${deliveryCopy} · corte ${new Date(data.summary.generatedAt).toLocaleString('es-CO')}</p>`;
 }
 
 document.getElementById('zonas-retry').addEventListener('click', () => { void loadZonas(); });
@@ -1092,7 +1095,7 @@ document.getElementById('param-form').addEventListener('input', () => { actualiz
 document.getElementById('param-restaurar').addEventListener('click', () => {
   if (parametrosGuardados) pintarParametros(parametrosGuardados);
   const message = document.getElementById('param-message');
-  message.className = 'message';
+  message.className = 'mensaje';
   message.textContent = 'Se restauraron los valores vigentes.';
 });
 
@@ -1104,18 +1107,18 @@ document.getElementById('commercial-queue-list').addEventListener('click', async
   const note = item.querySelector('[data-subscription-note]').value.trim();
   const message = document.getElementById('commercial-message');
   button.disabled = true;
-  message.className = 'message';
+  message.className = 'mensaje';
   message.textContent = 'Aplicando cambio…';
   try {
     await adminFetch(`/api/admin/subscriptions/${encodeURIComponent(item.dataset.userId)}`, {
       method: 'PATCH',
       body: JSON.stringify({ status, note }),
     });
-    message.className = 'message ok';
+    message.className = 'mensaje ok';
     message.textContent = 'Suscripción actualizada y registrada en el historial.';
     await init();
   } catch (error) {
-    message.className = 'message error';
+    message.className = 'mensaje error';
     message.textContent = error.message;
   } finally {
     button.disabled = false;
@@ -1123,5 +1126,5 @@ document.getElementById('commercial-queue-list').addEventListener('click', async
 });
 
 init().catch(() => {
-  document.getElementById('admin-message').innerHTML = '<h3>No se pudo cargar el panel</h3><p>Intenta de nuevo en unos minutos.</p>';
+  document.getElementById('admin-message').innerHTML = '<h2>No se pudo cargar el panel</h2><p>Intenta de nuevo en unos minutos.</p>';
 });

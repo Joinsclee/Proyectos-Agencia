@@ -332,10 +332,7 @@ export async function markStaleInmuebles(
     p_threshold: threshold,
   });
 
-  if (error) {
-    log.error(`markStaleInmuebles(${source}): ${error.message}`);
-    return { incremented: 0, deactivated: 0 };
-  }
+  if (error) throw new Error(`No se dio de baja lo que ${source} ya no publica: ${error.message}`);
 
   const row = Array.isArray(data) ? data[0] : data;
   const incremented = Number(row?.incremented ?? 0);
@@ -358,10 +355,7 @@ export async function markStaleRentalListings(
     p_run_start: runStartISO,
     p_threshold: threshold,
   });
-  if (error) {
-    log.error(`markStaleRentalListings(${source}): ${error.message}`);
-    return { incremented: 0, deactivated: 0 };
-  }
+  if (error) throw new Error(`No se dieron de baja los arriendos que ${source} ya no publica: ${error.message}`);
   const row = Array.isArray(data) ? data[0] : data;
   return {
     incremented: Number(row?.incremented ?? 0),

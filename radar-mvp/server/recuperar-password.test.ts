@@ -88,3 +88,14 @@ test('recuperar: quien tiene correo Y Google sí puede recuperar', async () => {
   assert.equal(proveedorExterno({ identities: [] }), null);
   assert.equal(proveedorExterno(null), null);
 });
+
+test('recuperar: sin correo configurado se dice, y se dice igual a todos', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('no hay nada que consultar'));
+  const { solicitarRecuperacion } = await import('./recuperar-password.js');
+
+  const r = await solicitarRecuperacion({ email: 'persona@ejemplo.test' });
+
+  assert.equal(r.ok, false);
+  assert.match((r as { error: string }).error, /no podemos enviar correos/i);
+});

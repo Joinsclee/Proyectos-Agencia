@@ -24,7 +24,8 @@ const ORDEN_MAX_MS = 60_000;
 const PAPELES = `
   create role postgres login createrole createdb bypassrls;
   create role anon; create role authenticated; create role service_role bypassrls;
-  grant anon, authenticated, service_role to postgres;`;
+  -- Desde Postgres 16, sin esto postgres no puede ponerle un plazo a service_role. En Supabase sí puede.
+  grant anon, authenticated, service_role to postgres with admin option;`;
 
 /** Lo que Supabase concede de fábrica en un proyecto nuevo. */
 const CONCESIONES_DE_SUPABASE = `

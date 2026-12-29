@@ -4,9 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { leerPublico, textoDe, tokenDe } from './pagina-de-prueba.js';
+import { GUIONES_DE_LA_FICHA, leerPublico, textoDe, tokenDe } from './pagina-de-prueba.js';
 
-const [app, sesion, nombres] = await Promise.all(['app.js', 'sesion.js', 'nombres.js'].map(leerPublico));
+const [app, sesion, marco, ...deLaFicha] = await Promise.all(['app.js', 'sesion.js', 'marco.js', ...GUIONES_DE_LA_FICHA].map(leerPublico));
 
 /** El trozo de `app.js` que va de un texto a otro. */
 function trozo(desde: string, hasta: string): string {
@@ -24,20 +24,24 @@ function escucha(desde: string): string {
 const PAGINAS = {
   'la aplicación': {
     guion: [
-      nombres,
+      ...deLaFicha,
       sesion,
+      marco,
       trozo('const mismoLugar', '/** La zona solo aporta'),
-      trozo('const RADAR_SETUP_DISMISSED_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
-      trozo('function consumoDelPlan', 'function conectarMenuDeCuenta'),
+      trozo('const GUEST_SIMULATIONS_KEY', '/**\n * La bienvenida de una cuenta nueva.'),
+      trozo('function renderAuthBar', '/**\n * Esconde de la interfaz'),
       trozo('function aplicarVisibilidadDeCuenta', 'function updateFavCount'),
       trozo('window.__toggleFav', "document.addEventListener('click', (event) => {\n  const target = event.target instanceof Element ? event.target.closest('.fav-btn"),
       trozo('function normalizeRadarPreferences', '/**\n * ¿Ya se aplicó solo el Radar guardado'),
       trozo('const radarSetupState', '/**\n * Municipios que forman un mismo mercado'),
+      trozo('const enfocarEnMiRadar', "$('radar-setup').addEventListener('change'"),
       escucha("$('radar-setup').addEventListener('click'"),
-      trozo('window.__recalcGastos', '// ── Análisis preliminar automático'),
+      trozo('const GASTOS = ', '/** Lo que contesta `pedirJSON` cuando'),
+      trozo('/** Cómo se llama una ficha para una persona.', '// ---------- Reporte descargable'),
+      trozo('let ventanaPuesta = null;', "for (const caja of [$('ventana')"),
+      trozo('/** Lo que `ficha.js` necesita saber', 'function apuntarOrigen('),
+      escucha("$('modal').addEventListener('input'"),
       trozo('async function loadGuardados', 'function renderPager'),
-      trozo('const importeEditable', 'const cap = '),
-      trozo('function gastosSection', 'function fmtDate'),
     ].join('\n'),
     pedir: 'fetchConSesion',
   },
@@ -100,63 +104,77 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       let relojes: Array<{ vence: () => void; ms: number }> = [];
       /** Lo que hay abierto encima del listado. */
       let capa: { ficha: { kind: string; id: string } | null; ventana: string | null } | null = null;
+      /** Lo que hace la ficha cuando se escribe en ella. */
+      let alEscribir: (evento: object) => void = () => assert.fail('nadie escucha lo que se escribe');
       /** Las veces que el teclado vuelve a la ventana. */
       let alTeclado = 0;
       const caja = (): Caja => ({ innerHTML: '', alPulsar: () => assert.fail('aquí no escucha nadie') });
-      const [barra, miRadar, ventana] = [caja(), caja(), caja()];
+      const [consumo, barra, miRadar, ventana] = [caja(), caja(), caja(), caja()];
       /** Donde salen los guardados, o lo que se dice si no hay. */
-      const listado = { grid: { innerHTML: '' }, pager: { innerHTML: '' }, empty: { innerHTML: '', style: {} } };
+      const listado = { grid: { innerHTML: '' }, legend: { innerHTML: '' }, empty: { innerHTML: '', hidden: true } };
       /** Las calculadoras de las fichas abiertas. */
       const calculadoras: object[] = [];
       const escuchando = (en: Caja) => (_: string, f: Caja['alPulsar']) => { en.alPulsar = f; };
       const elementos: Record<string, object> = {
+        'consumo-slot': consumo,
         authbar: barra,
         'radar-setup': {
           addEventListener: escuchando(miRadar),
+          querySelector: () => null,
           get innerHTML() { return miRadar.innerHTML; },
           set innerHTML(html: string) { miRadar.innerHTML = html; pintadas += 1; },
         },
         ...listado,
-        'modal-content': ventana,
-        modal: { contains: () => false },
-        'modal-close': { focus: () => { alTeclado += 1; } },
+        'ventana-contenido': ventana,
+        ventana: {
+          open: false, showModal() {}, close() {}, contains: () => false,
+          querySelector: () => ({ focus: () => { alTeclado += 1; } }),
+        },
+        modal: { addEventListener: (_: string, f: typeof alEscribir) => { alEscribir = f; } },
       };
       const estado = { tab: 'portal', loadSeq: 0 };
       /** Las pestañas que se ponen y se quitan según haya cuenta. */
       const secciones: Record<string, { hidden: boolean; click(): void }> = Object.fromEntries(
         ['home', 'guardados'].map((tab) => [`.tab-btn[data-tab="${tab}"]`, { hidden: false, click: () => { estado.tab = tab; } }]),
       );
+      secciones['.tab-fav'] = secciones['.tab-btn[data-tab="guardados"]'];
       pestanas.push(pestana);
       const contexto = vm.createContext({
         localStorage: almacen(pestana), atob, AbortController,
-        fetch: async (url: string, opciones: Parameters<Contestar>[1] & { signal?: AbortSignal } = {}) => Promise.race([
+        // La configuración del marco no es cosa de ninguna de estas pruebas.
+        fetch: async (url: string, opciones: Parameters<Contestar>[1] & { signal?: AbortSignal } = {}) => (url === '/api/config' ? Response.json({}) : Promise.race([
           contestar(url, opciones),
           new Promise<never>((_, cortar) => { opciones.signal?.addEventListener('abort', () => cortar(opciones.signal?.reason)); }),
-        ]),
+        ])),
         setTimeout: (vence: () => void, ms: number) => { relojes = [...relojes, { vence, ms }]; },
         addEventListener: (tipo: string, f: (e: object) => void) => { pestana.oyentes.push([tipo, f]); },
         location: { reload() { pestana.recargas += 1; } },
         document: {
           addEventListener: escuchando(ventana),
+          getElementById: (id: string) => elementos[id] ?? null,
           body: { classList: { toggle() {} } },
           querySelector: (selector: string) => secciones[selector] ?? assert.fail(`nadie esperaba ${selector}`),
           querySelectorAll: (selector: string) => (selector === '.calc' ? calculadoras : assert.fail(`nadie esperaba ${selector}`)),
         },
         $: (id: string) => elementos[id] ?? null,
         state: estado,
-        historial: { capaActual: () => capa },
-        showModal: (cual: string) => { capa = { ficha: null, ventana: cual }; },
-        closeModal: () => { capa = null; },
-        ic: () => '', esc: String, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
-        renderCalc: (valor: number) => ({ expenses: 0, acquisitionTotal: valor }), renderRentalYield: () => '',
+        historial: {
+          capaActual: () => capa,
+          abrir: ({ ventana: cual }: { ventana: string }) => { capa = { ficha: null, ventana: cual }; },
+          cerrar: () => { capa = null; },
+          mostrada() {},
+        },
+        // Lo de la página que una ficha necesita para pintarse, y aquí no se mira.
+        CUPO_FREE_MENSUAL: 20, CUPO_REPORTES_MENSUAL: 20, enlaceDeFicha: () => '', enlaceSeguro: () => null, imgList: () => [],
+        ic: () => '', icono: () => '', esc: String, ultimoAviso: null, fmtCOP: String, nombreCiudad: String, etiquetaDeTipos: String,
         showToast: (texto: string) => { avisos.push(texto); },
-        emptyState: (_: string, titulo: string) => titulo,
-        renderCards: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
+        emptyState: (titulo: string) => titulo,
+        pintarFichas: (fichas: Array<{ id: string }>) => { listado.grid.innerHTML = fichas.map(({ id }) => id).join(' '); },
         darLaBienvenidaSiHaceFalta: () => { bienvenidas += 1; },
         __radarAsistente: { iniciar: () => { alAsistente += 1; } },
         aplicarRadar: async () => { busquedas += 1; },
         ...Object.fromEntries([
-          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'conectarMenuDeCuenta', 'setResultText',
+          'paintFavs', 'updateFavCount', 'ponerRadarDeLaCuenta', 'setResultText', 'limpiarAlrededor', 'setFiltersOpen',
           'renderLoadingSkeletons', 'clearLoadingSkeletons', 'botonReintentar',
         ].map((f) => [f, () => {}])),
       });
@@ -180,19 +198,17 @@ export function navegador(inicial: Record<string, string> | Sesion) {
       const calculadora = (id: string) => {
         const partes: Record<string, { value: string; textContent: string; innerHTML: string; closest(): object }> = Object.fromEntries([
           '.calc-input', '[data-rent]', '[data-admin]', '[data-save-simulation]', '.calc-save-status',
-          '.calc-rows', '.calc-total', '.calc-grand', '.rent-result',
+          '.calc-rows', '.calc-total', '.calc-grand',
         ].map((parte) => [parte, { value: '', textContent: '', innerHTML: '', closest: () => calc }]));
-        const calc = { dataset: { kind: 'banco', id }, querySelector: (parte: string) => partes[parte] ?? null };
+        const calc = { dataset: { kind: 'banco', id, mode: 'compra' }, querySelector: (parte: string) => partes[parte] ?? null };
         calculadoras.push(calc);
+        const escribirEn = (parte: string, importe: number) => {
+          partes[parte]!.value = String(importe);
+          alEscribir({ target: { closest: () => calc, matches: () => false } });
+        };
         return {
-          escribir(base: number) {
-            partes['.calc-input']!.value = String(base);
-            correr('window.__recalcGastos')(partes['.calc-input']);
-          },
-          escribirArriendo(alMes: number) {
-            partes['[data-rent]']!.value = String(alMes);
-            correr('window.__recalcRent')(partes['[data-rent]']);
-          },
+          escribir: (base: number) => escribirEn('.calc-input', base),
+          escribirArriendo: (alMes: number) => escribirEn('[data-rent]', alMes),
           guardar: () => { void correr('saveSimulation')(calc); },
           boton: () => partes['[data-save-simulation]']!.textContent,
           estado: () => partes['.calc-save-status']!.textContent,
@@ -236,7 +252,9 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         calculadora,
         /** La administración con la que se abre la ficha de un banco cuyo anuncio dice esta. */
         administracion: (id: string, admin: number) => /data-admin[^>]*value="([^"]*)"/.exec(
-          correr('gastosSection')(900, 'compra', { kind: 'banco', id, admin }) as string,
+          correr(`(p) => RadarFicha.inmueble(p, contextoDeFicha('banco', p, null))`)(
+            { id, type: 'apartment', city: 'cali', price: 900, features: { administracion: admin } },
+          ) as string,
         )?.[1],
         /** «Guardar simulación» en la ficha de un banco. */
         guardarSimulacion(id: string, base: number) {
@@ -286,7 +304,9 @@ export function navegador(inicial: Record<string, string> | Sesion) {
         /** Lo que se lee en la tarjeta de Mi Radar. */
         tarjeta: () => textoDe(miRadar.innerHTML),
         /** Lo que se lee en la barra de la cuenta. */
-        barra: () => textoDe(barra.innerHTML),
+        barra: () => textoDe(`${consumo.innerHTML} ${barra.innerHTML}`),
+        /** El nombre que sale al pasar por encima de «Tu cuenta». */
+        deQuien: () => / title="([^"]*)"/.exec(barra.innerHTML)?.[1],
         /** Cuántas veces se ha pintado Mi Radar. Cada una quita el foco de lo que se estuviera usando en él. */
         pintadas: () => pintadas,
       };

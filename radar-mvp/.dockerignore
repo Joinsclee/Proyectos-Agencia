@@ -16,3 +16,15 @@ scripts/demo/datos
 
 # Capturas, respaldos y documentos de trabajo: git los ignora y el servidor no los usa.
 artifacts
+
+# Copias de seguridad, datos de usuarios y sesiones: nunca dentro de una imagen.
+Backup
+**/*.backup.gz
+**/*.dump
+**/*.dump.manifest.json
+scripts/restaurar-base/0[24]-datos-*.sql
+scripts/restaurar-base/04-inmuebles-*.sql
+scripts/restaurar-base/piezas
+scripts/restaurar-base/cabecera-inmuebles.txt
+**/*.session.json
+**/storage-state-*.json

@@ -3,56 +3,43 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Estado del pago · Radar de Oportunidades</title>
-  <!-- El logotipo oficial del Radar. Hasta ahora el producto no declaraba
-       ninguno: la pestaña salía con el globo gris del navegador y un acceso
-       directo en el escritorio del móvil, con una captura de la página. Es la
-       marca en el sitio donde una herramienta que se consulta cada semana tiene
-       que reconocerse de un vistazo, entre otras veinte pestañas.
-       El de 32 se sirve aparte del de 512 porque el navegador reduce mal: a ese
-       tamaño las miras finas del logotipo se pierden si las reduce él. -->
+  <title>Tu pago · Radar CRECE</title>
+  <meta name="description" content="Consulta la confirmación de tu pago de Radar Pro.">
+  <meta name="robots" content="noindex">
   <link rel="icon" type="image/png" sizes="32x32" href="/radar/radar-crece-32.png">
   <link rel="icon" type="image/png" sizes="512x512" href="/radar/radar-crece.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/radar/radar-crece-180.png">
-  <meta name="description" content="Consulta la confirmación de tu pago de Radar Pro.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal.css">
+  <link href="https://fonts.googleapis.com/css2?family=Tilt+Warp&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/sistema.css">
+  <link rel="stylesheet" href="/paginas.css">
 </head>
-<body>
-  <nav class="portal-nav" aria-label="Navegación principal">
-    <a class="brand" href="/"><img class="brand-mark" src="/radar/radar-crece.png" alt="" width="512" height="512">Radar CRECE</a>
-    <div class="portal-links">
-      <a class="portal-link" href="/planes">Planes</a>
-      <a class="portal-button secondary" href="/cuenta">Mi cuenta</a>
-    </div>
-  </nav>
-  <main class="payment-main">
-    <section class="payment-card" aria-live="polite">
+<body class="sistema">
+  <a class="skip-link" href="#cuerpo">Saltar al contenido</a>
+  <!--CABECERA-->
+  <main class="recibo" id="cuerpo" tabindex="-1">
+    <section aria-live="polite">
       <div class="payment-icon pending" id="payment-icon" aria-hidden="true"><span class="payment-spinner"></span></div>
-      <h1 id="payment-title">Confirmando tu pago</h1>
-      <p id="payment-copy">Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.</p>
-      <div class="status-note">Pago de prueba: no se mueve dinero</div>
-      <dl class="payment-details" id="payment-details" hidden>
-        <div><dt>Referencia</dt><dd id="payment-reference"></dd></div>
-        <div><dt>Valor</dt><dd>$49.900 COP</dd></div>
+      <h1 class="titular titular-pagina" id="payment-title">Confirmando tu pago</h1>
+      <p class="bajada" id="payment-copy">Wompi nos avisa en unos segundos. Puedes dejar esta página abierta.</p>
+      <p class="mensaje" id="payment-sandbox" hidden>Pago de prueba: no se mueve dinero</p>
+      <dl id="payment-details" hidden>
+        <div><dt>Plan</dt><dd>Radar Pro, 30 días</dd></div>
+        <div><dt>Valor</dt><dd>$49.900</dd></div>
         <div id="payment-validity-row" hidden><dt>Acceso hasta</dt><dd id="payment-validity"></dd></div>
+        <div><dt>Referencia</dt><dd id="payment-reference"></dd></div>
       </dl>
-      <div class="payment-actions">
-        <a class="portal-button" id="payment-primary" href="/cuenta">Ir a mi cuenta</a>
-        <a class="portal-button secondary" id="payment-secondary" href="/planes">Volver a planes</a>
+      <div class="recibo-botones">
+        <a class="boton" id="payment-primary" href="/cuenta">Ir a tu cuenta</a>
+        <a class="boton boton-linea" id="payment-secondary" href="/planes">Volver a planes</a>
       </div>
-      <a class="payment-ayuda" id="ayuda-pago" hidden>¿Algo no cuadra con tu pago? Escríbenos</a>
+      <a class="enlace" id="ayuda-pago" hidden>¿Algo no cuadra con tu pago? Escríbenos</a>
     </section>
   </main>
-  <footer class="pie">
-    <a href="/planes">Planes</a>
-    <a href="/terminos">Términos de uso y política de datos</a>
-    <a id="ayuda-pie" hidden>Ayuda</a>
-  </footer>
+  <!--PIE-->
   <script src="/sesion.js"></script>
+  <script src="/marco.js"></script>
   <script src="/pago.js"></script>
-  <script src="/pie.js"></script>
 </body>
 </html>

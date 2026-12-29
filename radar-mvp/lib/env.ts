@@ -34,16 +34,11 @@ const EnvSchema = z.object({
   ALERTS_CRON_SECRET: z.string().min(16).optional(),
   APP_BASE_URL: z.string().url().default('http://localhost:8787'),
 
-  // Fase 2 comercial: checkout demo exclusivamente en Wompi Sandbox.
-  // La llave privada se reserva para futuras consultas servidor-servidor; el
-  // checkout Web solo necesita pública, integridad y eventos.
-  WOMPI_PUBLIC_KEY: z.string().regex(/^pub_test_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_INTEGRITY_SECRET: z.string().regex(/^test_integrity_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_EVENTS_SECRET: z.string().regex(/^test_events_[A-Za-z0-9_-]+$/).optional(),
-  WOMPI_PRIVATE_KEY: z.string().regex(/^prv_test_[A-Za-z0-9_-]+$/).optional(),
-
-  // Fase 3
-  FINCARAIZ_API_KEY: z.string().optional(),
+  // Cobro con Wompi. Hacen falta las tres, y las tres del mismo entorno: con las de
+  // prueba no se mueve dinero y con las de producción se cobra de verdad.
+  WOMPI_PUBLIC_KEY: z.string().regex(/^pub_(test|prod)_[A-Za-z0-9_-]+$/).optional(),
+  WOMPI_INTEGRITY_SECRET: z.string().regex(/^(test|prod)_integrity_[A-Za-z0-9_-]+$/).optional(),
+  WOMPI_EVENTS_SECRET: z.string().regex(/^(test|prod)_events_[A-Za-z0-9_-]+$/).optional(),
 
   // Activación de demostración del plan de pago.
   //
@@ -108,6 +103,10 @@ const EnvSchema = z.object({
   RADAR_FORMACION_1A1_URL: z.string().url().optional(),
   RADAR_FORMACION_3A1_URL: z.string().url().optional(),
 
+  // El aviso semanal de remates lo manda `radar-cron`. En 1, la web lo ofrece: solo cuando ese servicio
+  // ya está publicado con `server/aviso-remates.ts`, o prometería un correo que nadie manda.
+  RADAR_AVISO_REMATES: z.enum(['0', '1']).default('0'),
+
   // ── Asistente (workflow «Asistente Radar CRECE» en n8n) ──
   //
   // Sin webhook configurado el asistente no existe: el botón no se pinta y la
@@ -130,7 +129,11 @@ const EnvSchema = z.object({
   // consultando comparables, va a tener impacto de procesamiento») y por eso está
   // detrás de un interruptor en vez de siempre disponible.
   RADAR_AUDITORIA_COMPARABLES: z.enum(['0', '1']).default('0'),
-});
+}).refine(({ WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET }) => {
+  const entornos = [WOMPI_PUBLIC_KEY, WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET]
+    .flatMap((llave) => llave?.match(/test|prod/)?.[0] ?? []);
+  return new Set(entornos).size <= 1;
+}, { path: ['WOMPI_PUBLIC_KEY'], message: 'Las llaves de Wompi mezclan pruebas y producción: con eso se cobra y no se activa el plan' });
 
 /**
  * Una variable que existe pero está vacía cuenta como ausente.
@@ -161,3 +164,8 @@ export const env = (() => {
   }
   return parsed.data;
 })();
+
+/** ¿Está publicado sin saber su dirección? No impide arrancar: la web funciona, los enlaces que manda no. */
+export function sinDireccionPublica(produccion = process.env.NODE_ENV === 'production', direccion = env.APP_BASE_URL): boolean {
+  return produccion && ['localhost', '127.0.0.1'].includes(new URL(direccion).hostname);
+}

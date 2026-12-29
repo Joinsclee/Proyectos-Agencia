@@ -26,12 +26,16 @@
  *   npx tsx cron/scheduler.ts --forzar=remates   # corre uno ya, ignorando la cadencia
  */
 import 'dotenv/config';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODO_DEMO, supabase } from '../lib/supabase.js';
 import { createLogger } from '../lib/logger.js';
 import { isEntrypoint } from '../lib/is-main.js';
 import { inicioDeLaUltimaCorrida, type Job } from '../lib/calendario.js';
-import { atenderEncargo, correrEnProcesoAparte } from './proceso-aparte.js';
+import { porQueNoHayCorreo, queFalta } from '../lib/que-falta.js';
+import { atenderEncargo, correrEnProcesoAparte, matarEncargos } from './proceso-aparte.js';
 
 const log = createLogger('cron');
 
@@ -39,6 +43,9 @@ const HORA_MS = 60 * 60_000;
 const DIA_MS = 24 * HORA_MS;
 /** Cada cuánto se revisa si hay algo pendiente. */
 const INTERVALO_REVISION_MS = 15 * 60_000;
+/** Lo mira la comprobación de salud del contenedor (`Dockerfile.cron`). */
+const LATIDO = join(tmpdir(), 'radar-cron.latido');
+const INTERVALO_LATIDO_MS = 60_000;
 
 interface Tarea {
   correr: () => Promise<unknown>;
@@ -89,9 +96,20 @@ const TAREAS: Record<string, Tarea> = {
   alertas: {
     plazoHoras: 1,
     reintentoDias: 1,
-    correr: async () => (await import('../server/notifications.js')).runAlertDispatch(),
+    correr: async () => {
+      const { correoListo } = await import('../server/correo.js');
+      if (!correoListo()) throw new Error(`No se mandó ningún aviso. ${porQueNoHayCorreo()}`);
+      const remates = await (await import('../server/aviso-remates.js')).enviarAvisosDeRemates()
+        .catch((causa: unknown) => ({ ok: false, error: String(causa) }));
+      const alertas = await (await import('../server/notifications.js')).runAlertDispatch();
+      // Un solo resultado: si falla cualquiera de los dos se repite mañana, y a quien ya le llegó no le llega otra vez.
+      return { ...alertas, ok: alertas.ok && remates.ok, remates };
+    },
   },
 };
+
+/** Hace un trabajo aquí mismo, sin calendario ni cerrojo. */
+export const hacerTarea = (nombre: string): Promise<unknown> => TAREAS[nombre].correr();
 
 const PLAZOS_HORAS = Object.values(TAREAS).map((t) => t.plazoHoras);
 /**
@@ -296,10 +314,34 @@ export function valorar(resultado: unknown): { desenlace: Desenlace; caidas: str
 
 const ESTE_ARCHIVO = fileURLToPath(import.meta.url);
 
+/** El cerrojo que este proceso tiene tomado, o está tomando: al pararlo suelta ese y ningún otro. */
+let propio: { nombre: string; toma: Promise<string | null> } | null = null;
+let parando = false;
+let huboFallos = false;
+/** Con el proceso parándose, nada sigue: ni se anota como fallo ni se toma otro cerrojo. */
+const detenido = () => new Promise<never>(() => {});
+
+async function parar(senal: string, codigo: number): Promise<void> {
+  if (parando) return;
+  parando = true;
+  log.info(`${senal}: parando`);
+  matarEncargos();
+  const token = await propio?.toma;
+  if (propio && token) {
+    const { error } = await liberarCerrojo(propio.nombre, token, { corriendo_desde: null });
+    if (error) log.error(`soltar cerrojo ${propio.nombre}: ${error.message}`);
+    else log.info(`${propio.nombre}: cerrojo suelto, se repetirá al volver`);
+  }
+  process.exit(codigo);
+}
+
 async function ejecutar(nombre: string): Promise<void> {
+  if (parando) return detenido();
   const tarea = TAREAS[nombre];
-  if (!tarea) { log.warn(`Sin tarea definida para "${nombre}"`); return; }
-  const token = await tomarCerrojo(nombre);
+  if (!tarea) { log.warn(`Sin tarea definida para "${nombre}"`); huboFallos = true; return; }
+  propio = { nombre, toma: tomarCerrojo(nombre) };
+  const token = await propio.toma;
+  if (parando) return detenido();
   if (!token) { log.info(`${nombre}: ya lo está corriendo otro proceso`); return; }
   const t0 = Date.now();
   log.info(`▶ ${nombre}`);
@@ -309,19 +351,40 @@ async function ejecutar(nombre: string): Promise<void> {
     (r) => ({ ...valorar(r), detalle: JSON.stringify(r ?? {}) }),
     (e: Error) => ({ desenlace: 'fallo' as const, caidas: [], detalle: e.message }),
   );
+  if (parando) return detenido();
+  if (desenlace === 'fallo') huboFallos = true;
   const seg = Math.round((Date.now() - t0) / 1000);
   // Se suelta el cerrojo SIEMPRE: si un fallo lo dejara tomado, el trabajo no
   // volvería a correr hasta que venciera.
   await soltarCerrojoCon(liberarCerrojo, nombre, token, desenlace, detalle, seg);
+  propio = null;
   if (desenlace === 'ok') log.info(`✅ ${nombre} en ${seg}s`);
   else if (desenlace === 'parcial') log.error(`⚠ ${nombre} en ${seg}s, pero falta algo de: ${caidas.join(', ')} · ${detalle.slice(0, 500)}`);
   else log.error(`✖ ${nombre} en ${seg}s, no cuenta como hecha: ${detalle.slice(0, 500)}`);
 }
 
+/** Si la última lectura falló, se deja de latir y el contenedor se ve enfermo. */
+let calendarioLegible = true;
+/** Un corte de un momento no es un calendario ilegible: la siguiente revisión es en un cuarto de hora. */
+const PAUSAS_AL_LEER_MS = [2_000, 10_000];
+
 async function leerCalendario(): Promise<Job[]> {
-  const { data, error } = await supabase.from('radar_cron_jobs').select('*').order('nombre');
+  const pedir = () => supabase.from('radar_cron_jobs').select('*').order('nombre');
+  let { data, error } = await pedir();
+  for (const pausa of PAUSAS_AL_LEER_MS) {
+    if (!error) break;
+    log.warn(`No se pudo leer el calendario (${error.message}); se intenta otra vez`);
+    await new Promise((listo) => { setTimeout(listo, pausa); });
+    ({ data, error } = await pedir());
+  }
+  calendarioLegible = !error && Boolean(data?.length);
   if (error) throw new Error(`No se pudo leer el calendario: ${error.message}`);
-  return (data ?? []) as unknown as Job[];
+  if (!data?.length) throw new Error('El calendario está vacío (radar_cron_jobs): aplica scripts/instalar/configuracion.sql');
+  return data as unknown as Job[];
+}
+
+function latir(): void {
+  if (calendarioLegible) writeFileSync(LATIDO, '');
 }
 
 function proximas(jobs: Job[], ahora: Date): string {
@@ -403,13 +466,21 @@ if (isEntrypoint(import.meta.url)) {
     log.error('RADAR_DEMO_DATOS=1 es solo para la web: aquí las cargas escribirían al vacío. No se arranca.');
     process.exit(1);
   } else if (tarea) {
-    void atenderEncargo(TAREAS[tarea].correr);
-  } else if (forzar || process.argv.includes('--once')) {
-    (forzar ? ejecutar(forzar) : revisar())
-      .then(() => process.exit(0))
-      .catch((e) => { log.error('Failed', e); process.exit(1); });
+    void atenderEncargo(() => hacerTarea(tarea));
   } else {
-    arrancar(revisar);
-    log.info(`Planificador activo · revisión cada ${INTERVALO_REVISION_MS / 60_000} min`);
+    for (const aviso of queFalta('cron')) log.warn(aviso);
+    const deUnaVez = Boolean(forzar) || process.argv.includes('--once');
+    // Cortar una corrida suelta no es haberla hecho; parar el planificador sí es normal.
+    for (const senal of ['SIGTERM', 'SIGINT'] as const) process.on(senal, () => void parar(senal, deUnaVez ? 1 : 0));
+    if (deUnaVez) {
+      (forzar ? ejecutar(forzar) : revisar())
+        .then(() => process.exit(huboFallos ? 1 : 0))
+        .catch((e) => { log.error('Failed', e); process.exit(1); });
+    } else {
+      latir();
+      setInterval(latir, INTERVALO_LATIDO_MS);
+      arrancar(revisar);
+      log.info(`Planificador activo · revisión cada ${INTERVALO_REVISION_MS / 60_000} min`);
+    }
   }
 }

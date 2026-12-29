@@ -18,16 +18,27 @@ import { BANK_SOURCES } from '../lib/types.js';
 import { haversineKm } from '../engine/stats.js';
 import { esPlausible } from '../engine/plausibilidad.js';
 import { normCity } from '../engine/zone-comps.js';
-import { esHojaDeBanco } from './acceso.js';
+import { hoyEnBogota } from './metricas.js';
+import { esHojaDeBanco, fotoDeLaHoja } from './acceso.js';
 
 export type RecKind = 'portal' | 'banco' | 'remate';
 
+/** Con la forma de una ficha del listado: `RadarTarjetas.tarjeta` la pinta igual que a las demás. */
 export interface Rec {
   kind: RecKind;
   id: string;
   type: string | null;
   city: string | null;
   zone: string | null;
+  area_m2: number | null;
+  /** Solo lo que se lee en una tarjeta: habitaciones, baños, garajes y estrato. */
+  features: Record<string, unknown>;
+  crece_tier: string | null;
+  cascada_nivel: string | null;
+  minimum_bid: number | null;
+  appraisal_value: number | null;
+  auction_date: string | null;
+  cuota_parte: number | null;
   price: number | null;       // banco/portal: precio · remate: postura mínima
   reference: number | null;   // remate: avalúo (referencia de la métrica)
   discount_pct: number | null;
@@ -46,7 +57,6 @@ const num = (v: unknown): number | null => {
   return typeof n === 'number' && Number.isFinite(n) ? n : null;
 };
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
 
 // Tope de sensatez: un asking-listing >60% bajo el mercado es casi siempre un
 // error de datos del portal (área/precio mal cargado), no una oportunidad real.
@@ -55,14 +65,23 @@ const REC_MAX_DISCOUNT = 60;
 
 /**
  * Primera imagen que se puede enseñar de un inmueble (features.images[] o columna).
- * La hoja del banco no cuenta: es contenido de la ficha, y esto es una sugerencia.
+ * La hoja del banco no cuenta: es contenido de la ficha, y esto es una sugerencia. Su foto recortada sí.
  */
 export function imagenDeSugerencia(row: any): string | null {
   const galeria = Array.isArray(row.features?.images) ? row.features.images : [];
   return [...galeria, row.image_url]
     .map((imagen: any) => (imagen && typeof imagen === 'object' ? imagen.image ?? imagen.url : imagen))
-    .find((url) => typeof url === 'string' && url !== '' && !esHojaDeBanco(url)) ?? null;
+    .find((url) => typeof url === 'string' && url !== '' && !esHojaDeBanco(url)) ?? fotoDeLaHoja(row);
 }
+
+/** Lo que tiene un remate y no un aviso, y al revés. */
+const VACIA = {
+  area_m2: null, features: {}, crece_tier: null, cascada_nivel: null,
+  minimum_bid: null, appraisal_value: null, auction_date: null, cuota_parte: null,
+};
+const DE_LA_TARJETA = ['bedrooms', 'bathrooms', 'garages', 'stratum'] as const;
+const loDeLaTarjeta = (features: Record<string, unknown> | null): Record<string, unknown> => (
+  Object.fromEntries(DE_LA_TARJETA.filter((dato) => features?.[dato] != null).map((dato) => [dato, features?.[dato]])));
 
 const SAME_ZONE_KM = 2; // radio para considerar "mismo barrio" por geo
 
@@ -94,7 +113,7 @@ export async function recommendInZone(opts: {
   // ciertos: recomendar una «oficina de 5 m²» junto a la ficha que el usuario está
   // leyendo la convierte en una sugerencia del Radar, no en un aviso más del
   // catálogo. Ver `engine/plausibilidad.ts`.
-  const inmCols = 'id, type, city, zone, price, area_m2, discount_pct, source, image_url, features';
+  const inmCols = 'id, type, city, zone, price, area_m2, discount_pct, crece_tier, cascada_nivel, source, image_url, features';
 
   const [bancos, portal, remates] = await Promise.all([
     supabase.from('inmuebles').select(inmCols)
@@ -107,8 +126,8 @@ export async function recommendInZone(opts: {
       .eq('is_opportunity', true).lte('discount_pct', REC_MAX_DISCOUNT)
       .order('discount_pct', { ascending: false, nullsFirst: false }).limit(POOL_INM),
     supabase.from('remates')
-      .select('id, property_type, city, department, minimum_bid, appraisal_value, minimum_bid_pct, source, image_url, features')
-      .eq('is_active', true).eq('city', city).gte('auction_date', todayISO())
+      .select('id, property_type, city, department, minimum_bid, appraisal_value, minimum_bid_pct, auction_date, cuota_parte, source, image_url, features')
+      .eq('is_active', true).eq('city', city).gte('auction_date', hoyEnBogota())
       .not('appraisal_value', 'is', null).not('minimum_bid', 'is', null)
       .order('minimum_bid_pct', { ascending: true, nullsFirst: false }).limit(POOL_REM),
   ]);
@@ -132,7 +151,8 @@ export async function recommendInZone(opts: {
       if (d == null || d <= 0 || d > REC_MAX_DISCOUNT) continue;
       const zone = r.zone ?? (r.features?.neighborhood ?? null);
       recs.push({
-        kind, id: r.id, type: r.type, city: r.city, zone,
+        ...VACIA, kind, id: r.id, type: r.type, city: r.city, zone, area_m2: num(r.area_m2), features: loDeLaTarjeta(r.features),
+        crece_tier: r.crece_tier ?? null, cascada_nivel: r.cascada_nivel ?? null,
         price: num(r.price), reference: num(r.features?.market?.market_ppm2),
         discount_pct: Math.round(d * 10) / 10, metric_label: 'bajo mercado',
         source: r.source, image: imagenDeSugerencia(r),
@@ -158,7 +178,8 @@ export async function recommendInZone(opts: {
     if (d > REC_MAX_DISCOUNT) continue;
     // Remates no traen barrio ni geo → solo nivel ciudad (same_zone=false).
     recs.push({
-      kind: 'remate', id: r.id, type: r.property_type, city: r.city, zone: r.department ?? null,
+      ...VACIA, kind: 'remate', id: r.id, type: r.property_type, city: r.city, zone: r.department ?? null,
+      minimum_bid: bid, appraisal_value: av, auction_date: r.auction_date ?? null, cuota_parte: num(r.cuota_parte),
       price: bid, reference: av, discount_pct: Math.round(d * 10) / 10, metric_label: 'bajo avalúo',
       source: r.source, image: r.image_url ?? null,
       same_type: !!type && r.property_type === type, same_zone: false, beats_current: d >= minDisc,

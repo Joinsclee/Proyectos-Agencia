@@ -24,12 +24,13 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('es-CO', {
     dateStyle: 'long',
     timeStyle: 'short',
+    timeZone: 'America/Bogota',
   });
 }
 
-const MI_CUENTA = { texto: 'Ir a mi cuenta', href: '/cuenta' };
+const MI_CUENTA = { texto: 'Ir a tu cuenta', href: '/cuenta' };
 
-/** Lo que se dice en cada caso. Sin botón propio, el principal lleva a Mi cuenta. */
+/** Lo que se dice en cada caso. Sin botón propio, el principal lleva a Tu cuenta. */
 const PANTALLAS = {
   espera: {
     icono: 'pending',
@@ -39,13 +40,19 @@ const PANTALLAS = {
   tarda: {
     icono: 'pending',
     titulo: 'Confirmando tu pago',
-    texto: 'Está tardando más de lo normal. Puedes ver el estado en Mi cuenta.',
+    texto: 'Está tardando más de lo normal. Puedes ver el estado en Tu cuenta.',
   },
   aprobado: {
     icono: 'success',
     titulo: 'Radar Pro quedó activo',
     texto: 'Ya puedes abrir todas las fichas durante 30 días.',
-    boton: { texto: 'Explorar como Pro', href: '/' },
+    boton: { texto: 'Ver oportunidades', href: '/' },
+  },
+  vencido: {
+    icono: 'voided',
+    titulo: 'Este pago ya venció',
+    texto: 'Tuviste Radar Pro hasta la fecha de abajo. Puedes renovarlo cuando quieras.',
+    boton: { texto: 'Renovar Radar Pro', href: '/planes' },
   },
   rechazado: {
     icono: 'error',
@@ -78,7 +85,7 @@ const PANTALLAS = {
   sinRespuesta: {
     icono: 'error',
     titulo: 'No pudimos consultar el pago',
-    texto: 'Puede ser tu conexión. Lo seguimos intentando, y también puedes ver el estado en Mi cuenta.',
+    texto: 'Puede ser tu conexión. Lo seguimos intentando, y también puedes ver el estado en Tu cuenta.',
   },
 };
 const SEGUN_WOMPI = { APPROVED: 'aprobado', DECLINED: 'rechazado', ERROR: 'rechazado', VOIDED: 'anulado' };
@@ -106,6 +113,7 @@ function mostrar(nombre, pago) {
   // Dos botones seguidos al mismo sitio hacen dudar de cuál es el bueno.
   document.getElementById('payment-secondary').hidden = boton.href === '/planes';
   if (!pago) return;
+  document.getElementById('payment-sandbox').hidden = pago.sandbox !== true;
   document.getElementById('payment-details').hidden = false;
   document.getElementById('payment-reference').textContent = pago.reference;
   document.getElementById('payment-validity-row').hidden = !pago.validUntil;
@@ -136,7 +144,8 @@ async function consultar() {
     preguntarDeNuevo();
     return;
   }
-  const final = SEGUN_WOMPI[datos.payment.status];
+  const vencido = datos.payment.status === 'APPROVED' && Date.parse(datos.payment.validUntil) <= Date.now();
+  const final = vencido ? 'vencido' : SEGUN_WOMPI[datos.payment.status];
   if (final) return mostrar(final, datos.payment);
   mostrar(lleva() < TARDA_MS ? 'espera' : 'tarda', datos.payment);
   preguntarDeNuevo();

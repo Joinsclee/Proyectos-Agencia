@@ -746,16 +746,21 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
     // Run completo = sin filtros (dept/city) ni límites (max) ni modos parciales.
     // El modo archive SÍ es completo, si llegó al final del listado con la sesión viva y
     // guardó casi todo lo que enseñaba: lo que no se pudo leer no ha salido del portal.
-    const incompleta = listadoCortado || caducada;
+    let incompleta = listadoCortado || caducada;
     const records_found = args.useArchive ? enElListado : remates.length;
     const entera = sePuedenDarBajas({ records_found, records_inserted: savedTotal, incompleta });
     const isFullRun = !!args.useArchive && !args.dept && !args.city && !args.maxAvisos && entera;
     let inactivated = 0;
     let bumped = 0;
     if (isFullRun) {
-      const r = await markInactiveRemates(SOURCE, COUNTRY, runStartISO);
-      bumped = r.incremented;
-      inactivated = r.deactivated;
+      try {
+        const r = await markInactiveRemates(SOURCE, COUNTRY, runStartISO);
+        bumped = r.incremented;
+        inactivated = r.deactivated;
+      } catch (causa) {
+        incompleta = true;
+        errors.push({ message: causa instanceof Error ? causa.message : String(causa) });
+      }
     }
 
     await finishScrapingLog(logId, estadoDeCarga({ records_inserted: savedTotal, errors, incompleta }), {
@@ -771,7 +776,7 @@ async function cargar(args: Opts, logId: number | null): Promise<ResultadoDeRema
       records_inserted: savedTotal,
       records_inactivated: inactivated,
       errors,
-      incompleta: !entera,
+      incompleta: incompleta || !entera,
     };
   } finally {
     await browser.close();

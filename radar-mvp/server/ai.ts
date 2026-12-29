@@ -40,7 +40,7 @@ export interface AiResult {
   _meta: { model: string; generated_at: string; comparables_n: number; confidence: string };
 }
 
-const MODEL = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
+const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 const cop = (n: number | null | undefined) => (n == null ? 'n/d' : `$${Math.round(n).toLocaleString('es-CO')}`);
 
 export class NoOpenAIKeyError extends Error {

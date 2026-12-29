@@ -246,8 +246,26 @@
     }
   }
 
+  const CASILLAS = 'radar_casillas';
+  const PAUSA_CASILLAS_MS = 60_000;
+  /**
+   * Quien entró con Google sin que se le pudieran enseñar las casillas de los términos pasa por ellas, y
+   * vuelve a donde estaba. Dice si se va. Como mucho una vez por minuto: si allí tampoco se puede leer la
+   * cuenta, las dos páginas se estarían mandando la una a la otra.
+   */
+  function pasarPorLasCasillas(cuenta) {
+    if (!cuenta?.needsConsent) return false;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(CASILLAS)) < PAUSA_CASILLAS_MS) return false;
+      sessionStorage.setItem(CASILLAS, String(Date.now()));
+      sessionStorage.setItem('radar_oauth_destino', location.pathname + location.search);
+    } catch { return false; }
+    location.replace('/auth/callback?aceptar=1');
+    return true;
+  }
+
   window.RadarSesion = {
-    fetch: pedir, token, salir,
+    fetch: pedir, token, salir, pasarPorLasCasillas,
     /** De quién es la sesión guardada. Sirve para saber si sigue delante la misma persona. */
     persona: () => personaDe(token()),
     /**

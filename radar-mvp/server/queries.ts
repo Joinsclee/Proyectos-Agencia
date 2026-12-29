@@ -3,10 +3,14 @@
  * con filtros + paginación. A diferencia del HTML estático para GHL, acá no hay
  * topes — se devuelven todos los resultados de cada ciudad, paginados.
  */
+import { compararInmueble, type InmuebleAComparar } from './analysis.js';
+import { crearBuscador, sigueValiendo } from './oportunidad-semanal.js';
+import { z } from 'zod';
 import { supabase } from '../lib/supabase.js';
 import { MAX_DISPLAY_PRICE, MAX_OPP_DISCOUNT, BANK_SOURCES, normalizeCity } from '../lib/types.js';
 import { colapsarRepetidos } from './repetidos.js';
 import { rotarSemanal } from '../engine/rotacion.js';
+import { oportunidadesEnElMapa, SIN_OPORTUNIDADES, type OportunidadConPunto, type OportunidadesEnElMapa } from './mapa.js';
 import { sanitizeRemateForDisplay } from './data-quality.js';
 import { claveDeCiudad } from './nombres.js';
 import { evaluarFrescura, type Frescura, type TrabajoCron } from './frescura.js';
@@ -19,6 +23,7 @@ import {
   type TablaZonas,
 } from './zonas.js';
 import {
+  hoyEnBogota,
   estadoTrabajos,
   serieCorridasPorDia,
   type FilaCorrida,
@@ -549,7 +554,7 @@ export async function queryRemates(q: ListQuery): Promise<ListResult> {
   // Por defecto solo audiencias PRÓXIMAS (hoy en adelante): las pasadas no se
   // pueden rematar, no sirven al usuario. `?past=1` las incluye.
   if (q.past !== '1') {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = hoyEnBogota();
     qb = qb.gte('auction_date', today);
   }
   // Demandante: '1' = cualquier banco; un nombre = ese banco específico.
@@ -792,7 +797,7 @@ const PLAZO_FILTROS_MS = 10_000;
 
 /** Bancos demandantes (distintos) en remates con audiencia futura, con conteo. */
 export async function remateBankFacets(): Promise<{ banks: Array<{ name: string; count: number }> }> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hoyEnBogota();
   const counts = new Map<string, number>();
   const corte = corteTras(PLAZO_FILTROS_MS, 'La base de datos');
   for (let from = 0; ; from += 1000) {
@@ -828,7 +833,7 @@ export async function remateBankFacets(): Promise<{ banks: Array<{ name: string;
  * Los remates son unos cientos, así que se cuentan enteros sin tope.
  */
 export async function facetsRemates() {
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnBogota();
   const { data, error } = await supabase
     .from('remates')
     .select('city, property_type')
@@ -869,13 +874,12 @@ export async function facets(source: 'portal' | 'bancos' | 'todas' = 'portal', c
   // las de `inmuebles` dejaría fuera municipios donde el único inventario es una
   // subasta, y la búsqueda combinada diría «no hay nada» sobre una ciudad que sí
   // tiene algo — que es la clase de hueco que hace desconfiar del catálogo entero.
-  const cities = source === 'todas'
-    ? ciudadesUnificadas([
-      ...await catalogoDeCiudades('todas'),
-      ...await catalogoDeCiudades('remates'),
-    ])
-    : ciudadesUnificadas(await catalogoDeCiudades(source));
-  const zones = barriosPresentables((data ?? []).map((r) => r.zone), cities);
+  const catalogos = await Promise.all(FUENTES_DE_CIUDADES[source].map(catalogoDeCiudades));
+  const cities = ciudadesUnificadas(catalogos.flat());
+  const contados = city && source === 'portal' ? await barriosDePortales(city) : null;
+  const zones = contados
+    ? barriosFrecuentes(contados, cities)
+    : barriosPresentables((data ?? []).map((r) => r.zone), cities);
   const types = [...new Set((data ?? []).map((r) => r.type).filter(Boolean))].sort();
 
   // Entidades con inventario, para el desplegable de la pestaña de Bancos.
@@ -928,8 +932,7 @@ const leyendoSinGuardar = new Map<string, Promise<Filtros>>();
  */
 const releerFacets = (source: 'portal' | 'todas') => compartir(leyendoFacets, source, async () => {
   const data = await facets(source);
-  const catalogos: FuenteDeCiudades[] = source === 'todas' ? ['todas', 'remates'] : [source];
-  if (catalogos.every((c) => cacheCiudades.has(c))) cacheFacets.set(source, { at: Date.now(), data });
+  if (FUENTES_DE_CIUDADES[source].every((c) => cacheCiudades.has(c))) cacheFacets.set(source, { at: Date.now(), data });
   return data;
 });
 
@@ -974,6 +977,16 @@ export async function stats() {
   const copia = statsCache ?? await (statsInFlight ?? refreshStats());
   return { ...copia.data, calculadas_hace_min: Math.round((Date.now() - copia.at) / 60_000) };
 }
+
+/** Los avisos de portales y de bancos que ya se contaron. Nada si aún no: es una cifra de adorno y nadie espera por ella. */
+export function avisosContados(): number | null {
+  if (statsCache) recalcularStatsSiToca();
+  return statsCache ? statsCache.data.portal_total + statsCache.data.bancos : null;
+}
+
+/** Las ciudades con avisos de portales o de bancos, como estén escritas. */
+export const ciudadesConAvisos = async (): Promise<string[]> => (
+  await Promise.all([catalogoDeCiudades('portal'), catalogoDeCiudades('bancos')])).flat();
 
 /**
  * Pone las cifras al día por detrás, si ya toca. Nadie espera por ella.
@@ -1051,7 +1064,7 @@ async function computeStats() {
   const remates = await head(
     supabase.from('remates').select('id', { count: 'exact', head: true })
       .eq('is_active', true)
-      .gte('auction_date', new Date().toISOString().slice(0, 10)),
+      .gte('auction_date', hoyEnBogota()),
   );
 
   // Lista de ciudades del portal (solo nombres). Antes se hacían 2 counts por
@@ -1141,7 +1154,7 @@ function rearmarInmueble(fila: Record<string, any>): FilaInmueble {
 }
 
 /** Inmuebles activos con una rebaja creíble, la mayor primero. */
-const inmueblesRebajados = (desde: number) => supabase.from('inmuebles').select(COLS_DESTACADOS)
+const inmueblesRebajados = (desde: number, columnas: string = COLS_DESTACADOS) => supabase.from('inmuebles').select(columnas)
   .eq('is_active', true)
   .gte('discount_pct', desde)
   .lte('discount_pct', DESCUENTO_MAX)
@@ -1158,17 +1171,17 @@ const inmueblesRebajados = (desde: number) => supabase.from('inmuebles').select(
  * Se desempata por `id` porque la rebaja se repite muchísimo: sin eso la base puede
  * dar la misma fila en dos páginas y saltarse otra.
  */
-async function avisosDePortada(): Promise<FilaInmueble[]> {
-  const pagina = async (desde: number): Promise<FilaInmueble[]> => {
+async function avisosDePortada(columnas: string = COLS_DESTACADOS): Promise<Record<string, any>[]> {
+  const pagina = async (desde: number): Promise<Record<string, any>[]> => {
     const { data } = await conReintentoPorTimeout('destacados/portal', () => (
-      inmueblesRebajados(DESCUENTO_MIN_PORTADA_PORTAL)
+      inmueblesRebajados(DESCUENTO_MIN_PORTADA_PORTAL, columnas)
         .eq('source', 'fincaraiz').eq('is_high', true).not('image_url', 'is', null)
         .order('id').range(desde, desde + FILAS_POR_RESPUESTA - 1)
     ));
-    return ((data ?? []) as Record<string, any>[]).map(rearmarInmueble);
+    return (data ?? []) as unknown as Record<string, any>[];
   };
 
-  const filas: FilaInmueble[] = [];
+  const filas: Record<string, any>[] = [];
   const porTanda = PAGINAS_A_LA_VEZ * FILAS_POR_RESPUESTA;
   for (let desde = 0; desde < POOL_PORTAL; desde += porTanda) {
     const tanda = (await Promise.all(Array.from(
@@ -1181,7 +1194,7 @@ async function avisosDePortada(): Promise<FilaInmueble[]> {
 }
 
 async function traerPoolsDestacados() {
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnBogota();
 
   const [portal, bancos, remates] = await Promise.all([
     avisosDePortada(),
@@ -1201,8 +1214,8 @@ async function traerPoolsDestacados() {
   }
 
   return {
-    portal,
-    bancos: ((bancos.data ?? []) as Record<string, any>[]).map(rearmarInmueble),
+    portal: portal.map(rearmarInmueble),
+    bancos: ((bancos.data ?? []) as unknown as Record<string, any>[]).map(rearmarInmueble),
     remates: ((remates.data ?? []) as Record<string, any>[]).map(sanitizeRemateForDisplay) as FilaRemate[],
   };
 }
@@ -1235,16 +1248,66 @@ export async function destacados(): Promise<Destacados> {
   return destacadosInFlight ?? refreshDestacados();
 }
 
+/**
+ * Dónde están las oportunidades de la portada, para el mapa de «Crea tu cuenta».
+ *
+ * Es la única lista que pide el punto, y lo pide aparte: la portada no lo necesita.
+ * De aquí sale ya corrido a otro lugar de su kilómetro y sin el `id` de la ficha, y
+ * solo eso se guarda en memoria. Si no se pudo leer, el mapa sale sin luces.
+ */
+const COLS_DEL_MAPA = 'id, city, zone, type, price, discount_pct, lat:features->lat, lng:features->lng';
+const MAPA_TTL_MS = 60 * 60_000;
+let delMapa: { at: number; data: OportunidadesEnElMapa } | null = null;
+let delMapaInFlight: Promise<OportunidadesEnElMapa> | null = null;
+
+export async function oportunidadesDelMapa(): Promise<OportunidadesEnElMapa> {
+  const vigente = delMapa !== null && Date.now() - delMapa.at < MAPA_TTL_MS;
+  if (!vigente) delMapaInFlight ??= leerOportunidadesDelMapa().finally(() => { delMapaInFlight = null; });
+  return delMapa?.data ?? delMapaInFlight ?? SIN_OPORTUNIDADES;
+}
+
+async function leerOportunidadesDelMapa(): Promise<OportunidadesEnElMapa> {
+  try {
+    const data = oportunidadesEnElMapa(await avisosDePortada(COLS_DEL_MAPA) as OportunidadConPunto[]);
+    delMapa = { at: Date.now(), data };
+    return data;
+  } catch (e) {
+    log.warn(`mapa: sin oportunidades (${e instanceof Error ? e.message : String(e)})`);
+    return delMapa?.data ?? SIN_OPORTUNIDADES;
+  }
+}
+
 function refreshDestacados(): Promise<Destacados> {
   destacadosInFlight = traerPoolsDestacados()
     .then((pools) => {
-      const data = armarDestacados(pools);
+      const armada = armarDestacados(pools);
+      const data = { ...armada, semanal: sigueValiendo(destacadosCache?.data ?? null, armada) };
       destacadosCache = { at: Date.now(), data };
+      if (!data.semanal) void buscarOportunidad(data);
       return data;
     })
     .finally(() => { destacadosInFlight = null; });
   return destacadosInFlight;
 }
+
+/**
+ * Busca por detrás la oportunidad que abre la portada. Medirla trae todos los avisos de su
+ * ciudad, así que nadie espera por ella: hasta que llega, la portada abre con las tarjetas.
+ */
+const buscarOportunidad = crearBuscador(
+  async (id) => {
+    const fila = await getProperty('portal', id) as (FilaInmueble & InmuebleAComparar) | null;
+    return fila && { fila, ...(await compararInmueble(fila)) };
+  },
+  (portada) => {
+    // La portada se pudo refrescar mientras se medía: vale si el inmueble sigue ahí y al mismo precio.
+    const semanal = destacadosCache && sigueValiendo(portada, destacadosCache.data);
+    if (!destacadosCache || !semanal) return false;
+    destacadosCache = { ...destacadosCache, data: { ...destacadosCache.data, semanal } };
+    return true;
+  },
+  (mensaje) => log.warn(mensaje),
+);
 
 /** Precalienta la portada al arrancar: es lo primero que verá el primer visitante. */
 export async function warmDestacados(): Promise<void> {
@@ -1794,6 +1857,14 @@ export function barriosPresentables(
   zonas: Array<string | null | undefined>,
   ciudades: Array<string | null | undefined> = [],
 ): string[] {
+  return barriosFrecuentes(zonas.map((zona) => [zona, 1]), ciudades);
+}
+
+/** Lo mismo cuando la base ya trae cuántos avisos tiene cada zona. */
+function barriosFrecuentes(
+  zonas: Array<[zona: string | null | undefined, avisos: number]>,
+  ciudades: Array<string | null | undefined>,
+): string[] {
   // Un municipio no es un barrio de sí mismo ni de su vecino. En las facetas
   // aparecían «Bogotá» como barrio de Bogotá —y de Chía— porque muchos avisos
   // repiten la ciudad en el campo de zona cuando no traen el barrio. Ofrecerlo
@@ -1801,13 +1872,13 @@ export function barriosPresentables(
   const municipios = new Set(ciudades.filter(Boolean).map((c) => claveDeLugar(String(c))));
 
   const cuenta = new Map<string, number>();
-  for (const z of zonas) {
+  for (const [z, avisos] of zonas) {
     if (!z) continue;
     const nombre = String(z).trim();
     if (!nombre || NO_ES_BARRIO.test(nombre)) continue;
     // «Bogotá, d.c.» y «Bogota» son el mismo sitio escrito de dos maneras.
     if (municipios.has(claveDeLugar(nombre.replace(/,\s*d\.?\s*c\.?$/i, '')))) continue;
-    cuenta.set(nombre, (cuenta.get(nombre) ?? 0) + 1);
+    cuenta.set(nombre, (cuenta.get(nombre) ?? 0) + avisos);
   }
   // El umbral de frecuencia es lo que separa «Laureles» de «Torres del Marfil»
   // cuando el nombre no delata al segundo: un conjunto cerrado aporta una o dos
@@ -1883,7 +1954,11 @@ export function variantesDeCiudad(ciudad: string, todas: Array<string | null | u
 const CIUDADES_TTL_MS = 10 * 60_000;
 /** Medido el 2026-12-27: con la base tranquila, leer las del portal tarda 0,9 s. */
 const ESPERA_CIUDADES_MS = 2_000;
-type FuenteDeCiudades = 'portal' | 'bancos' | 'remates' | 'todas';
+type FuenteDeCiudades = 'portal' | 'bancos' | 'remates';
+/** De dónde salen las ciudades de cada desplegable. En «todas» caben las de las tres. */
+const FUENTES_DE_CIUDADES: Record<'portal' | 'bancos' | 'todas', FuenteDeCiudades[]> = {
+  portal: ['portal'], bancos: ['bancos'], todas: ['portal', 'bancos', 'remates'],
+};
 const cacheCiudades = new Map<FuenteDeCiudades, { at: number; datos: string[] }>();
 const leyendoCiudades = new Map<FuenteDeCiudades, Promise<string[]>>();
 
@@ -1893,8 +1968,39 @@ async function catalogoDeCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
   return compartir(leyendoCiudades, fuente, () => leerCiudades(fuente));
 }
 
+/** Bastante menos que los filtros enteros, para que quede tiempo de leer la muestra. */
+const PLAZO_BASE_ENTERA_MS = 4_000;
+
 /**
- * Se pide POR FUENTE y no de golpe.
+ * Una consulta que da la base entera. `null` si no la da: esa base aún no tiene la función (la
+ * migración se aplica aparte de publicar la web), tarda o falla. Entonces se sigue con la muestra,
+ * que es incompleta pero deja elegir.
+ */
+async function deLaBaseEntera<T>(funcion: string, parametros: object, forma: z.ZodType<T>): Promise<T | null> {
+  const { data, error } = await supabase
+    .rpc(funcion, { ...parametros, p_precio_max: MAX_DISPLAY_PRICE, p_descuento_max: MAX_OPP_DISCOUNT })
+    .abortSignal(corteTras(PLAZO_BASE_ENTERA_MS, 'La base de datos'));
+  if (error?.code === 'PGRST202') return null;
+  const leido = error ? null : forma.safeParse(data);
+  if (leido?.success) return leido.data;
+  log.error(`${funcion}: ${error?.message ?? 'contestó con otra forma'}. Los filtros salen de una muestra`);
+  return null;
+}
+
+const Nombres = z.array(z.string());
+const leyendoTodas = new Map<'ciudades', Promise<Record<FuenteDeCiudades, string[]> | null>>();
+/** Las de las tres fuentes llegan juntas, así que quien pide otra a la vez espera a la misma. */
+const todasLasCiudades = () => compartir(leyendoTodas, 'ciudades', () => deLaBaseEntera(
+  'ciudades_con_avisos', { p_bancos: BANK_SOURCES }, z.object({ portal: Nombres, bancos: Nombres, remates: Nombres }),
+));
+
+async function barriosDePortales(ciudad: string): Promise<Array<[string, number]> | null> {
+  const p_ciudades = await ciudadesParaFiltrar(ciudad, 'portal');
+  return deLaBaseEntera('barrios_de_portales', { p_ciudades }, z.array(z.tuple([z.string(), z.number()])));
+}
+
+/**
+ * Sin la función que las da todas, se pide POR FUENTE y no de golpe.
  *
  * Una sola consulta a `inmuebles` se lleva un tope de filas, y con 108.000 del
  * portal las variantes raras se quedan fuera del corte: «bogota d.c.» son dos
@@ -1903,11 +2009,16 @@ async function catalogoDeCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
  */
 async function leerCiudades(fuente: FuenteDeCiudades): Promise<string[]> {
   try {
+    const completas = await todasLasCiudades();
+    if (completas) {
+      cacheCiudades.set(fuente, { at: Date.now(), datos: completas[fuente] });
+      return completas[fuente];
+    }
     // Los remates viven en su propia tabla y con su propia captura, así que
     // heredan el mismo problema por su cuenta: la ciudad la escribe quien
     // transcribe el edicto del juzgado, no un formulario.
     let qb = fuente === 'remates'
-      ? supabase.from('remates').select('city').limit(8000)
+      ? supabase.from('remates').select('city').eq('is_active', true).gte('auction_date', hoyEnBogota()).limit(8000)
       : supabase.from('inmuebles').select('city').eq('is_active', true).limit(8000);
     if (fuente === 'portal') qb = qb.eq('source', 'fincaraiz');
     else if (fuente === 'bancos') qb = qb.in('source', BANK_SOURCES as unknown as string[]);

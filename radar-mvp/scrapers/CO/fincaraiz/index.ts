@@ -175,6 +175,20 @@ export function canMarkSourceStale(
     && stats.every((item) => item.completed);
 }
 
+/** Una carga sana pierde, como mucho, 2 páginas de 5.200 (de septiembre a diciembre de 2026). */
+const PAGINAS_CAIDAS_MAXIMO = 0.05;
+
+/**
+ * ¿Quedó a medias? Una zona de la que no se leyó nada, o demasiadas páginas caídas en total: si el portal
+ * bloquea desde la segunda, todas las zonas leen la primera y ninguna parece faltar.
+ */
+export function quedoAMedias(stats: Array<Pick<ZoneStats, 'pages' | 'failed_pages'>>): boolean {
+  const suma = (campo: 'pages' | 'failed_pages') => stats.reduce((total, zona) => total + zona[campo], 0);
+  const caidas = suma('failed_pages');
+  return stats.some((zona) => zona.pages === 0 && zona.failed_pages > 0)
+    || caidas > (suma('pages') + caidas) * PAGINAS_CAIDAS_MAXIMO;
+}
+
 /**
  * Separa los errores que hablan de la corrida de los que hablan de un aviso.
  *
@@ -333,11 +347,18 @@ async function runOperation(operation: 'venta' | 'arriendo', opts: Opts) {
     Boolean(opts.dry),
   );
   let inactivated = 0;
+  let sinBajas = false;
   if (fullRun) {
-    const r = operation === 'arriendo'
-      ? await markStaleRentalListings(SOURCE, COUNTRY, runStartISO)
-      : await markStaleInmuebles(SOURCE, COUNTRY, runStartISO);
-    inactivated = r.deactivated;
+    try {
+      const r = operation === 'arriendo'
+        ? await markStaleRentalListings(SOURCE, COUNTRY, runStartISO)
+        : await markStaleInmuebles(SOURCE, COUNTRY, runStartISO);
+      inactivated = r.deactivated;
+    } catch (causa) {
+      // Lo que entró vale; lo que falta es retirar lo que el portal ya no publica, y se dice.
+      sinBajas = true;
+      errors.push({ message: causa instanceof Error ? causa.message : String(causa) });
+    }
   } else if (!opts.dry) {
     log.info('Scrape por muestreo (no completo) → se omite marcado de stale.');
   }
@@ -368,7 +389,10 @@ async function runOperation(operation: 'venta' | 'arriendo', opts: Opts) {
     + `${totalRejected ? `; ${totalRejected} fuera de rango` : ''}) · ${totalInserted} filas`
     + `${opts.dry ? ' (DRY, no escrito)' : ''}`,
   );
-  return { records_found: totalSeen, records_inserted: totalInserted, records_eligible: totalEligible, errors };
+  return {
+    records_found: totalSeen, records_inserted: totalInserted, records_eligible: totalEligible, errors,
+    incompleta: sinBajas || quedoAMedias(stats),
+  };
 }
 
 export async function run(opts: Opts = parseArgs()) {

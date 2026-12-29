@@ -333,9 +333,13 @@ export function crearClienteDemo(tablas?: Tablas) {
         delete: escrituraSinEfecto,
       });
     },
-    // Los cuatro `rpc` del proyecto son del scraper y de pagos: en una demo de
-    // solo lectura no se llaman, y si se llamaran no deben hacer nada.
-    rpc: async () => ({ data: null, error: null }),
+    // Las funciones de la base son del scraper, de pagos y de los filtros. Aquí no están: las
+    // dos primeras no se llaman en una demo de solo lectura, y sin las otras el Radar saca
+    // ciudades y barrios de las fichas, que en la demo son todas las que hay.
+    rpc: () => {
+      const falta = Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'La demo no tiene funciones' } });
+      return Object.assign(falta, { abortSignal: () => falta });
+    },
     auth: {
       // La sesión de la demo de siempre la fabrica `server/demo/sesion.ts` y no
       // llega aquí. En la demo «elegir» sí: el token se cambia por su cuenta igual
